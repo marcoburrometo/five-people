@@ -215,3 +215,124 @@ test('five scripted agents produce deterministic replayable events', () => {
     first.state.world,
   );
 });
+
+test('conditions respond to time and actions while personality changes gradually', () => {
+  let world = makeWorld();
+  const events = [];
+  function act(action, minutes) {
+    const result = reduceWorld(
+      world,
+      { agentId: 'agent-1', action },
+      new Date(Date.parse(timestamp) + minutes * 60_000),
+      undefined,
+      true,
+      true,
+    );
+    assert.equal(result.ok, true);
+    world = result.state;
+    events.push(result.event);
+    return world.agents[0].dynamics;
+  }
+  const first = act({ type: 'SPEAK', text: 'Hello' }, 0);
+  assert.equal(first.needs.connection, 30);
+  assert.equal(first.personality.sociability, 50);
+  const angry = act({ type: 'REACT', reaction: 'angry' }, 5);
+  assert.equal(angry.mood.valence, -25);
+  assert.equal(angry.mood.arousal, 45);
+  assert.ok(angry.needs.rest > first.needs.rest);
+  act({ type: 'SPEAK', text: 'One' }, 10);
+  act({ type: 'SPEAK', text: 'Two' }, 20);
+  const fourthSpeech = act({ type: 'SPEAK', text: 'Three' }, 30);
+  assert.equal(fourthSpeech.personality.sociability, 50);
+  const afterHour = act({ type: 'WAIT', seconds: 1 }, 60);
+  assert.equal(afterHour.personality.sociability, 51);
+  assert.ok(afterHour.mood.valence > angry.mood.valence);
+  assert.ok(afterHour.mood.arousal < angry.mood.arousal);
+  for (const minute of [61, 62, 63, 64]) {
+    act({ type: 'SPEAK', text: 'More' }, minute);
+  }
+  assert.equal(world.agents[0].dynamics.personality.sociability, 51);
+  assert.equal(
+    act({ type: 'WAIT', seconds: 1 }, 120).personality.sociability,
+    52,
+  );
+  assert.equal(WorldStateSchema.safeParse(world).success, true);
+  assert.deepEqual(replayWorldEvents(makeWorld(), events), world);
+});
+
+test('legacy history initializes on a new action and recorded dynamics replay exactly', () => {
+  const initial = makeWorld();
+  const old = reduceWorld(
+    initial,
+    { agentId: 'agent-1', action: { type: 'WAIT', seconds: 1 } },
+    new Date(timestamp),
+  );
+  assert.equal(old.state.agents[0].dynamics, undefined);
+  const next = reduceWorld(
+    old.state,
+    { agentId: 'agent-1', action: { type: 'REACT', reaction: 'happy' } },
+    new Date(Date.parse(timestamp) + 60_000),
+    undefined,
+    true,
+    true,
+  );
+  assert.equal(next.state.agents[0].dynamics.mood.valence, 25);
+  assert.deepEqual(
+    replayWorldEvents(initial, [old.event, next.event]),
+    next.state,
+  );
+  const recorded = structuredClone(next.event);
+  recorded.payload.characterUpdates[0].dynamics.mood.valence = 42;
+  assert.equal(
+    replayWorldEvents(old.state, [recorded]).agents[0].dynamics.mood.valence,
+    42,
+  );
+  const invalid = structuredClone(next.event);
+  invalid.payload.characterUpdates[1].agentId =
+    invalid.payload.characterUpdates[0].agentId;
+  assert.equal(WorldEventSchema.safeParse(invalid).success, false);
+  assert.throws(
+    () => replayWorldEvents(old.state, [invalid]),
+    /character updates/i,
+  );
+});
+
+test('rest and emotional reactivity follow bounded repeated behavior', () => {
+  let world = makeWorld();
+  world.agents[0].position = { x: 5, y: 1 };
+  const act = (action, minutes) => {
+    const result = reduceWorld(
+      world,
+      { agentId: 'agent-1', action },
+      new Date(Date.parse(timestamp) + minutes * 60_000),
+      undefined,
+      true,
+      true,
+    );
+    assert.equal(result.ok, true);
+    world = result.state;
+    return world.agents[0].dynamics;
+  };
+  for (const minute of [0, 10, 20, 30]) {
+    act({ type: 'REACT', reaction: 'surprised' }, minute);
+  }
+  assert.equal(world.agents[0].dynamics.personality.reactivity, 50);
+  assert.equal(world.agents[0].dynamics.mood.arousal, 100);
+  assert.equal(
+    act({ type: 'WAIT', seconds: 1 }, 60).personality.reactivity,
+    51,
+  );
+  const beforeSleep = world.agents[0].dynamics.needs.rest;
+  const sleeping = act({ type: 'SLEEP' }, 60);
+  assert.ok(
+    Math.abs(sleeping.needs.rest - Math.max(0, beforeSleep - 25)) < 0.000001,
+  );
+  for (const minute of [70, 80, 90, 100]) {
+    act({ type: 'REACT', reaction: 'neutral' }, minute);
+  }
+  assert.equal(world.agents[0].dynamics.personality.reactivity, 51);
+  assert.equal(
+    act({ type: 'WAIT', seconds: 1 }, 120).personality.reactivity,
+    50,
+  );
+});

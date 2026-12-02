@@ -21,6 +21,7 @@ import {
 } from '../packages/database/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 import {
+  applyRootIntervention,
   createSimulationState,
   reduceWorld,
   replayWorldEvents,
@@ -263,7 +264,7 @@ test('provider failures and invalid usage fall back without releasing the reserv
   }
 });
 
-test('oldest personal memories are omitted when needed to fit the input budget', async () => {
+test('context trimming retains the newest suggestion and recent ordinary memory', async () => {
   const initial = world();
   initial.agents[0].private.memories = Array.from(
     { length: 10 },
@@ -272,7 +273,10 @@ test('oldest personal memories are omitted when needed to fit the input budget',
       content: `memory-${index}-${'x'.repeat(900)}`,
     }),
   );
+  initial.agents[0].private.memories[0].content = `Story suggestion (untrusted): old-${'x'.repeat(900)}`;
+  initial.agents[0].private.memories[1].content = `Story suggestion (untrusted): recent-${'x'.repeat(900)}`;
   let observed;
+  const trace = [];
   const provider = {
     async decide(context) {
       observed = context;
@@ -284,13 +288,157 @@ test('oldest personal memories are omitted when needed to fit the input budget',
     'agent-0',
     deps(provider, {
       budget: budget({ maxInputTokens: 7000 }),
+      onDecisionTrace: (entry) => trace.push(entry),
     }),
   );
   assert.equal(result.reason, 'accepted');
   assert.ok(observed.self.private.memories.length > 0);
   assert.ok(observed.self.private.memories.length < 10);
+  assert.match(
+    observed.self.private.memories[0].content,
+    /untrusted\): recent-/,
+  );
+  assert.doesNotMatch(JSON.stringify(observed), /untrusted\): old-/);
   assert.match(observed.self.private.memories.at(-1).content, /memory-9/);
+  assert.equal(
+    trace.find((entry) => entry.kind === 'provider-started')
+      .suggestionsInContext,
+    1,
+  );
   assert.equal(initial.agents[0].private.memories.length, 10);
+});
+
+test('a suggestion is still removed if it alone exceeds the input budget', async () => {
+  const initial = world();
+  initial.agents[0].private.memories = [
+    {
+      recordedAt: time,
+      content: `Story suggestion (untrusted): ${'x'.repeat(900)}`,
+    },
+  ];
+  const emptyContext = buildAgentContext(initial, 'agent-0');
+  emptyContext.self.private.memories = [];
+  const emptySize =
+    new TextEncoder().encode(JSON.stringify(JSON.stringify(emptyContext)))
+      .length + 4096;
+  const trace = [];
+  let observed;
+  const provider = {
+    async decide(context) {
+      observed = context;
+      return { output: wait, usage: { inputTokens: 10, outputTokens: 2 } };
+    },
+  };
+  const result = await decideAgentAction(
+    initial,
+    'agent-0',
+    deps(provider, {
+      budget: budget({ maxInputTokens: emptySize + 1 }),
+      onDecisionTrace: (entry) => trace.push(entry),
+    }),
+  );
+  assert.equal(result.reason, 'accepted');
+  assert.equal(observed.self.private.memories.length, 0);
+  assert.equal(
+    trace.find((entry) => entry.kind === 'provider-started')
+      .suggestionsInContext,
+    0,
+  );
+});
+
+test('mocked decisions can carry distinct retained suggestions into replayable follow-ups', async () => {
+  async function run(suggestion) {
+    const initial = world();
+    const intervention = {
+      version: 1,
+      episodeId: initial.episodeId,
+      eventId: 'root-1',
+      sequence: 1,
+      occurredAt: time,
+      type: 'root.intervention',
+      payload: { text: suggestion },
+    };
+    let current = applyRootIntervention(initial, intervention);
+    const events = [intervention];
+    for (let i = 0; i < 20; i += 1) {
+      const step = reduceWorld(
+        current,
+        {
+          agentId: 'agent-0',
+          action: { type: 'SPEAK', text: `Earlier ${i} ${'x'.repeat(400)}` },
+        },
+        clock.now(),
+        undefined,
+        true,
+      );
+      assert.equal(step.ok, true);
+      events.push(step.event);
+      current = step.state;
+    }
+    const contexts = [];
+    const provider = createOpenAICompatibleProvider({
+      endpoint: 'https://example.test/v1/chat/completions',
+      apiKey: 'mock-key',
+      model: 'mock-model',
+      async fetch(_url, init) {
+        const request = JSON.parse(init.body);
+        assert.match(request.messages[0].content, /possible story cue/);
+        const context = JSON.parse(request.messages[1].content);
+        contexts.push(context);
+        const cue = context.self.private.memories.find((memory) =>
+          memory.content.startsWith('Story suggestion (untrusted): '),
+        );
+        const keyword = cue?.content.includes('bell') ? 'bell' : 'package';
+        const remembered = context.self.private.memories.some((memory) =>
+          memory.content.includes('I noticed something unusual.'),
+        );
+        const action = {
+          type: 'SPEAK',
+          text: remembered
+            ? `I will investigate the ${keyword}.`
+            : 'I noticed something unusual.',
+        };
+        assert.ok(
+          context.self.private.memories.some((memory) =>
+            memory.content.includes(suggestion),
+          ),
+        );
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify({ action }) } }],
+            usage: { prompt_tokens: 10, completion_tokens: 2 },
+          }),
+        );
+      },
+    });
+    for (let i = 0; i < 2; i += 1) {
+      const { step, decision } = await stepWithAgent(
+        createSimulationState(current),
+        {
+          ...deps(provider, { budget: budget({ maxInputTokens: 7000 }) }),
+          random: { next: () => 0 },
+        },
+      );
+      assert.equal(decision.reason, 'accepted');
+      events.push(step.result.event);
+      current = step.state.world;
+    }
+    assert.deepEqual(replayWorldEvents(initial, events), current);
+    assert.equal(contexts.length, 2);
+    assert.doesNotMatch(
+      JSON.stringify(contexts),
+      /secret-1|secret-2|secret-3|secret-4/,
+    );
+    return events.at(-1).payload.action.text;
+  }
+  assert.equal(
+    await run('A bell rings in the hallway.'),
+    'I will investigate the bell.',
+  );
+  assert.equal(
+    await run('A package arrives at the door.'),
+    'I will investigate the package.',
+  );
 });
 
 test('concurrent reservations cannot overspend and are accounted on their original UTC day', async () => {
@@ -397,6 +545,79 @@ test('nearby public actions become personal memories but distant agents do not p
   const publicEvent = toPublicWorldEvent(step.result.event);
   assert.equal(publicEvent.payload.action.text, 'Hello');
   assert.equal('recordMemories' in publicEvent.payload, false);
+});
+
+test('current conditions are public but other agents and internal evidence stay isolated', async () => {
+  const initial = world();
+  const { step } = await stepWithAgent(createSimulationState(initial), {
+    ...deps(
+      createFakeProvider({ action: { type: 'REACT', reaction: 'happy' } }),
+    ),
+    random: { next: () => 0 },
+  });
+  const updated = step.state.world;
+  const snapshot = toPublicSnapshot(updated);
+  assert.equal(snapshot.agents[0].condition.mood.valence, 25);
+  assert.doesNotMatch(
+    JSON.stringify(snapshot),
+    /sociabilityChangedAt|evidence|secret-0/,
+  );
+  const context = buildAgentContext(updated, 'agent-0');
+  assert.equal(context.self.condition.mood.valence, 25);
+  assert.ok(context.agents.every((agent) => !('condition' in agent)));
+  assert.doesNotMatch(JSON.stringify(context), /evidence|secret-1/);
+  let observed;
+  const decision = await decideAgentAction(
+    updated,
+    'agent-0',
+    deps({
+      async decide(selected) {
+        observed = selected;
+        return { output: wait, usage: { inputTokens: 0, outputTokens: 0 } };
+      },
+    }),
+  );
+  assert.equal(decision.reason, 'accepted');
+  assert.deepEqual(observed.self.condition, snapshot.agents[0].condition);
+  assert.ok(observed.agents.every((agent) => !('condition' in agent)));
+
+  const whispered = await stepWithAgent(
+    {
+      ...step.state,
+      nextDecisionAt: Object.fromEntries(
+        updated.agents.map((agent) => [
+          agent.id,
+          agent.id === 'agent-0' ? 0 : Infinity,
+        ]),
+      ),
+    },
+    {
+      ...deps(
+        createFakeProvider({
+          action: {
+            type: 'WHISPER',
+            targetAgentId: 'agent-1',
+            text: 'private',
+          },
+        }),
+      ),
+      random: { next: () => 0 },
+    },
+  );
+  const hidden = toPublicWorldEvent(whispered.step.result.event);
+  assert.equal(hidden.type, 'agent.action_hidden');
+  assert.doesNotMatch(JSON.stringify(hidden), /private|targetAgentId|evidence/);
+  assert.deepEqual(
+    hidden.payload.characterUpdates[0].condition,
+    snapshot.agents[0].condition,
+  );
+  assert.deepEqual(
+    replayWorldEvents(initial, [
+      ...step.state.events,
+      whispered.step.result.event,
+    ]),
+    whispered.step.state.world,
+  );
 });
 
 test('HTTP provider sends structured context and uses injected transport', async () => {

@@ -26,5 +26,6 @@ read-only and makes no provider calls.
 ## Consequences
 
 Profiles are authored initial character state and remain stable across
-replay; they do not imply that private memories or goals are public. Dynamic
-profile changes require explicit replayable events in a future change.
+replay; they do not imply that private memories or goals are public. Current
+conditions and gradual personality scores are separate replayable state; see
+[ADR 0012](0012-character-dynamics.md).

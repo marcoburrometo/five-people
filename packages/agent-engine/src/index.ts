@@ -135,6 +135,23 @@ export interface DecisionResult {
   detail?: string;
 }
 
+export type DecisionTrace =
+  | { kind: 'provider-started'; agentId: string; suggestionsInContext: number }
+  | {
+      kind: 'provider-usage';
+      agentId: string;
+      inputTokens: number;
+      outputTokens: number;
+      estimatedCost: number;
+    }
+  | {
+      kind: 'decision-finished';
+      agentId: string;
+      reason: DecisionReason;
+      detail?: string;
+      actionType: AgentAction['type'];
+    };
+
 const actionFields = new Set([
   'type',
   'position',
@@ -167,6 +184,7 @@ export async function decideAgentAction(
     clock: Clock;
     timeoutMs: number;
     includeRootInterventions?: boolean;
+    onDecisionTrace?: (trace: DecisionTrace) => void;
   },
 ): Promise<DecisionResult> {
   const world = WorldStateSchema.parse(worldInput);
@@ -199,11 +217,18 @@ export async function decideAgentAction(
   const contextSize = () =>
     new TextEncoder().encode(JSON.stringify(JSON.stringify(context))).length +
     4096;
+  const recentSuggestion = context.self.private.memories
+    .slice()
+    .reverse()
+    .find((memory) => memory.content.startsWith(ROOT_SUGGESTION_PREFIX));
   while (
     contextSize() > dependencies.budget.options.maxInputTokens &&
     context.self.private.memories.length > 0
   ) {
-    context.self.private.memories.shift();
+    const removable = context.self.private.memories.findIndex(
+      (memory) => memory !== recentSuggestion,
+    );
+    context.self.private.memories.splice(removable < 0 ? 0 : removable, 1);
   }
   if (contextSize() > dependencies.budget.options.maxInputTokens) {
     return fallback('context-too-large');
@@ -223,6 +248,13 @@ export async function decideAgentAction(
         controller.abort();
         reject(new Error('Provider timed out'));
       }, dependencies.timeoutMs);
+    });
+    dependencies.onDecisionTrace?.({
+      kind: 'provider-started',
+      agentId,
+      suggestionsInContext: context.self.private.memories.filter((memory) =>
+        memory.content.startsWith(ROOT_SUGGESTION_PREFIX),
+      ).length,
     });
     const result = await Promise.race([
       dependencies.provider.decide(context, {
@@ -247,6 +279,15 @@ export async function decideAgentAction(
       usage.outputTokens > dependencies.budget.options.maxOutputTokens
     )
       return fallback('invalid-usage');
+    dependencies.onDecisionTrace?.({
+      kind: 'provider-usage',
+      agentId,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      estimatedCost:
+        usage.inputTokens * dependencies.budget.options.inputCostPerToken +
+        usage.outputTokens * dependencies.budget.options.outputCostPerToken,
+    });
     if (
       typeof result.output !== 'object' ||
       result.output === null ||
@@ -318,6 +359,7 @@ export async function stepWithAgent(
     budget: DailyBudget;
     timeoutMs: number;
     includeRootInterventions?: boolean;
+    onDecisionTrace?: (trace: DecisionTrace) => void;
     cooldownMs?: number;
     sleepCooldownMs?: number;
   },
@@ -334,6 +376,13 @@ export async function stepWithAgent(
       : { sleepCooldownMs: dependencies.sleepCooldownMs }),
     async decide(agent, world) {
       decision = await decideAgentAction(world, agent.id, dependencies);
+      dependencies.onDecisionTrace?.({
+        kind: 'decision-finished',
+        agentId: agent.id,
+        reason: decision.reason,
+        ...(decision.detail ? { detail: decision.detail } : {}),
+        actionType: decision.action.type,
+      });
       return decision.action;
     },
   });

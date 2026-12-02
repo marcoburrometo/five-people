@@ -6,6 +6,67 @@ export const AgentIdSchema = z
   .min(1)
   .max(64)
   .regex(/^[\w-]+$/);
+
+export const RootDiagnosticSchema = z
+  .object({
+    at: z.string().datetime(),
+    kind: z.enum([
+      'queued',
+      'duplicate',
+      'enqueue-error',
+      'intervention-committed',
+      'provider-started',
+      'provider-usage',
+      'decision-finished',
+      'action-committed',
+      'decision-unavailable',
+      'worker-error',
+    ]),
+    queueSequence: z.number().int().positive().optional(),
+    queueError: z.enum(['conflict', 'full', 'unavailable']).optional(),
+    episodeId: z.string().min(1).max(64).optional(),
+    worldSequence: z.number().int().nonnegative().optional(),
+    agentId: AgentIdSchema.optional(),
+    provider: z.enum(['fake', 'gemini']).optional(),
+    suggestionsInContext: z.number().int().min(0).max(100).optional(),
+    reason: z
+      .enum([
+        'accepted',
+        'budget',
+        'context-too-large',
+        'timeout',
+        'provider-error',
+        'invalid-usage',
+        'invalid-output',
+        'invalid-action',
+        'private-suggestion',
+      ])
+      .optional(),
+    detail: z.string().max(200).optional(),
+    actionType: z
+      .enum([
+        'MOVE_TO',
+        'SPEAK',
+        'WHISPER',
+        'USE_OBJECT',
+        'WAIT',
+        'SIT',
+        'SLEEP',
+        'REACT',
+      ])
+      .optional(),
+    inputTokens: z.number().int().nonnegative().optional(),
+    outputTokens: z.number().int().nonnegative().optional(),
+    estimatedCost: z.number().nonnegative().optional(),
+  })
+  .strict();
+export const RootDiagnosticsSchema = z
+  .object({
+    history: z.literal('current-process-only'),
+    entries: z.array(RootDiagnosticSchema).max(200),
+  })
+  .strict();
+export type RootDiagnostic = z.infer<typeof RootDiagnosticSchema>;
 export const ObjectIdSchema = z
   .string()
   .min(1)
@@ -44,6 +105,72 @@ export const AgentNarrativeSchema = z
   })
   .strict();
 
+export const CharacterConditionSchema = z
+  .object({
+    mood: z
+      .object({
+        valence: z.number().min(-100).max(100),
+        arousal: z.number().min(0).max(100),
+      })
+      .strict(),
+    needs: z
+      .object({
+        rest: z.number().min(0).max(100),
+        connection: z.number().min(0).max(100),
+      })
+      .strict(),
+    personality: z
+      .object({
+        sociability: z.number().int().min(0).max(100),
+        reactivity: z.number().int().min(0).max(100),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const CharacterDynamicsSchema = CharacterConditionSchema.extend({
+  version: z.literal(1),
+  updatedAt: z.string().datetime(),
+  evidence: z
+    .object({
+      sociability: z.number().int().min(0).max(4),
+      reactivity: z.number().int().min(-4).max(4),
+      sociabilityChangedAt: z.string().datetime(),
+      reactivityChangedAt: z.string().datetime(),
+    })
+    .strict(),
+})
+  .strict()
+  .superRefine((state, context) => {
+    if (
+      Date.parse(state.evidence.sociabilityChangedAt) >
+        Date.parse(state.updatedAt) ||
+      Date.parse(state.evidence.reactivityChangedAt) >
+        Date.parse(state.updatedAt)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Personality changes cannot follow the dynamics update',
+        path: ['evidence'],
+      });
+    }
+  });
+
+const CharacterUpdateSchema = z
+  .object({ agentId: AgentIdSchema, dynamics: CharacterDynamicsSchema })
+  .strict();
+const PublicCharacterUpdateSchema = z
+  .object({ agentId: AgentIdSchema, condition: CharacterConditionSchema })
+  .strict();
+const characterUpdates = <T extends z.ZodType<{ agentId: string }>>(item: T) =>
+  z
+    .array(item)
+    .length(5)
+    .refine(
+      (updates) => new Set(updates.map((update) => update.agentId)).size === 5,
+      'Character update IDs must be unique',
+    );
+
 export const AgentPrivateStateSchema = z
   .object({
     goals: z.array(z.string().min(1).max(240)).max(20),
@@ -68,6 +195,7 @@ export const AgentStateSchema = z
     name: z.string().min(1).max(80),
     position: PositionSchema,
     status: AgentStatusSchema,
+    dynamics: CharacterDynamicsSchema.optional(),
     private: AgentPrivateStateSchema,
   })
   .strict();
@@ -136,6 +264,16 @@ export const WorldStateSchema = z
           path: ['agents', index, 'position'],
         });
       }
+      if (
+        agent.dynamics &&
+        Date.parse(agent.dynamics.updatedAt) > Date.parse(world.updatedAt)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Character dynamics cannot follow the world update',
+          path: ['agents', index, 'dynamics', 'updatedAt'],
+        });
+      }
     });
 
     world.objects.forEach((object, index) => {
@@ -156,6 +294,7 @@ export const PublicAgentSnapshotSchema = z
     position: PositionSchema,
     status: AgentStatusSchema,
     narrative: AgentNarrativeSchema.optional(),
+    condition: CharacterConditionSchema.optional(),
   })
   .strict();
 
@@ -408,6 +547,7 @@ export const WorldEventSchema = z.discriminatedUnion('type', [
         agentId: AgentIdSchema,
         action: AgentActionSchema,
         recordMemories: z.literal(true).optional(),
+        characterUpdates: characterUpdates(CharacterUpdateSchema).optional(),
       })
       .strict(),
   }),
@@ -489,12 +629,21 @@ export const PublicWorldEventSchema = z.discriminatedUnion('type', [
       .object({
         agentId: AgentIdSchema,
         action: PublicAgentActionSchema,
+        characterUpdates: characterUpdates(
+          PublicCharacterUpdateSchema,
+        ).optional(),
       })
       .strict(),
   }),
   EventMetadataSchema.extend({
     type: z.literal('agent.action_hidden'),
-    payload: z.object({}).strict(),
+    payload: z
+      .object({
+        characterUpdates: characterUpdates(
+          PublicCharacterUpdateSchema,
+        ).optional(),
+      })
+      .strict(),
   }),
   EventMetadataSchema.extend({
     type: z.literal('world.object_added'),
@@ -557,6 +706,14 @@ export const WorldEventLogSchema = z
     });
   });
 
+function toCharacterCondition(dynamics: CharacterDynamics): CharacterCondition {
+  return {
+    mood: dynamics.mood,
+    needs: dynamics.needs,
+    personality: dynamics.personality,
+  };
+}
+
 export function toPublicSnapshot(
   world: WorldState,
   capturedAt = world.updatedAt,
@@ -569,12 +726,13 @@ export function toPublicSnapshot(
     capturedAt,
     map: validatedWorld.map,
     agents: validatedWorld.agents.map(
-      ({ id, name, position, status, private: state }) => ({
+      ({ id, name, position, status, dynamics, private: state }) => ({
         id,
         name,
         position,
         status,
         ...(state.narrative ? { narrative: state.narrative } : {}),
+        ...(dynamics ? { condition: toCharacterCondition(dynamics) } : {}),
       }),
     ),
     objects: validatedWorld.objects,
@@ -619,20 +777,46 @@ export function toPublicWorldEvent(event: WorldEvent): PublicWorldEvent {
       sequence: validatedEvent.sequence,
       occurredAt: validatedEvent.occurredAt,
       type: 'agent.action_hidden',
-      payload: {},
+      payload: {
+        ...(validatedEvent.payload.characterUpdates
+          ? {
+              characterUpdates: validatedEvent.payload.characterUpdates.map(
+                ({ agentId, dynamics }) => ({
+                  agentId,
+                  condition: toCharacterCondition(dynamics),
+                }),
+              ),
+            }
+          : {}),
+      },
     });
   }
   if (validatedEvent.type === 'action.applied') {
-    const { agentId, action } = validatedEvent.payload;
+    const { agentId, action, characterUpdates } = validatedEvent.payload;
     return PublicWorldEventSchema.parse({
       ...validatedEvent,
-      payload: { agentId, action },
+      payload: {
+        agentId,
+        action,
+        ...(characterUpdates
+          ? {
+              characterUpdates: characterUpdates.map(
+                ({ agentId, dynamics }) => ({
+                  agentId,
+                  condition: toCharacterCondition(dynamics),
+                }),
+              ),
+            }
+          : {}),
+      },
     });
   }
   return PublicWorldEventSchema.parse(validatedEvent);
 }
 
 export type AgentId = z.infer<typeof AgentIdSchema>;
+export type CharacterCondition = z.infer<typeof CharacterConditionSchema>;
+export type CharacterDynamics = z.infer<typeof CharacterDynamicsSchema>;
 export type AgentPrivateState = z.infer<typeof AgentPrivateStateSchema>;
 export type Position = z.infer<typeof PositionSchema>;
 export type MapObject = z.infer<typeof MapObjectSchema>;

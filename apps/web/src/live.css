@@ -61,6 +61,23 @@ header p {
 #root-text {
   min-height: 5rem;
 }
+.root-diagnostics {
+  max-width: 52rem;
+  margin-top: 1rem;
+}
+.root-diagnostics h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+#root-diagnostics-list {
+  max-height: 18rem;
+  overflow: auto;
+  padding-left: 2rem;
+  overflow-wrap: anywhere;
+}
+#root-diagnostics-list li {
+  padding: 0.25rem 0;
+}
 #account-status {
   flex-basis: 100%;
   margin-bottom: 0;

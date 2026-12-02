@@ -10,9 +10,14 @@ import {
   createRootApi,
   localEmulatorHost,
 } from '../apps/api/src/root-api.ts';
+import { createRootDiagnostics } from '../apps/api/src/root-diagnostics.ts';
 import { buildAgentContext } from '../packages/agent-engine/src/index.ts';
 import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
-import { toPublicSnapshot } from '../packages/contracts/src/index.ts';
+import {
+  RootDiagnosticsSchema,
+  toPublicSnapshot,
+} from '../packages/contracts/src/index.ts';
+import { InterventionQueueError } from '../packages/database/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 import { replayWorldEvents } from '../packages/world-engine/src/index.ts';
 
@@ -28,13 +33,20 @@ const request = {
   text: 'A new colleague arrives.',
 };
 
-async function dispatch(handler, token, body = request) {
+async function dispatch(
+  handler,
+  token,
+  body = request,
+  path = '/api/root/interventions',
+  method = 'POST',
+) {
   let status = 200;
   let result;
+  const headers = {};
   await handler(
     {
-      originalUrl: '/api/root/interventions',
-      method: 'POST',
+      originalUrl: path,
+      method,
       headers: token ? { authorization: `Bearer ${token}` } : {},
       body,
     },
@@ -46,11 +58,79 @@ async function dispatch(handler, token, body = request) {
       json(value) {
         result = value;
       },
+      setHeader(name, value) {
+        headers[name] = value;
+      },
     },
     () => assert.fail('Unexpected next'),
   );
-  return { status, result };
+  return { status, result, headers };
 }
+
+test('diagnostic history is bounded, local and requires a verified root claim', async () => {
+  const trace = createRootDiagnostics({
+    now: () => new Date('2035-05-01T12:00:00.000Z'),
+  });
+  const auth = {
+    async verifyIdToken(token, checkRevoked) {
+      assert.equal(checkRevoked, true);
+      if (token === 'invalid') throw new Error('invalid');
+      return { uid: 'user', root: token === 'root' };
+    },
+  };
+  const queue = {
+    async enqueueRootIntervention() {
+      return { sequence: 1, duplicate: false };
+    },
+  };
+  const handler = createRootApi(auth, queue, settings, trace);
+  const read = (token, method = 'GET') =>
+    dispatch(handler, token, undefined, '/api/root/diagnostics', method);
+  assert.equal((await read()).status, 401);
+  assert.equal((await read('invalid')).status, 401);
+  assert.equal((await read('viewer')).status, 403);
+  assert.equal((await read('root', 'POST')).status, 405);
+  assert.throws(() =>
+    createRootApi(auth, queue, { ...settings, nodeEnv: 'production' }, trace),
+  );
+  assert.equal((await dispatch(handler, 'root')).status, 200);
+  const first = await read('root');
+  assert.equal(first.headers['Cache-Control'], 'no-store');
+  assert.equal(
+    RootDiagnosticsSchema.parse(first.result).entries[0].kind,
+    'queued',
+  );
+  assert.equal(JSON.stringify(first.result).includes(request.text), false);
+  const failing = createRootApi(
+    auth,
+    {
+      async enqueueRootIntervention() {
+        throw new InterventionQueueError('full');
+      },
+    },
+    settings,
+    trace,
+  );
+  assert.equal((await dispatch(failing, 'root')).status, 409);
+  assert.equal(trace.snapshot().entries.at(-1).queueError, 'full');
+  for (let i = 0; i < 201; i += 1) trace.record({ kind: 'worker-error' });
+  const bounded = RootDiagnosticsSchema.parse((await read('root')).result);
+  assert.equal(bounded.entries.length, 200);
+  assert.equal(bounded.history, 'current-process-only');
+  const unavailable = createRootApi(auth, queue, settings);
+  assert.equal(
+    (
+      await dispatch(
+        unavailable,
+        'root',
+        undefined,
+        '/api/root/diagnostics',
+        'GET',
+      )
+    ).status,
+    503,
+  );
+});
 
 test('root API fails closed, authorizes verified claims, and validates input', async () => {
   for (const alteration of [
@@ -207,12 +287,20 @@ test(
       return response.json();
     };
     const registered = await authRequest('signUp');
-    const handler = createRootApi(auth, repo, {
-      ...settings,
-      projectId,
-      authHost: host,
-      firestoreHost: process.env.FIRESTORE_EMULATOR_HOST,
-    });
+    let milliseconds = Date.parse('2035-06-01T12:00:00.000Z');
+    const clock = { now: () => new Date(milliseconds) };
+    const trace = createRootDiagnostics(clock);
+    const handler = createRootApi(
+      auth,
+      repo,
+      {
+        ...settings,
+        projectId,
+        authHost: host,
+        firestoreHost: process.env.FIRESTORE_EMULATOR_HOST,
+      },
+      trace,
+    );
     const observed = [];
     const contexts = [];
     const logs = [];
@@ -261,15 +349,26 @@ test(
       },
       diagnostics,
     );
-    let milliseconds = Date.parse('2035-06-01T12:00:00.000Z');
-    const clock = { now: () => new Date(milliseconds) };
     let room = new LiveRoom(repo, clock, gemini.provider, 'mock-worker', {
       ...gemini,
       rootInterventions: true,
+      rootDiagnostics: trace,
     });
     try {
       assert.equal((await dispatch(handler)).status, 401);
       assert.equal((await dispatch(handler, registered.idToken)).status, 403);
+      assert.equal(
+        (
+          await dispatch(
+            handler,
+            registered.idToken,
+            undefined,
+            '/api/root/diagnostics',
+            'GET',
+          )
+        ).status,
+        403,
+      );
       await auth.setCustomUserClaims(registered.localId, { root: true });
       const signedIn = await authRequest('signInWithPassword');
       const phone = {
@@ -287,6 +386,7 @@ test(
       room = new LiveRoom(repo, clock, gemini.provider, 'replacement-worker', {
         ...gemini,
         rootInterventions: true,
+        rootDiagnostics: trace,
       });
       await room.tick();
       const visitor = {
@@ -339,6 +439,55 @@ test(
       assert.equal(publicData.includes(phone.text), false);
       assert.equal(publicData.includes(visitor.text), false);
       assert.equal(publicData.includes('mock-gemini-key'), false);
+      const response = await dispatch(
+        handler,
+        signedIn.idToken,
+        undefined,
+        '/api/root/diagnostics',
+        'GET',
+      );
+      const entries = RootDiagnosticsSchema.parse(response.result).entries;
+      assert.deepEqual(
+        entries.map((entry) => entry.kind),
+        [
+          'queued',
+          'intervention-committed',
+          'provider-started',
+          'provider-usage',
+          'decision-finished',
+          'action-committed',
+          'queued',
+          'intervention-committed',
+          'provider-started',
+          'provider-usage',
+          'decision-finished',
+          'action-committed',
+        ],
+      );
+      assert.deepEqual(
+        entries
+          .filter((entry) => entry.kind === 'provider-started')
+          .map((entry) => entry.suggestionsInContext),
+        [1, 2],
+      );
+      assert.equal(
+        entries.find((entry) => entry.kind === 'provider-usage').inputTokens,
+        300,
+      );
+      assert.equal(
+        entries.find((entry) => entry.kind === 'decision-finished').reason,
+        'accepted',
+      );
+      const diagnosticText = JSON.stringify(entries);
+      for (const secret of [
+        phone.text,
+        visitor.text,
+        'mock-gemini-key',
+        'The phone is ringing.',
+        'private',
+      ]) {
+        assert.equal(diagnosticText.includes(secret), false);
+      }
     } finally {
       await room.stop();
       await auth.deleteUser(registered.localId);

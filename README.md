@@ -268,10 +268,15 @@ credit reservation commands.
 The episode history below the room includes all public events, including those
 recorded before the page opened. Private actions are shown without their contents.
 Hover or select a character in the room, or use the keyboard-accessible cast
-list, to inspect their authored traits, needs, fictional thoughts and background.
+list, to inspect their current mood, rest and connection needs, evolving
+personality scores, authored traits, long-term needs, fictional thoughts and
+background. Need scores range from 0 (satisfied) to 100 (urgent). Current
+conditions change from elapsed simulation time and supported actions; they
+are simple narrative heuristics, not an interpretation of arbitrary dialogue.
 These profiles are not model reasoning and do not expose private memories or secrets.
 Older saved episodes without profiles show an unavailable message until a new
-episode starts.
+episode starts; current conditions initialize on their next committed action.
+See [ADR 0012](docs/adr/0012-character-dynamics.md).
 With the room running, `pnpm test:live:e2e` checks two concurrent streams and
 cursor-based reconnection.
 
@@ -306,6 +311,13 @@ suggestions in dialogue: this is not a privacy or moderation guarantee. Use
 only fictional test data. Suggestions are replayable; no moderation is
 implemented. See [ADR 0008](docs/adr/0008-local-root-interventions.md) and
 [ADR 0009](docs/adr/0009-local-gemini-root-suggestions.md).
+The root-only diagnostics panel shows recent queue and decision observations,
+including whether suggestions were present in a provider context, fallback
+reasons, committed action types and reported usage. It does not show suggestion
+text, prompts or private context, and cannot prove an action was caused by a
+suggestion. Its last 200 observations are process-local and are lost on restart;
+other workers' and older observations are unavailable. See
+[ADR 0010](docs/adr/0010-local-root-diagnostics.md).
 For a separately configured emulator, set `LIVE_AUTH_EMULATOR_PORT` and
 `LIVE_FIRESTORE_EMULATOR_PORT` for the API, `VITE_LIVE_AUTH_EMULATOR_PORT` for
 the web client, and `LIVE_AUTH_EMULATOR_PORT` for the provisioning command.
@@ -322,6 +334,11 @@ selected agent's private context and recent root suggestions to Google; use
 fictional test data only.
 Generated dialogue can reveal what that character knows, and public-dialogue
 moderation is not yet implemented; do not use real private information.
+The most recent retained root suggestion is prioritized when fitting an agent
+context, but it can still be forgotten or omitted. Gemini may ignore it, and
+the current actions cannot directly create events such as new visitors or
+power outages. The offline provider remains scripted. See
+[ADR 0011](docs/adr/0011-local-suggestion-context.md).
 
 Start `pnpm live:emulator` and `pnpm live:web` as above. In the API terminal,
 enter the key privately and set the variables before running the API:
