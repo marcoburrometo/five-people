@@ -261,6 +261,8 @@ Open <http://127.0.0.1:5173/> in two browser tabs. Both watch the same public
 episode; reconnecting resumes from the last rendered event. Episodes turn over
 at midnight UTC. The only authored scenario is the office; its local fake
 provider emits simple scripted dialogue approximately every three seconds.
+The episode history below the room includes all public events, including those
+recorded before the page opened. Private actions are shown without their contents.
 With the room running, `pnpm test:live:e2e` checks two concurrent streams and
 cursor-based reconnection.
 
@@ -271,6 +273,14 @@ values remain available to the separate Firebase development workflow below.
 Stop each terminal with Ctrl-C. Emulator data is temporary and is lost when the
 emulator stops. Ports 8180, 9150, 4410, 4510, 3001 and 5173 must be free.
 See [ADR 0004](docs/adr/0004-local-live-room.md) for the local architecture.
+
+To run a second isolated room against the same emulator, use a different demo
+project and API port, then point Vite at that port:
+
+```sh
+LIVE_FIREBASE_PROJECT_ID=demo-five-people-second LIVE_API_PORT=3002 pnpm live:api
+LIVE_API_PORT=3002 pnpm --filter @five-people/web dev --port 5174
+```
 
 ### Firebase emulators
 

@@ -78,8 +78,8 @@ export class LiveRoom {
     };
   }
 
-  async events(episodeId: string, after: number) {
-    return this.repository.readPublicEventsAfter(episodeId, after);
+  async events(episodeId: string, after: number, limit?: number) {
+    return this.repository.readPublicEventsAfter(episodeId, after, limit);
   }
 
   async tick(): Promise<void> {

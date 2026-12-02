@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import {
+  describePublicEvent,
+  PublicEventCursor,
+} from '../apps/web/src/history.ts';
+
+const event = (
+  sequence,
+  type = 'action.applied',
+  payload = {
+    agentId: 'mara',
+    action: { type: 'SPEAK', text: 'Hello <world>' },
+  },
+) => ({
+  version: 1,
+  episodeId: 'episode-one',
+  eventId: `event-${sequence}`,
+  sequence,
+  occurredAt: '2026-01-01T00:00:00.000Z',
+  type,
+  payload,
+});
+
+test('history resumes without duplicates and rejects gaps or another episode', () => {
+  const cursor = new PublicEventCursor('episode-one');
+  assert.equal(cursor.accept(event(1)), true);
+  assert.equal(cursor.accept(event(1)), false);
+  assert.throws(() => cursor.accept(event(3)), /gap/i);
+  assert.equal(cursor.sequence, 1);
+  assert.throws(
+    () => cursor.accept({ ...event(2), episodeId: 'other' }),
+    /episode/i,
+  );
+  assert.equal(cursor.accept(event(2)), true);
+});
+
+test('history describes public dialogue, movement and hidden actions', () => {
+  const names = new Map([['mara', 'Mara']]);
+  assert.equal(describePublicEvent(event(1), names), 'Mara: Hello <world>');
+  assert.equal(
+    describePublicEvent(
+      event(2, 'action.applied', {
+        agentId: 'mara',
+        action: { type: 'MOVE_TO', position: { x: 2, y: 3 } },
+      }),
+      names,
+    ),
+    'Mara moved to (2, 3).',
+  );
+  assert.equal(
+    describePublicEvent(event(3, 'agent.action_hidden', {}), names),
+    'A private action occurred.',
+  );
+});
+
+test(
+  'public event reads page through long histories in order',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-history-test-${Date.now()}` },
+      `history-test-${Date.now()}`,
+    );
+    try {
+      const db = getFirestore(app);
+      const batch = db.batch();
+      const episodeId = 'history-test';
+      for (let sequence = 1; sequence <= 205; sequence++) {
+        batch.set(
+          db.doc(`episodes/${episodeId}/publicEvents/event-${sequence}`),
+          {
+            version: 1,
+            episodeId,
+            eventId: `event-${sequence}`,
+            sequence,
+            occurredAt: '2026-01-01T00:00:00.000Z',
+            type: 'agent.action_hidden',
+            payload: {},
+          },
+        );
+      }
+      await batch.commit();
+      const repository = new FirestoreSimulationRepository(db);
+      const first = await repository.readPublicEventsAfter(episodeId, 0, 100);
+      const second = await repository.readPublicEventsAfter(
+        episodeId,
+        100,
+        100,
+      );
+      const third = await repository.readPublicEventsAfter(episodeId, 200, 100);
+      assert.deepEqual(
+        [first.length, second.length, third.length],
+        [100, 100, 5],
+      );
+      assert.deepEqual(
+        [...first, ...second, ...third].map((item) => item.sequence),
+        Array.from({ length: 205 }, (_, index) => index + 1),
+      );
+      await assert.rejects(
+        repository.readPublicEventsAfter(episodeId, 0, 0),
+        /Limit/,
+      );
+    } finally {
+      await deleteApp(app);
+    }
+  },
+);

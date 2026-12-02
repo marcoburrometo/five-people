@@ -3,22 +3,28 @@ import {
   PublicWorldEventSchema,
 } from '@five-people/contracts';
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
+import { describePublicEvent, PublicEventCursor } from './history.js';
 import './live.css';
 
 const parent = document.querySelector<HTMLElement>('#room');
 const episodeLabel = document.querySelector<HTMLElement>('#episode');
 const status = document.querySelector<HTMLElement>('#status');
-if (!parent || !episodeLabel || !status)
+const historyList = document.querySelector<HTMLOListElement>('#history-list');
+const historyStatus = document.querySelector<HTMLElement>('#history-status');
+if (!parent || !episodeLabel || !status || !historyList || !historyStatus)
   throw new Error('Room elements are missing');
 const roomElement = parent;
 const episodeElement = episodeLabel;
 const statusElement = status;
+const historyElement = historyList;
+const historyStatusElement = historyStatus;
 const delay = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function run() {
   for (;;) {
     let game: ReturnType<typeof createRoomGame> | undefined;
+    let historyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       statusElement.textContent = 'Loading room...';
       const response = await fetch('/api/room', { cache: 'no-store' });
@@ -27,20 +33,46 @@ async function run() {
         await response.json(),
       );
       episodeElement.textContent = `${episode.scenario} · ${snapshot.episodeId} · ends ${episode.endsAt}`;
+      historyElement.replaceChildren();
+      historyStatusElement.textContent =
+        snapshot.sequence === 0
+          ? 'No events yet.'
+          : 'Loading earlier events...';
+      const names = new Map(
+        snapshot.agents.map((agent) => [agent.id, agent.name]),
+      );
       game = createRoomGame(roomElement, snapshot);
       let scene: RoomScene | undefined;
       while (!scene?.sys.isActive()) {
         await delay(50);
         scene = game.scene.getScene('FivePeopleRoom') as RoomScene | undefined;
       }
-      let cursor = snapshot.sequence;
+      const cursor = new PublicEventCursor(snapshot.episodeId);
+      let pending: HTMLLIElement[] = [];
+      const flushHistory = () => {
+        historyTimer = undefined;
+        const following =
+          historyElement.scrollHeight -
+            historyElement.scrollTop -
+            historyElement.clientHeight <
+          24;
+        const fragment = document.createDocumentFragment();
+        fragment.append(...pending);
+        pending = [];
+        historyElement.append(fragment);
+        if (following) historyElement.scrollTop = historyElement.scrollHeight;
+        historyStatusElement.textContent =
+          cursor.sequence < snapshot.sequence
+            ? `Loading earlier events (${cursor.sequence} of ${snapshot.sequence})...`
+            : `${cursor.sequence} public events`;
+      };
       let reset = false;
       while (!reset) {
         statusElement.textContent = 'Connecting...';
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const url = new URL(`${protocol}//${location.host}/api/events`);
         url.searchParams.set('episode', snapshot.episodeId);
-        url.searchParams.set('after', String(cursor));
+        url.searchParams.set('after', String(cursor.sequence));
         const socket = new WebSocket(url);
         let queue = Promise.resolve();
         socket.onopen = () => {
@@ -49,15 +81,19 @@ async function run() {
         socket.onmessage = (message) => {
           queue = queue
             .then(async () => {
+              if (reset) return;
               const event = PublicWorldEventSchema.parse(
                 JSON.parse(String(message.data)),
               );
-              if (event.episodeId !== snapshot.episodeId)
-                throw new Error('Unexpected episode');
-              if (event.sequence <= cursor) return;
-              if (event.sequence !== cursor + 1) throw new Error('Event gap');
-              await scene.applyPublicEvent(event);
-              cursor = event.sequence;
+              if (!cursor.accept(event)) return;
+              const entry = document.createElement('li');
+              const timestamp = new Date(event.occurredAt).toISOString();
+              entry.textContent = `#${event.sequence} · ${timestamp} · ${describePublicEvent(event, names)}`;
+              pending.push(entry);
+              if (historyTimer === undefined)
+                historyTimer = setTimeout(flushHistory, 50);
+              if (event.sequence > snapshot.sequence)
+                await scene.applyPublicEvent(event);
             })
             .catch((error: unknown) => {
               console.error('Playback interrupted:', error);
@@ -83,6 +119,7 @@ async function run() {
       statusElement.textContent = 'Room unavailable; retrying...';
       await delay(1000);
     } finally {
+      if (historyTimer !== undefined) clearTimeout(historyTimer);
       game?.destroy(true);
     }
   }
