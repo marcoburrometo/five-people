@@ -54,6 +54,7 @@ function reduce(
   action,
   sequence,
   eventId = `event-${sequence}`,
+  recordMemories = false,
 ) {
   const timestamp = Date.parse(world.updatedAt) + sequence * 1000;
   const result = reduceWorld(
@@ -61,6 +62,7 @@ function reduce(
     { agentId, action },
     new Date(timestamp),
     eventId,
+    recordMemories,
   );
   assert.equal(result.ok, true);
   return result;
@@ -106,6 +108,8 @@ test(
           text: 'Private message that must not be public',
         },
         1,
+        'event-1',
+        true,
       );
       assert.equal(
         await repository.commitEvent(
@@ -113,7 +117,7 @@ test(
           first.state,
           toPublicSnapshot(first.state),
           firstLease.fencingToken,
-          { 'agent-1': first.state.agents[0].private },
+          {},
           1_001,
         ),
         true,
@@ -141,6 +145,15 @@ test(
           )
         ).secrets[0],
         'A private secret',
+      );
+      assert.match(
+        JSON.stringify(
+          await repository.loadPrivateAgentState(
+            initialWorld.episodeId,
+            'agent-2',
+          ),
+        ),
+        /Private message/,
       );
 
       await repository.saveCheckpoint(

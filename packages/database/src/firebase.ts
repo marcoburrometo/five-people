@@ -194,7 +194,24 @@ export class FirestoreSimulationRepository
       .collection('publicSnapshots')
       .doc(checkpointId(validSnapshot.sequence));
     const leaseRef = episode.collection('leases').doc('simulation');
-    const privateStateRefs = Object.entries(privateAgentStates).map(
+    const recordsMemories =
+      validEvent.type === 'action.applied' &&
+      validEvent.payload.recordMemories === true;
+    const updates = { ...privateAgentStates };
+    if (recordsMemories) {
+      for (const agent of validState.agents) {
+        if (
+          Object.hasOwn(updates, agent.id) &&
+          !structurallyEqual(updates[agent.id], agent.private)
+        ) {
+          throw new TypeError(
+            'Private state does not match the committed world',
+          );
+        }
+        updates[agent.id] = agent.private;
+      }
+    }
+    const privateStateRefs = Object.entries(updates).map(
       ([agentId, privateState]) => {
         if (!validState.agents.some((agent) => agent.id === agentId)) {
           throw new TypeError(

@@ -35,9 +35,23 @@ importers:
         specifier: ^26.6.11
         version: 26.6.11
 
-  packages/agent-engine: {}
+  packages/agent-engine:
+    dependencies:
+      '@five-people/ai-provider':
+        specifier: workspace:*
+        version: link:../ai-provider
+      '@five-people/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@five-people/world-engine':
+        specifier: workspace:*
+        version: link:../world-engine
 
-  packages/ai-provider: {}
+  packages/ai-provider:
+    dependencies:
+      '@five-people/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/contracts:
     dependencies:

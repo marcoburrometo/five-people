@@ -351,6 +351,7 @@ export const WorldEventSchema = z.discriminatedUnion('type', [
       .object({
         agentId: AgentIdSchema,
         action: AgentActionSchema,
+        recordMemories: z.literal(true).optional(),
       })
       .strict(),
   }),
@@ -553,6 +554,13 @@ export function toPublicWorldEvent(event: WorldEvent): PublicWorldEvent {
       occurredAt: validatedEvent.occurredAt,
       type: 'agent.action_hidden',
       payload: {},
+    });
+  }
+  if (validatedEvent.type === 'action.applied') {
+    const { agentId, action } = validatedEvent.payload;
+    return PublicWorldEventSchema.parse({
+      ...validatedEvent,
+      payload: { agentId, action },
     });
   }
   return PublicWorldEventSchema.parse(validatedEvent);
