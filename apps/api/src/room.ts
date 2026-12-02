@@ -22,6 +22,7 @@ import {
   applyRootIntervention,
   applySceneChange,
   type Clock,
+  ROOT_SUGGESTION_PREFIX,
   reduceWorld,
   replayWorldEvents,
 } from '@five-people/world-engine';
@@ -29,6 +30,7 @@ import type { LiveDiagnostics } from './diagnostics.ts';
 import type { DirectorProvider } from './director.ts';
 import type { ReflectionProvider } from './reflections.ts';
 import type { RootDiagnostics } from './root-diagnostics.ts';
+import type { SuggestionAssessor } from './suggestion-assessment.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -56,6 +58,7 @@ export class LiveRoom {
   private operation: Promise<void> = Promise.resolve();
   private readonly running = new Set<Promise<void>>();
   private readonly inFlight = new Set<string>();
+  private readonly socialInFlight = new Set<number>();
   private nextAgent = 0;
   private preparing = false;
   private stopping = false;
@@ -76,6 +79,7 @@ export class LiveRoom {
   private pendingDepartures = 0;
   private readonly directorProvider: DirectorProvider | undefined;
   private directorInFlight = false;
+  private readonly suggestionAssessor: SuggestionAssessor | undefined;
 
   constructor(
     repository: FirestoreSimulationRepository,
@@ -94,6 +98,7 @@ export class LiveRoom {
       simulationControls?: boolean;
       requireViewers?: boolean;
       directorProvider?: DirectorProvider;
+      suggestionAssessor?: SuggestionAssessor;
     },
   ) {
     this.repository = repository;
@@ -120,6 +125,7 @@ export class LiveRoom {
     this.simulationControls = options?.simulationControls === true;
     this.requireViewers = options?.requireViewers === true;
     this.directorProvider = options?.directorProvider;
+    this.suggestionAssessor = options?.suggestionAssessor;
   }
 
   async currentEpisode(now = this.clock.now()) {
@@ -162,6 +168,11 @@ export class LiveRoom {
       event,
       now.getTime(),
     );
+  }
+
+  async existingEpisodeRestart(userId: string, value: unknown) {
+    if (!this.episodeRestarts) throw new Error('Episode restart unavailable');
+    return this.repository.existingEpisodeRestart(userId, value);
   }
 
   async snapshot(): Promise<{
@@ -273,6 +284,7 @@ export class LiveRoom {
 
   private async runTick(): Promise<void> {
     let agentId: string | undefined;
+    let socialSequence: number | undefined;
     try {
       const prepared = await this.exclusive(async () => {
         if (this.requireViewers) {
@@ -376,6 +388,24 @@ export class LiveRoom {
         const selected = world.agents[this.nextAgent % world.agents.length];
         this.nextAgent += 1;
         if (!selected || this.inFlight.has(selected.id)) return;
+        const nextJob =
+          this.rootInterventions && this.suggestionAssessor
+            ? await this.repository.nextDirectorJob(
+                episode.id,
+                'social',
+                now.getTime(),
+              )
+            : undefined;
+        const socialJob =
+          nextJob?.durable &&
+          nextJob.phase === 'social' &&
+          !this.socialInFlight.has(nextJob.sequence)
+            ? nextJob
+            : undefined;
+        if (socialJob) {
+          socialSequence = socialJob.sequence;
+          this.socialInFlight.add(socialJob.sequence);
+        }
         agentId = selected.id;
         this.inFlight.add(agentId);
         return {
@@ -383,13 +413,14 @@ export class LiveRoom {
           world,
           agentId,
           fencingToken: lease.fencingToken,
+          socialJob,
         };
       }).finally(() => {
         this.preparing = false;
         this.startDirector();
       });
       if (!prepared) return;
-      const { episode, world, fencingToken } = prepared;
+      const { episode, world, fencingToken, socialJob } = prepared;
       const selectedId = prepared.agentId;
       if (
         this.lease?.fencingToken !== fencingToken ||
@@ -398,7 +429,10 @@ export class LiveRoom {
           (!this.viewersPresent || !this.viewersSynchronized))
       )
         return;
-      let decision = await decideAgentAction(world, selectedId, {
+      const perceivedWorld = socialJob
+        ? this.withSuggestion(world, selectedId, socialJob.text)
+        : world;
+      let decision = await decideAgentAction(perceivedWorld, selectedId, {
         clock: this.clock,
         provider: this.provider,
         budget: this.budget,
@@ -421,6 +455,22 @@ export class LiveRoom {
           !(await this.repository.simulationControl()).running)
       )
         return;
+      const assessedSpeech =
+        socialJob &&
+        decision.reason === 'accepted' &&
+        decision.action.type === 'SPEAK'
+          ? decision.action.text
+          : undefined;
+      const socialAssessment =
+        socialJob && assessedSpeech
+          ? await this.suggestionAssessor?.(
+              socialJob,
+              toPublicSnapshot(world),
+              { type: 'speech', agentId: selectedId, text: assessedSpeech },
+              (inputTokens, outputTokens) =>
+                this.recordAssessmentUsage(inputTokens, outputTokens),
+            )
+          : undefined;
       let reflection: Awaited<ReturnType<ReflectionProvider>>;
       if (this.reflectionProvider && decision.action.type !== 'WHISPER') {
         const candidate = reduceWorld(
@@ -508,7 +558,9 @@ export class LiveRoom {
         if (decision.reason === 'accepted') {
           const sceneSignal = decision.sceneSignal;
           decision = validateAgentAction(
-            current,
+            socialJob
+              ? this.withSuggestion(current, selectedId, socialJob.text)
+              : current,
             selectedId,
             decision.action,
             now,
@@ -568,6 +620,12 @@ export class LiveRoom {
           actor.dynamics = structuredClone(update.dynamics);
         }
         if (viewerRevision !== this.viewersRevision) return;
+        const responded =
+          socialJob !== undefined &&
+          socialAssessment === 'related' &&
+          decision.reason === 'accepted' &&
+          event.payload.action.type === 'SPEAK' &&
+          event.payload.action.text === assessedSpeech;
         await this.repository.commitEvent(
           event,
           state,
@@ -576,10 +634,30 @@ export class LiveRoom {
           {},
           this.clock.now().getTime(),
           undefined,
-          decision.sceneSignal && event.payload.action.type === 'SPEAK'
-            ? { signal: event.payload.action.text }
-            : undefined,
+          responded && socialJob && event.payload.action.type === 'SPEAK'
+            ? {
+                job: socialJob,
+                ...(decision.sceneSignal
+                  ? { signal: event.payload.action.text }
+                  : {}),
+              }
+            : decision.sceneSignal && event.payload.action.type === 'SPEAK'
+              ? { signal: event.payload.action.text }
+              : undefined,
         );
+        if (socialJob && !responded) {
+          await this.repository.finishDirectorJob(
+            episode.id,
+            socialJob,
+            renewed.fencingToken,
+            this.clock.now().getTime(),
+            assessedSpeech && socialAssessment !== 'related'
+              ? socialAssessment === 'unrelated'
+                ? 'unrelated'
+                : 'provider-error'
+              : 'waiting',
+          );
+        }
         this.rootDiagnostics?.record({
           kind: 'action-committed',
           episodeId: episode.id,
@@ -612,6 +690,8 @@ export class LiveRoom {
       throw error;
     } finally {
       if (agentId) this.inFlight.delete(agentId);
+      if (socialSequence !== undefined)
+        this.socialInFlight.delete(socialSequence);
       this.startDirector();
     }
   }
@@ -662,8 +742,17 @@ export class LiveRoom {
       const now = this.clock.now();
       const episode = await this.currentEpisode(now);
       if (episode.id !== this.episodeId) return;
-      const job = await this.repository.nextDirectorJob(episode.id);
-      if (!job) return;
+      const job = await this.repository.nextDirectorJob(
+        episode.id,
+        'director',
+        now.getTime(),
+      );
+      if (
+        !job ||
+        job.phase === 'social' ||
+        (job.retryAfter !== undefined && now.getTime() < job.retryAfter)
+      )
+        return;
       const world = await restoreFromRepository<WorldState, WorldEvent>(
         this.repository,
         episode.id,
@@ -698,6 +787,16 @@ export class LiveRoom {
         });
       },
     );
+    const assessment =
+      result.outcome === 'change' && prepared.job.durable
+        ? await this.suggestionAssessor?.(
+            prepared.job,
+            prepared.snapshot,
+            { type: 'scene', change: result.change },
+            (inputTokens, outputTokens) =>
+              this.recordAssessmentUsage(inputTokens, outputTokens),
+          )
+        : undefined;
     await this.exclusive(async () => {
       const viewerRevision = this.viewersRevision;
       const now = this.clock.now();
@@ -720,6 +819,18 @@ export class LiveRoom {
         return;
       }
       this.lease = lease;
+      if (result.outcome === 'social') {
+        await this.repository.finishDirectorJob(
+          prepared.episode.id,
+          prepared.job,
+          lease.fencingToken,
+          now.getTime(),
+          prepared.job.durable && prepared.job.source === 'root'
+            ? 'social'
+            : 'none',
+        );
+        return;
+      }
       let outcome:
         | 'none'
         | 'unsupported'
@@ -730,6 +841,24 @@ export class LiveRoom {
         | 'invalid-usage'
         | 'invalid-action';
       if (result.outcome === 'change') {
+        if (prepared.job.durable && assessment !== 'related') {
+          await this.repository.finishDirectorJob(
+            prepared.episode.id,
+            prepared.job,
+            lease.fencingToken,
+            now.getTime(),
+            assessment === 'unrelated' ? 'unrelated' : 'provider-error',
+          );
+          this.rootDiagnostics?.record({
+            kind: 'director-finished',
+            reason: 'provider-error',
+            detail:
+              assessment === 'unrelated'
+                ? 'Suggestion response was not relevant; retrying'
+                : 'Suggestion assessment unavailable; retrying',
+          });
+          return;
+        }
         const current = await restoreFromRepository<WorldState, WorldEvent>(
           this.repository,
           prepared.episode.id,
@@ -755,7 +884,9 @@ export class LiveRoom {
                   ...result.change,
                   object: {
                     ...result.change.object,
-                    id: `context-object-${prepared.job.sequence}`,
+                    id: prepared.job.durable
+                      ? `context-suggestion-${prepared.job.sequence}`
+                      : `context-object-${prepared.job.sequence}`,
                   },
                 }
               : result.change;
@@ -763,11 +894,28 @@ export class LiveRoom {
             current,
             change,
             now,
-            `director-${prepared.job.sequence}`,
+            prepared.job.durable
+              ? `director-suggestion-${prepared.job.sequence}`
+              : `director-${prepared.job.sequence}`,
           );
         } catch {
           if (viewerRevision !== this.viewersRevision) return;
           outcome = 'invalid-action';
+          if (prepared.job.durable) {
+            await this.repository.finishDirectorJob(
+              prepared.episode.id,
+              prepared.job,
+              lease.fencingToken,
+              now.getTime(),
+              outcome,
+            );
+            this.rootDiagnostics?.record({
+              kind: 'director-finished',
+              reason: outcome,
+              detail: 'Suggestion will be retried',
+            });
+            return;
+          }
           await this.repository.finishDirectorJob(
             prepared.episode.id,
             prepared.job,
@@ -802,6 +950,21 @@ export class LiveRoom {
       }
       outcome = result.outcome === 'error' ? result.reason : result.outcome;
       if (viewerRevision !== this.viewersRevision) return;
+      if (prepared.job.durable && result.outcome === 'error') {
+        await this.repository.finishDirectorJob(
+          prepared.episode.id,
+          prepared.job,
+          lease.fencingToken,
+          now.getTime(),
+          result.reason,
+        );
+        this.rootDiagnostics?.record({
+          kind: 'director-finished',
+          reason: result.reason,
+          detail: 'Suggestion will be retried',
+        });
+        return;
+      }
       await this.repository.finishDirectorJob(
         prepared.episode.id,
         prepared.job,
@@ -811,9 +974,36 @@ export class LiveRoom {
       );
       this.rootDiagnostics?.record({
         kind: 'director-finished',
-        reason: outcome === 'none' ? 'accepted' : outcome,
+        reason: outcome === 'none' ? 'unsupported' : outcome,
         ...(outcome === 'none' ? { detail: 'No world change proposed' } : {}),
       });
+    });
+  }
+
+  private withSuggestion(world: WorldState, agentId: string, text: string) {
+    const perceived = structuredClone(world);
+    const agent = perceived.agents.find((item) => item.id === agentId);
+    if (!agent) throw new Error('Suggestion recipient is missing');
+    agent.private.memories = [
+      ...agent.private.memories,
+      {
+        recordedAt: world.updatedAt,
+        content: `${ROOT_SUGGESTION_PREFIX}${text}`,
+      },
+    ].slice(-100);
+    return perceived;
+  }
+
+  private recordAssessmentUsage(inputTokens: number, outputTokens: number) {
+    this.rootDiagnostics?.record({
+      kind: 'provider-usage',
+      purpose: 'suggestion-assessment',
+      provider: this.providerKind,
+      inputTokens,
+      outputTokens,
+      estimatedCost:
+        inputTokens * this.budget.options.inputCostPerToken +
+        outputTokens * this.budget.options.outputCostPerToken,
     });
   }
 

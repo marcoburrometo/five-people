@@ -77,10 +77,14 @@ const suggestionList =
 const suggestionStatus = document.querySelector<HTMLElement>(
   '#suggestions-status',
 );
-if (!suggestionList || !suggestionStatus)
+const followThroughList = document.querySelector<HTMLUListElement>(
+  '#suggestion-follow-through',
+);
+if (!suggestionList || !suggestionStatus || !followThroughList)
   throw new Error('Suggestion queue elements are missing');
 const queueList = suggestionList;
 const queueStatus = suggestionStatus;
+const responseList = followThroughList;
 let queueLoading = false;
 async function refreshSuggestions() {
   if (queueLoading) return;
@@ -95,13 +99,41 @@ async function refreshSuggestions() {
     for (const [index, entry] of queue.entries.entries()) {
       const item = document.createElement('li');
       const position = document.createElement('strong');
-      position.textContent = index === 0 ? 'Next' : `#${index + 1}`;
+      position.textContent =
+        index === 0 ? `Next · #${entry.sequence}` : `#${entry.sequence}`;
       const text = document.createElement('span');
       text.textContent = entry.text;
       item.append(position, text);
       fragment.append(item);
     }
     queueList.replaceChildren(fragment);
+    const responses = document.createDocumentFragment();
+    for (const entry of queue.followThrough ?? []) {
+      const item = document.createElement('li');
+      const descriptions = {
+        processing: 'Interpreting the suggestion',
+        'awaiting-response': 'Waiting for an independent character response',
+        retrying:
+          entry.reason === 'unrelated'
+            ? 'Waiting for a relevant response'
+            : 'Processing failed; will retry',
+        responded: 'Relevant response recorded',
+        unsupported: 'Could not interpret or support this suggestion',
+      };
+      const label =
+        entry.sequence !== undefined
+          ? `#${entry.sequence} ${entry.text}`
+          : entry.legacyEpisodeId
+            ? `Earlier suggestion (${entry.legacyEpisodeId})`
+            : `Initial suggestion (${entry.initialEpisodeId})`;
+      item.textContent = `${label}: ${descriptions[entry.status]}${
+        entry.response
+          ? ` (episode ${entry.response.episodeId}, event #${entry.response.sequence})`
+          : ''
+      }`;
+      responses.append(item);
+    }
+    responseList.replaceChildren(responses);
     if (queue.entries.length === 0) {
       queueStatus.textContent = 'No suggestions waiting.';
     } else if (
@@ -115,6 +147,7 @@ async function refreshSuggestions() {
   } catch (error) {
     console.error('Suggestion queue unavailable:', error);
     queueList.replaceChildren();
+    responseList.replaceChildren();
     queueStatus.textContent = 'Queue unavailable; retrying...';
   } finally {
     queueLoading = false;

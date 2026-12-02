@@ -31,7 +31,9 @@ export const RootDiagnosticSchema = z
     worldSequence: z.number().int().nonnegative().optional(),
     agentId: AgentIdSchema.optional(),
     provider: z.enum(['fake', 'gemini']).optional(),
-    purpose: z.enum(['reflection', 'director']).optional(),
+    purpose: z
+      .enum(['reflection', 'director', 'moderation', 'suggestion-assessment'])
+      .optional(),
     suggestionsInContext: z.number().int().min(0).max(100).optional(),
     reason: z
       .enum([
@@ -326,6 +328,7 @@ export const DirectorOutputSchema = z.discriminatedUnion('outcome', [
     .strict(),
   z.object({ outcome: z.literal('unsupported') }).strict(),
   z.object({ outcome: z.literal('none') }).strict(),
+  z.object({ outcome: z.literal('social') }).strict(),
 ]);
 export type DirectorOutput = z.infer<typeof DirectorOutputSchema>;
 
@@ -771,6 +774,59 @@ export const PublicSuggestionQueueSchema = z
       )
       .max(100),
     nextEligibleAt: z.string().datetime().nullable(),
+    followThrough: z
+      .array(
+        z
+          .object({
+            sequence: z.number().int().positive().optional(),
+            text: RootInterventionRequestSchema.shape.text.optional(),
+            initialEpisodeId: z.string().min(1).max(128).optional(),
+            legacyEpisodeId: z.string().min(1).max(128).optional(),
+            status: z.enum([
+              'processing',
+              'awaiting-response',
+              'retrying',
+              'responded',
+              'unsupported',
+            ]),
+            reason: z
+              .enum([
+                'budget',
+                'timeout',
+                'provider-error',
+                'invalid-output',
+                'invalid-usage',
+                'invalid-action',
+                'unrelated',
+              ])
+              .optional(),
+            retryAt: z.string().datetime().optional(),
+            response: z
+              .object({
+                episodeId: z.string().min(1).max(128),
+                eventId: z.string().min(1).max(128),
+                sequence: z.number().int().positive(),
+              })
+              .strict()
+              .optional(),
+          })
+          .strict()
+          .refine(
+            (entry) =>
+              (entry.sequence !== undefined &&
+                entry.text !== undefined &&
+                entry.initialEpisodeId === undefined &&
+                entry.legacyEpisodeId === undefined) ||
+              (entry.sequence === undefined &&
+                entry.text === undefined &&
+                ((entry.initialEpisodeId !== undefined &&
+                  entry.legacyEpisodeId === undefined) ||
+                  (entry.initialEpisodeId === undefined &&
+                    entry.legacyEpisodeId !== undefined))),
+          ),
+      )
+      .max(100)
+      .optional(),
   })
   .strict();
 

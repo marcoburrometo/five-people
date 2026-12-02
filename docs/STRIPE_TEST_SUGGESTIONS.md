@@ -2,7 +2,7 @@
 
 This opt-in experiment charges **one Stripe test payment per suggestion**.
 No auctions, subscriptions, credit packages, live payments or deployment.
-The existing free-credit ledger and unmoderated local root controls are separate.
+The existing free-credit ledger and AI-moderated local root controls are separate.
 Only authenticated **non-root** spectators can use Checkout.
 
 ## Setup
@@ -35,6 +35,9 @@ in the gitignored root `.env.local` (never paste credentials into chat):
 | `STRIPE_TEST_WEB_ORIGIN` | `http://127.0.0.1:5173` for the default local web client |
 | `GEMINI_API_KEY` | Your server-side Gemini Developer API credential |
 | `SUGGESTION_MODERATION_MODEL` | An explicitly chosen Gemini model supporting the OpenAI-compatible JSON chat endpoint |
+| `LIVE_AI_DAILY_BUDGET_USD` | Positive estimated daily budget for model calls |
+| `LIVE_AI_INPUT_USD_PER_MILLION` | Input token price for the selected Gemini model |
+| `LIVE_AI_OUTPUT_USD_PER_MILLION` | Output token price for the selected Gemini model |
 
 Choose a **test** amount that satisfies Stripe's currency-specific minimum.
 For zero/three-decimal currencies consult [Stripe's currency rules](https://docs.stripe.com/currencies).
@@ -44,8 +47,10 @@ No production price is implied.
 
 Starting `pnpm live:api` with this configuration explicitly enables Gemini
 moderation requests when a spectator submits text; those requests may incur
-model-provider charges. Use provider billing controls/quotas. Moderation has a
-10-second timeout and bounded output, not a guaranteed spend cap. Leave
+model-provider charges. Use provider billing controls/quotas. Moderation shares
+the process-local estimated live budget, has a 10-second timeout and bounded
+output, not a guaranteed spend cap. When Gemini simulation is enabled, its
+model must match `SUGGESTION_MODERATION_MODEL`. Leave
 `LIVE_AI_PROVIDER=fake` to keep **simulation decisions** offline; moderation
 still uses the configured Gemini model. No real model or Stripe calls are made
 by the automated tests.
@@ -95,7 +100,7 @@ timeouts and provider errors **fail closed before checkout**.
 The server stores the exact approved text and policy version. Only a verified
 payment for that immutable record can reach the simulation. The UI cannot
 approve text, submit a payment flag, or use payment to gain root privileges.
-The root's unmoderated bypass remains local and separate.
+Root submissions use the same fail-closed moderator without checkout.
 
 Approved pending text is public; text goes to Google for moderation and also
 for simulation if Gemini simulation is enabled. Never use personal or
@@ -124,8 +129,8 @@ Keep the listener running until all test checkouts settle and inspect its
 response codes. A synthetic `stripe trigger checkout.session.completed`
 fixture lacks this app's purchase/session binding and cannot enqueue anything;
 use an actual app-created test Checkout. Receipts stay durable for the
-emulator's lifetime; a root episode restart may discard pending suggestions,
-but webhook replay cannot restore them. No automatic refunds are implemented.
+emulator's lifetime; a root episode restart preserves pending suggestions, and
+webhook replay cannot duplicate them. No automatic refunds are implemented.
 
 API errors/logs are deliberately generic and do not include provider error
 bodies, keys, tokens or submitted text. Common failures: wrong listener secret

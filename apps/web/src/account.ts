@@ -348,7 +348,7 @@ export function initializeAccountUi() {
     const request = pending;
     const currentRevision = revision;
     rootSubmit.disabled = true;
-    rootStatus.textContent = 'Submitting...';
+    rootStatus.textContent = 'Checking your suggestion...';
     void (async () => {
       try {
         const token = await user.getIdToken();
@@ -360,6 +360,26 @@ export function initializeAccountUi() {
           },
           body: JSON.stringify(request),
         });
+        if (response.status === 422) {
+          if (revision !== currentRevision) return;
+          rootStatus.textContent =
+            'The suggestion did not pass moderation. Edit the text and try again.';
+          return;
+        }
+        if (response.status === 503) {
+          const body: unknown = await response.json();
+          if (revision !== currentRevision) return;
+          if (
+            typeof body === 'object' &&
+            body !== null &&
+            'error' in body &&
+            body.error === 'Suggestion moderation unavailable; retry'
+          ) {
+            rootStatus.textContent =
+              'AI moderation is unavailable. Try again when it is configured and running.';
+            return;
+          }
+        }
         if (!response.ok)
           throw new Error(`Intervention HTTP ${response.status}`);
         if (revision !== currentRevision) return;
@@ -418,6 +438,25 @@ export function initializeAccountUi() {
           restartStatus.textContent =
             'The episode changed. Review it and try again.';
           return;
+        }
+        if (response.status === 422) {
+          restartStatus.textContent =
+            'The initial suggestion did not pass moderation. Edit it and try again.';
+          return;
+        }
+        if (response.status === 503) {
+          const body: unknown = await response.json();
+          if (revision !== currentRevision) return;
+          if (
+            typeof body === 'object' &&
+            body !== null &&
+            'error' in body &&
+            body.error === 'Suggestion moderation unavailable; retry'
+          ) {
+            restartStatus.textContent =
+              'AI moderation is unavailable. Try again when it is configured and running, or restart without a suggestion.';
+            return;
+          }
         }
         if (!response.ok) throw new Error(`Restart HTTP ${response.status}`);
         pendingRestart = undefined;

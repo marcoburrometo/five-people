@@ -10,6 +10,7 @@ import {
 } from '../apps/api/src/stripe-suggestions.ts';
 import { createSuggestionApi } from '../apps/api/src/suggestion-api.ts';
 import { createSuggestionModerator } from '../apps/api/src/suggestion-moderation.ts';
+import { DailyBudget } from '../packages/agent-engine/src/index.ts';
 import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
 import {
   FirestoreSimulationRepository,
@@ -710,6 +711,44 @@ test('AI moderator uses the edgy policy, isolates text as data and rejects uncer
   }
 });
 
+test('AI moderator reserves and settles the shared budget and rejects missing usage', async () => {
+  const budget = new DailyBudget({
+    dailyLimit: 1,
+    inputCostPerToken: 0.001,
+    outputCostPerToken: 0.002,
+    maxInputTokens: 100,
+    maxOutputTokens: 100,
+  });
+  const accounting = {
+    budget,
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+  };
+  const choices = [
+    {
+      finish_reason: 'stop',
+      message: { content: '{"allowed":true,"reason":"allowed"}' },
+    },
+  ];
+  const moderator = createSuggestionModerator(
+    { apiKey: 'mock-key', model: 'mock-model' },
+    async () =>
+      Response.json({
+        choices,
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      }),
+    accounting,
+  );
+  assert.equal(await moderator('A fictional scene.'), true);
+  assert.ok(Math.abs(budget.total('2035-05-01') - 0.02) < 1e-10);
+  const noUsage = createSuggestionModerator(
+    { apiKey: 'mock-key', model: 'mock-model' },
+    async () => Response.json({ choices }),
+    accounting,
+  );
+  await assert.rejects(noUsage('Another fictional scene.'));
+  assert.ok(budget.total('2035-05-01') > 0.3);
+});
+
 test(
   'emulators: verified spectator payment reaches the fenced simulation once across retries, replay and restart',
   {
@@ -894,11 +933,28 @@ test(
       });
       assert.equal(
         (await store.view(await store.find(next.body.id))).status,
-        'discarded',
+        'paid',
       );
       assert.equal(
-        (await webhook(f, { ...secondEvent, id: 'evt_after_discard' })).code,
+        (await webhook(f, { ...secondEvent, id: 'evt_after_restart' })).code,
         200,
+      );
+      assert.equal((await repo.publicSuggestionQueue()).entries.length, 1);
+      time += 14_000;
+      await second.tick();
+      const restarted = await second.snapshot();
+      const restartedEvents = await repo.readEventsAfter(
+        restarted.episode.id,
+        0,
+      );
+      assert.equal(
+        restartedEvents.filter(({ type }) => type === 'root.intervention')
+          .length,
+        1,
+      );
+      assert.equal(
+        (await store.view(await store.find(next.body.id))).status,
+        'applied',
       );
       assert.equal((await repo.publicSuggestionQueue()).entries.length, 0);
       await auth.setCustomUserClaims(spectator.localId, { root: true });

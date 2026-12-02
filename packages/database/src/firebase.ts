@@ -46,9 +46,45 @@ const DirectorJobSchema = z
     sequence: z.number().int().positive(),
     source: z.enum(['root', 'speech']),
     text: z.string().min(1).max(500),
+    durable: z.literal(true).optional(),
+    legacy: z.literal(true).optional(),
+    state: z.enum(['pending', 'done']).optional(),
+    originEpisodeId: z.string().min(1).max(128).optional(),
+    originEventId: z.string().min(1).max(128).optional(),
+    queueSequence: z.number().int().positive().optional(),
+    phase: z.literal('social').optional(),
+    retryAfter: z.number().int().nonnegative().optional(),
+    retryReason: z
+      .enum([
+        'budget',
+        'timeout',
+        'provider-error',
+        'invalid-output',
+        'invalid-usage',
+        'invalid-action',
+        'unrelated',
+      ])
+      .optional(),
   })
   .strict();
 export type DirectorJob = z.infer<typeof DirectorJobSchema>;
+const DirectorOutcomeSchema = z.discriminatedUnion('outcome', [
+  z
+    .object({
+      outcome: z.literal('applied'),
+      at: z.number().int().nonnegative(),
+      episodeId: z.string().min(1).max(128),
+      eventId: z.string().min(1).max(128),
+      eventSequence: z.number().int().positive(),
+    })
+    .strict(),
+  z
+    .object({
+      outcome: z.enum(['none', 'unsupported']),
+      at: z.number().int().nonnegative(),
+    })
+    .strict(),
+]);
 
 const ActiveEpisodeSchema = z.object({ episode: PublicEpisodeSchema }).strict();
 const SimulationControlStateSchema = z
@@ -359,19 +395,27 @@ export class FirestoreSimulationRepository
     const operationRef = activeRef
       .collection('restarts')
       .doc(request.idempotencyKey);
-    const queueRef = this.firestore
-      .collection('rootInterventionQueue')
-      .doc('state');
     const oldLeaseRef = this.episodeRef(request.expectedEpisodeId)
       .collection('leases')
       .doc('simulation');
     const episodeRef = this.episodeRef(episode.id);
+    const directorRef = this.suggestionDirectorRef();
+    const oldDirectorRef = this.episodeRef(request.expectedEpisodeId)
+      .collection('director')
+      .doc('state');
     return this.firestore.runTransaction(async (transaction) => {
-      const [active, operation, oldLease, queueSnapshot] = await Promise.all([
+      const [
+        active,
+        operation,
+        oldLease,
+        directorSnapshot,
+        oldDirectorSnapshot,
+      ] = await Promise.all([
         transaction.get(activeRef),
         transaction.get(operationRef),
         transaction.get(oldLeaseRef),
-        transaction.get(queueRef),
+        transaction.get(directorRef),
+        transaction.get(oldDirectorRef),
       ]);
       if (operation.exists) {
         const existing = RestartOperationSchema.parse(operation.data());
@@ -385,28 +429,67 @@ export class FirestoreSimulationRepository
       }
       if (liveEpisodeId(active.data(), now) !== request.expectedEpisodeId)
         throw new EpisodeRestartConflictError();
+      const oldQueue = oldDirectorSnapshot.exists
+        ? DirectorQueueSchema.parse(oldDirectorSnapshot.data())
+        : undefined;
+      const oldPending = oldQueue
+        ? oldQueue.lastEnqueued - oldQueue.lastApplied
+        : 0;
+      if (oldPending > 100)
+        throw new Error('Legacy director queue must drain before restart');
+      const oldJobRefs = Array.from({ length: oldPending }, (_, index) =>
+        oldDirectorRef
+          .collection('jobs')
+          .doc(checkpointId((oldQueue?.lastApplied ?? 0) + index + 1)),
+      );
+      const oldJobs = oldJobRefs.length
+        ? (await transaction.getAll(...oldJobRefs)).map((document) =>
+            DirectorJobSchema.parse(document.data()),
+          )
+        : [];
+      const legacyRootJobs = oldJobs.filter((job) => job.source === 'root');
+      const directorQueue = directorSnapshot.exists
+        ? DirectorQueueSchema.parse(directorSnapshot.data())
+        : { lastEnqueued: 0, lastApplied: 0 };
+      if (
+        directorQueue.lastEnqueued -
+          directorQueue.lastApplied +
+          legacyRootJobs.length +
+          (event ? 1 : 0) >
+        100
+      )
+        throw new Error('Suggestion follow-through queue is full');
+      let directorSequence = directorQueue.lastEnqueued;
+      for (const legacy of legacyRootJobs) {
+        directorSequence += 1;
+        transaction.create(
+          directorRef.collection('jobs').doc(checkpointId(directorSequence)),
+          {
+            sequence: directorSequence,
+            source: 'root',
+            text: legacy.text,
+            durable: true,
+            legacy: true,
+            state: 'pending',
+            originEpisodeId: request.expectedEpisodeId,
+          },
+        );
+      }
+      if (oldQueue && oldPending)
+        transaction.update(oldDirectorRef, {
+          lastApplied: oldQueue.lastEnqueued,
+        });
+      if (legacyRootJobs.length)
+        transaction.set(directorRef, {
+          ...directorQueue,
+          lastEnqueued: directorSequence,
+        });
       transaction.create(operationRef, {
         ...request,
         userId,
         episodeId: episode.id,
       });
       transaction.set(activeRef, { episode });
-      if (queueSnapshot.exists) {
-        const queue = QueueStateSchema.parse(queueSnapshot.data());
-        for (
-          let sequence = queue.lastApplied + 1;
-          sequence <= queue.lastEnqueued;
-          sequence += 1
-        ) {
-          transaction.create(
-            queueRef.collection('discarded').doc(checkpointId(sequence)),
-            {
-              episodeId: episode.id,
-            },
-          );
-        }
-        transaction.update(queueRef, { lastApplied: queue.lastEnqueued });
-      }
       if (oldLease.exists) {
         const lease = oldLease.data() as WorkerLease;
         transaction.set(oldLeaseRef, {
@@ -434,14 +517,21 @@ export class FirestoreSimulationRepository
       if (event) {
         if (event.type !== 'root.intervention')
           throw new TypeError('Invalid restart intervention');
-        const directorRef = episodeRef.collection('director').doc('state');
-        transaction.create(directorRef, { lastEnqueued: 1, lastApplied: 0 });
+        directorSequence += 1;
+        transaction.set(directorRef, {
+          ...directorQueue,
+          lastEnqueued: directorSequence,
+        });
         transaction.create(
-          directorRef.collection('jobs').doc(checkpointId(1)),
+          directorRef.collection('jobs').doc(checkpointId(directorSequence)),
           {
-            sequence: 1,
+            sequence: directorSequence,
             source: 'root',
             text: event.payload.text,
+            durable: true,
+            state: 'pending',
+            originEpisodeId: episode.id,
+            originEventId: event.eventId,
           },
         );
         transaction.create(
@@ -593,7 +683,14 @@ export class FirestoreSimulationRepository
             .collection('entries')
             .doc(checkpointId(intervention.sequence))
         : undefined;
-      const directorRef = episode.collection('director').doc('state');
+      const directorRef =
+        intervention || director?.job?.durable
+          ? this.suggestionDirectorRef()
+          : episode.collection('director').doc('state');
+      const speechDirectorRef = episode.collection('director').doc('state');
+      const finishAndSignal = Boolean(
+        director?.job?.durable && director.signal,
+      );
       const needsDirector = Boolean(
         intervention || director?.job || director?.signal,
       );
@@ -607,6 +704,7 @@ export class FirestoreSimulationRepository
         directorSnapshot,
         directorJobSnapshot,
         controlSnapshot,
+        speechDirectorSnapshot,
       ] = await Promise.all([
         transaction.get(episode),
         transaction.get(eventRef),
@@ -632,6 +730,9 @@ export class FirestoreSimulationRepository
           ? transaction.get(
               this.firestore.collection('liveRoom').doc('control'),
             )
+          : Promise.resolve(undefined),
+        finishAndSignal
+          ? transaction.get(speechDirectorRef)
           : Promise.resolve(undefined),
       ]);
       if (
@@ -677,23 +778,73 @@ export class FirestoreSimulationRepository
         if (director?.job) {
           const job = DirectorJobSchema.parse(directorJobSnapshot?.data());
           if (
-            queue.lastApplied + 1 !== job.sequence ||
+            (job.durable
+              ? job.state !== 'pending'
+              : queue.lastApplied + 1 !== job.sequence) ||
             !structurallyEqual(job, director.job) ||
-            validEvent.type !== 'world.context_changed'
+            (job.phase === 'social'
+              ? validEvent.type !== 'action.applied' ||
+                validEvent.payload.action.type !== 'SPEAK'
+              : validEvent.type !== 'world.context_changed')
           )
             throw new Error('Director job changed');
           transaction.set(directorRef, {
             ...queue,
-            lastApplied: job.sequence,
+            lastApplied: job.durable ? queue.lastApplied + 1 : job.sequence,
           });
+          if (job.durable)
+            transaction.update(
+              directorRef.collection('jobs').doc(checkpointId(job.sequence)),
+              { state: 'done' },
+            );
           transaction.create(
             directorRef.collection('outcomes').doc(checkpointId(job.sequence)),
-            { outcome: 'applied', at: now },
+            {
+              outcome: 'applied',
+              at: now,
+              episodeId: validEvent.episodeId,
+              eventId: validEvent.eventId,
+              eventSequence: validEvent.sequence,
+            },
           );
+          if (finishAndSignal && director.signal) {
+            if (
+              validEvent.type !== 'action.applied' ||
+              validEvent.payload.action.type !== 'SPEAK' ||
+              validEvent.payload.action.text !== director.signal
+            )
+              throw new Error('Director signal does not match the event');
+            const speechQueue = speechDirectorSnapshot?.exists
+              ? DirectorQueueSchema.parse(speechDirectorSnapshot.data())
+              : { lastEnqueued: 0, lastApplied: 0 };
+            if (
+              speechQueue.lastSignalAt === undefined ||
+              now >= speechQueue.lastSignalAt + 30_000
+            ) {
+              const signalJob = DirectorJobSchema.parse({
+                sequence: speechQueue.lastEnqueued + 1,
+                source: 'speech',
+                text: director.signal,
+              });
+              transaction.set(speechDirectorRef, {
+                ...speechQueue,
+                lastEnqueued: signalJob.sequence,
+                lastSignalAt: now,
+              });
+              transaction.create(
+                speechDirectorRef
+                  .collection('jobs')
+                  .doc(checkpointId(signalJob.sequence)),
+                signalJob,
+              );
+            }
+          }
         } else {
           const text = intervention?.text ?? director?.signal;
           if (!text) throw new Error('Director trigger is missing');
           const isSignal = intervention === undefined;
+          if (intervention && queue.lastEnqueued - queue.lastApplied >= 100)
+            throw new Error('Suggestion follow-through queue is full');
           if (
             !isSignal ||
             queue.lastSignalAt === undefined ||
@@ -703,6 +854,15 @@ export class FirestoreSimulationRepository
               sequence: queue.lastEnqueued + 1,
               source: isSignal ? 'speech' : 'root',
               text,
+              ...(intervention
+                ? {
+                    durable: true,
+                    state: 'pending',
+                    originEpisodeId: validEvent.episodeId,
+                    originEventId: validEvent.eventId,
+                    queueSequence: intervention.sequence,
+                  }
+                : {}),
             });
             transaction.set(directorRef, {
               ...queue,
@@ -797,7 +957,77 @@ export class FirestoreSimulationRepository
     });
   }
 
-  async nextDirectorJob(episodeId: string): Promise<DirectorJob | undefined> {
+  async existingRootIntervention(
+    userId: string,
+    value: unknown,
+  ): Promise<{ sequence: number; duplicate: true } | undefined> {
+    const request = RootInterventionRequestSchema.parse(value);
+    if (!userId || userId.length > 128) throw new TypeError('Invalid user ID');
+    const queueRef = this.firestore
+      .collection('rootInterventionQueue')
+      .doc('state');
+    const operation = await queueRef
+      .collection('operations')
+      .doc(request.idempotencyKey)
+      .get();
+    if (!operation.exists) return undefined;
+    const existing = QueuedInterventionSchema.parse(operation.data());
+    if (existing.userId !== userId || existing.text !== request.text)
+      throw new InterventionQueueError('conflict');
+    const discarded = await queueRef
+      .collection('discarded')
+      .doc(checkpointId(existing.sequence))
+      .get();
+    if (discarded.exists) throw new InterventionQueueError('discarded');
+    return { sequence: existing.sequence, duplicate: true };
+  }
+
+  async existingEpisodeRestart(
+    userId: string,
+    value: unknown,
+  ): Promise<{ episodeId: string; duplicate: true } | undefined> {
+    const request = RootEpisodeRestartRequestSchema.parse(value);
+    if (!userId || userId.length > 128) throw new TypeError('Invalid user ID');
+    const operation = await this.firestore
+      .collection('liveRoom')
+      .doc('current')
+      .collection('restarts')
+      .doc(request.idempotencyKey)
+      .get();
+    if (!operation.exists) return undefined;
+    const existing = RestartOperationSchema.parse(operation.data());
+    if (
+      existing.userId !== userId ||
+      existing.expectedEpisodeId !== request.expectedEpisodeId ||
+      existing.text !== request.text
+    )
+      throw new EpisodeRestartConflictError();
+    return { episodeId: existing.episodeId, duplicate: true };
+  }
+
+  async nextDirectorJob(
+    episodeId: string,
+    mode: 'any' | 'director' | 'social' = 'any',
+    now = Date.now(),
+  ): Promise<DirectorJob | undefined> {
+    const global = this.suggestionDirectorRef();
+    const pending = await global
+      .collection('jobs')
+      .where('state', '==', 'pending')
+      .get();
+    for (const document of pending.docs) {
+      const job = DirectorJobSchema.parse(document.data());
+      if (mode === 'social' && job.phase !== 'social') continue;
+      if (mode === 'director' && job.phase === 'social') continue;
+      if (
+        mode !== 'any' &&
+        job.retryAfter !== undefined &&
+        job.retryAfter > now
+      )
+        continue;
+      return job;
+    }
+    if (mode === 'social') return undefined;
     const ref = this.episodeRef(episodeId).collection('director').doc('state');
     const snapshot = await ref.get();
     if (!snapshot.exists) return undefined;
@@ -826,11 +1056,16 @@ export class FirestoreSimulationRepository
       | 'provider-error'
       | 'invalid-output'
       | 'invalid-usage'
-      | 'invalid-action',
+      | 'invalid-action'
+      | 'unrelated'
+      | 'waiting'
+      | 'social',
   ): Promise<void> {
     const job = DirectorJobSchema.parse(jobValue);
     const episode = this.episodeRef(episodeId);
-    const ref = episode.collection('director').doc('state');
+    const ref = job.durable
+      ? this.suggestionDirectorRef()
+      : episode.collection('director').doc('state');
     await this.firestore.runTransaction(async (transaction) => {
       const [
         queueSnapshot,
@@ -868,11 +1103,59 @@ export class FirestoreSimulationRepository
       );
       const queue = DirectorQueueSchema.parse(queueSnapshot.data());
       if (
-        queue.lastApplied + 1 !== job.sequence ||
+        (job.durable
+          ? job.state !== 'pending'
+          : queue.lastApplied + 1 !== job.sequence) ||
         !structurallyEqual(DirectorJobSchema.parse(jobSnapshot.data()), job)
       )
         throw new Error('Director job changed');
-      transaction.update(ref, { lastApplied: job.sequence });
+      if (outcome === 'social') {
+        if (!job.durable || job.source !== 'root' || job.phase)
+          throw new Error('Invalid social suggestion job');
+        const {
+          retryAfter: _retryAfter,
+          retryReason: _retryReason,
+          ...rest
+        } = job;
+        transaction.set(
+          ref.collection('jobs').doc(checkpointId(job.sequence)),
+          {
+            ...rest,
+            phase: 'social',
+          },
+        );
+        return;
+      }
+      if (outcome === 'waiting') {
+        if (!job.durable || job.phase !== 'social')
+          throw new Error('Invalid waiting suggestion job');
+        const { retryReason: _retryReason, ...rest } = job;
+        transaction.set(
+          ref.collection('jobs').doc(checkpointId(job.sequence)),
+          {
+            ...rest,
+            retryAfter: now + 20_000,
+          },
+        );
+        return;
+      }
+      if (job.durable && outcome !== 'none' && outcome !== 'unsupported') {
+        transaction.update(
+          ref.collection('jobs').doc(checkpointId(job.sequence)),
+          { retryAfter: now + 30_000, retryReason: outcome },
+        );
+        return;
+      }
+      transaction.update(ref, {
+        lastApplied: job.durable ? queue.lastApplied + 1 : job.sequence,
+      });
+      if (job.durable)
+        transaction.update(
+          ref.collection('jobs').doc(checkpointId(job.sequence)),
+          {
+            state: 'done',
+          },
+        );
       transaction.create(
         ref.collection('outcomes').doc(checkpointId(job.sequence)),
         { outcome, at: now },
@@ -897,6 +1180,12 @@ export class FirestoreSimulationRepository
       now < queue.lastAppliedAt + SUGGESTION_INTERVAL_MS
     )
       return undefined;
+    const directorSnapshot = await this.suggestionDirectorRef().get();
+    if (directorSnapshot.exists) {
+      const directorQueue = DirectorQueueSchema.parse(directorSnapshot.data());
+      if (directorQueue.lastEnqueued - directorQueue.lastApplied >= 100)
+        return undefined;
+    }
     const entry = await queueRef
       .collection('entries')
       .doc(checkpointId(queue.lastApplied + 1))
@@ -910,12 +1199,9 @@ export class FirestoreSimulationRepository
       .doc('state');
     return this.firestore.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(queueRef);
-      if (!snapshot.exists)
-        return PublicSuggestionQueueSchema.parse({
-          entries: [],
-          nextEligibleAt: null,
-        });
-      const queue = QueueStateSchema.parse(snapshot.data());
+      const queue = snapshot.exists
+        ? QueueStateSchema.parse(snapshot.data())
+        : { lastApplied: 0, lastEnqueued: 0, lastAppliedAt: undefined };
       if (queue.lastEnqueued - queue.lastApplied > 100)
         throw new Error('Intervention queue exceeds its limit');
       const refs = [];
@@ -933,6 +1219,73 @@ export class FirestoreSimulationRepository
           throw new Error('Intervention queue sequence mismatch');
         return { sequence: entry.sequence, text: entry.text };
       });
+      const directorRef = this.suggestionDirectorRef();
+      const [pendingJobs, recentJobs] = await Promise.all([
+        transaction.get(
+          directorRef.collection('jobs').where('state', '==', 'pending'),
+        ),
+        transaction.get(
+          directorRef.collection('jobs').orderBy('sequence', 'desc').limit(100),
+        ),
+      ]);
+      const jobs = [...pendingJobs.docs, ...recentJobs.docs]
+        .map((document) => DirectorJobSchema.parse(document.data()))
+        .filter(
+          (job, index, all) =>
+            all.findIndex((other) => other.sequence === job.sequence) === index,
+        )
+        .slice(0, 100);
+      const outcomes = jobs.length
+        ? await transaction.getAll(
+            ...jobs.map((job) =>
+              directorRef
+                .collection('outcomes')
+                .doc(checkpointId(job.sequence)),
+            ),
+          )
+        : [];
+      const followThrough = jobs.map((job, index) => {
+        const identity =
+          job.queueSequence !== undefined
+            ? { sequence: job.queueSequence, text: job.text }
+            : job.legacy
+              ? { legacyEpisodeId: job.originEpisodeId }
+              : { initialEpisodeId: job.originEpisodeId };
+        if (job.queueSequence === undefined && !job.originEpisodeId)
+          throw new Error('Missing suggestion origin');
+        const document = outcomes[index];
+        if (!document) throw new Error('Missing outcome snapshot');
+        if (document.exists) {
+          if (job.state !== 'done')
+            throw new Error('Pending suggestion has an outcome');
+          const outcome = DirectorOutcomeSchema.parse(document.data());
+          return outcome.outcome === 'applied'
+            ? {
+                ...identity,
+                status: 'responded' as const,
+                response: {
+                  episodeId: outcome.episodeId,
+                  eventId: outcome.eventId,
+                  sequence: outcome.eventSequence,
+                },
+              }
+            : { ...identity, status: 'unsupported' as const };
+        }
+        if (job.state !== 'pending')
+          throw new Error('Completed suggestion has no outcome');
+        return {
+          ...identity,
+          status: job.retryReason
+            ? ('retrying' as const)
+            : job.phase === 'social'
+              ? ('awaiting-response' as const)
+              : ('processing' as const),
+          ...(job.retryReason ? { reason: job.retryReason } : {}),
+          ...(job.retryAfter
+            ? { retryAt: new Date(job.retryAfter).toISOString() }
+            : {}),
+        };
+      });
       return PublicSuggestionQueueSchema.parse({
         entries,
         nextEligibleAt:
@@ -941,6 +1294,7 @@ export class FirestoreSimulationRepository
             : new Date(
                 queue.lastAppliedAt + SUGGESTION_INTERVAL_MS,
               ).toISOString(),
+        ...(followThrough.length ? { followThrough } : {}),
       });
     });
   }
@@ -1332,6 +1686,10 @@ export class FirestoreSimulationRepository
     return this.firestore
       .collection('episodes')
       .doc(documentId(episodeId, 'Episode ID'));
+  }
+
+  private suggestionDirectorRef() {
+    return this.firestore.collection('suggestionDirector').doc('state');
   }
 
   private assertDuration(durationMs: number): void {

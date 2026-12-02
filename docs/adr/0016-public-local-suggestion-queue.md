@@ -6,6 +6,10 @@ Accepted for local emulator testing
 
 The applied-event visibility decision is superseded for new events by
 [ADR 0024](0024-public-applied-suggestions.md).
+The original unmoderated submission decision is superseded by
+[ADR 0025](0025-suggestion-follow-through.md).
+The restart discard decision is superseded by
+[ADR 0025](0025-suggestion-follow-through.md).
 
 ## Context
 

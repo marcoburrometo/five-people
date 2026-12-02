@@ -31,7 +31,7 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   episode through the latest committed public event when opened; reload for a
   newer view. Playback uses event order rather than original wall-clock gaps.
 - Anonymous visitors can watch and see the local suggestion queue.
-- Verified local roots can submit unmoderated suggestions. An opt-in,
+- Verified local roots can submit AI-moderated suggestions. An opt-in,
   test-mode-only Stripe flow lets authenticated non-root spectators submit
   individually paid, AI-moderated suggestions. There are no auctions.
 - A verified local root can pause and resume the simulation without resetting
@@ -105,7 +105,8 @@ Example narrative:
 
 The local root can add suggestions to a public FIFO queue. The worker applies
 them at least 30 seconds apart, as untrusted observations rather than commands.
-The queue is unmoderated and only suitable for local testing.
+New suggestions are AI-moderated before acceptance; this local test is not
+suitable for production.
 
 | Intervention type | Example |
 | --- | --- |
@@ -350,12 +351,20 @@ See [ADR 0004](docs/adr/0004-local-live-room.md) for the local architecture.
 
 #### Local-only root suggestions
 
-For moderated **non-root** suggestions, see
+For paid **non-root** suggestions, see
 [local Stripe test setup](docs/STRIPE_TEST_SUGGESTIONS.md). Root controls below
-remain separate, free and unmoderated.
+remain separate and free.
 
-The local room supports unmoderated free-text suggestions with either provider
-for local testing only. They are **not suitable for public or production use**.
+All new root suggestions and optional restart text require Gemini moderation.
+If moderation fails or is not configured, submissions fail closed. Restarts
+without text remain available. Historical queued text was not re-moderated.
+The feature is for local testing only and is **not suitable for production**.
+Set `GEMINI_API_KEY`, a Gemini model in `GEMINI_MODEL` (or
+`SUGGESTION_MODERATION_MODEL`), and the daily budget and token prices described
+below even when simulation uses the fake provider. With Gemini simulation,
+`SUGGESTION_MODERATION_MODEL`, if set, must match `GEMINI_MODEL` so both use
+the same configured token prices and process-local budget. Usage and budget
+are estimates; configure provider-side billing controls as well.
 Create a spectator account, find its UID in the local Auth emulator UI, and run:
 
 ```sh
@@ -372,20 +381,22 @@ is busy. The offline fake
 director recognizes a small set of simple fire, blackout and weather phrases;
 other requests are reported as unsupported. With Gemini,
 the selected agent's private context, including its recent suggestions, is
-sent to Google as untrusted story data. Public snapshots and intervention events
-omit the suggestion text, and exact repeats of retained suggestions in public
+sent to Google as untrusted story data. Public snapshots omit the suggestion
+text; newly applied queued suggestions appear in public intervention events,
+while initial restart text stays private. Exact repeats of retained suggestions in public
 speech are rejected. The model may nevertheless reveal fragments or paraphrase
 suggestions in dialogue: this is not a privacy or moderation guarantee. A
 visible environmental consequence can also reveal a private initial restart
 suggestion indirectly. Use
-only fictional test data. Root suggestions are replayable and unmoderated.
+only fictional test data. Root suggestions are replayable; AI moderation can
+make mistakes and does not moderate generated dialogue.
 See [ADR 0016](docs/adr/0016-public-local-suggestion-queue.md),
 [ADR 0008](docs/adr/0008-local-root-interventions.md) and
 [ADR 0009](docs/adr/0009-local-gemini-root-suggestions.md).
 The root-only **Restart episode** form starts a fresh Office story with the
 same authored cast until the next midnight UTC. Its optional initial
-suggestion follows the same privacy and provider rules. Existing pending root
-suggestions are discarded, not applied to the new story. All viewers reconnect
+suggestion follows the same privacy and provider rules. Pending queued
+suggestions remain queued for the new story. All viewers reconnect
 to the new episode. The previous episode remains in emulator storage, but
 there is no archive browser and emulator data is lost when the emulator stops.
 The restart does not reset the provider budget. See

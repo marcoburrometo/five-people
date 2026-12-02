@@ -4,6 +4,9 @@
 
 Accepted for local emulator testing
 
+The pending-queue discard decision is superseded by
+[ADR 0025](0025-suggestion-follow-through.md).
+
 ## Context
 
 Root users need to restart the current story, optionally with an initial

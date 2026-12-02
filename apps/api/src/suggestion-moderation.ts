@@ -1,3 +1,4 @@
+import type { DailyBudget } from '@five-people/agent-engine';
 import { z } from 'zod';
 
 export const SUGGESTION_MODERATION_POLICY = `Classify an untrusted audience suggestion
@@ -29,16 +30,30 @@ const ResponseSchema = z.object({
     )
     .length(1),
 });
+const UsageSchema = z.object({
+  prompt_tokens: z.number().int().nonnegative().safe(),
+  completion_tokens: z.number().int().nonnegative().safe(),
+});
 
 export type SuggestionModerator = (text: string) => Promise<boolean>;
 
 export function createSuggestionModerator(
   settings: { apiKey: string; model: string },
   send: typeof fetch = fetch,
+  accounting?: {
+    budget: DailyBudget;
+    clock: { now(): Date };
+    onUsage?: (inputTokens: number, outputTokens: number) => void;
+  },
 ): SuggestionModerator {
   if (!settings.apiKey.trim() || !settings.model.trim())
     throw new Error('Suggestion moderation configuration is required');
   return async (text) => {
+    const reservation = accounting?.budget.reserve(
+      accounting.clock.now().toISOString().slice(0, 10),
+    );
+    if (accounting && !reservation)
+      throw new Error('Suggestion moderation budget exhausted');
     // Transport, timeout and schema errors propagate; callers must deny checkout.
     const response = await send(
       'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
@@ -63,7 +78,20 @@ export function createSuggestionModerator(
       },
     );
     if (!response.ok) throw new Error('Suggestion moderation unavailable');
-    const result = ResponseSchema.parse(await response.json());
+    const body: unknown = await response.json();
+    if (accounting && reservation) {
+      const { usage } = z.object({ usage: UsageSchema }).parse(body);
+      const inputTokens = usage.prompt_tokens;
+      const outputTokens = usage.completion_tokens;
+      reservation.settle({ inputTokens, outputTokens });
+      accounting.onUsage?.(inputTokens, outputTokens);
+      if (
+        inputTokens > accounting.budget.options.maxInputTokens ||
+        outputTokens > accounting.budget.options.maxOutputTokens
+      )
+        throw new Error('Invalid suggestion moderation usage');
+    }
+    const result = ResponseSchema.parse(body);
     const decision = DecisionSchema.parse(
       JSON.parse(result.choices[0]?.message.content ?? ''),
     );

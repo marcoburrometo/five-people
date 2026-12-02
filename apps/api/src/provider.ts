@@ -18,9 +18,40 @@ import {
   createPublicReflectionProvider,
   type ReflectionProvider,
 } from './reflections.ts';
+import {
+  createFakeSuggestionAssessor,
+  createSuggestionAssessor,
+  type SuggestionAssessor,
+} from './suggestion-assessment.ts';
 
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+
+export function createGeminiBudget(env: NodeJS.ProcessEnv): DailyBudget {
+  const positive = (name: string) => {
+    const raw = env[name]?.trim();
+    const value = Number(raw);
+    if (!raw || !Number.isFinite(value) || value <= 0)
+      throw new Error(`${name} must be a positive number`);
+    return value;
+  };
+  const options = {
+    dailyLimit: positive('LIVE_AI_DAILY_BUDGET_USD'),
+    inputCostPerToken: positive('LIVE_AI_INPUT_USD_PER_MILLION') / 1e6,
+    outputCostPerToken: positive('LIVE_AI_OUTPUT_USD_PER_MILLION') / 1e6,
+    maxInputTokens: 16_000,
+    maxOutputTokens: 1024,
+  };
+  if (
+    options.maxInputTokens * options.inputCostPerToken +
+      options.maxOutputTokens * options.outputCostPerToken >
+    options.dailyLimit
+  )
+    throw new Error(
+      'LIVE_AI_DAILY_BUDGET_USD is too small for one reservation',
+    );
+  return new DailyBudget(options);
+}
 
 function fakeFireAction(context: AgentContext): AgentAction {
   const fire = context.environment?.fire;
@@ -77,6 +108,7 @@ export function createLiveProvider(
   tickMs: number;
   reflectionProvider?: ReflectionProvider;
   directorProvider: DirectorProvider;
+  suggestionAssessor: SuggestionAssessor;
 } {
   const kind = env.LIVE_AI_PROVIDER ?? 'fake';
   if (kind === 'fake') {
@@ -129,6 +161,7 @@ export function createLiveProvider(
       timeoutMs: 2000,
       tickMs: 4000,
       directorProvider: createFakeDirector(),
+      suggestionAssessor: createFakeSuggestionAssessor(),
     };
   }
   if (kind !== 'gemini') {
@@ -139,36 +172,10 @@ export function createLiveProvider(
     if (!value) throw new Error(`${name} is required for Gemini`);
     return value;
   };
-  const positive = (name: string) => {
-    const value = Number(required(name));
-    if (!Number.isFinite(value) || value <= 0) {
-      throw new Error(`${name} must be a positive number`);
-    }
-    return value;
-  };
   const apiKey = required('GEMINI_API_KEY');
   const model = required('GEMINI_MODEL');
-  const dailyLimit = positive('LIVE_AI_DAILY_BUDGET_USD');
-  const inputCostPerToken = positive('LIVE_AI_INPUT_USD_PER_MILLION') / 1e6;
-  const outputCostPerToken = positive('LIVE_AI_OUTPUT_USD_PER_MILLION') / 1e6;
-  const maxInputTokens = 16_000;
-  const maxOutputTokens = 1024;
-  if (
-    maxInputTokens * inputCostPerToken + maxOutputTokens * outputCostPerToken >
-    dailyLimit
-  ) {
-    throw new Error(
-      'LIVE_AI_DAILY_BUDGET_USD is too small for one reservation',
-    );
-  }
   diagnostics.started('gemini', model, apiKey);
-  const budget = new DailyBudget({
-    dailyLimit,
-    inputCostPerToken,
-    outputCostPerToken,
-    maxInputTokens,
-    maxOutputTokens,
-  });
+  const budget = createGeminiBudget(env);
   const providerOptions = {
     endpoint: GEMINI_ENDPOINT,
     apiKey,
@@ -186,6 +193,12 @@ export function createLiveProvider(
     diagnostics,
     provider: createOpenAICompatibleProvider(providerOptions),
     directorProvider: createDirector({
+      request: reflectionClient.request,
+      budget,
+      clock,
+      timeoutMs: 30_000,
+    }),
+    suggestionAssessor: createSuggestionAssessor({
       request: reflectionClient.request,
       budget,
       clock,

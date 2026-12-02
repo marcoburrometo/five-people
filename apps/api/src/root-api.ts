@@ -10,6 +10,7 @@ import {
 } from '@five-people/database';
 import type { TokenVerifier } from './account-api.ts';
 import type { RootDiagnostics } from './root-diagnostics.ts';
+import type { SuggestionModerator } from './suggestion-moderation.ts';
 
 export function localEmulatorHost(portValue: string): string {
   if (!/^[0-9]+$/.test(portValue)) throw new Error('Invalid emulator port');
@@ -52,6 +53,10 @@ export function createRootApi(
       userId: string,
       value: unknown,
     ): Promise<{ sequence: number; duplicate: boolean }>;
+    existingRootIntervention?(
+      userId: string,
+      value: unknown,
+    ): Promise<{ sequence: number; duplicate: boolean } | undefined>;
     publicSuggestionQueue(): Promise<unknown>;
   },
   settings: Parameters<typeof assertLocalRootEnvironment>[0],
@@ -61,14 +66,30 @@ export function createRootApi(
       userId: string,
       value: unknown,
     ): Promise<{ episodeId: string; duplicate: boolean }>;
+    existingEpisodeRestart?(
+      userId: string,
+      value: unknown,
+    ): Promise<{ episodeId: string; duplicate: boolean } | undefined>;
     simulationControl?(): Promise<{
       running: boolean;
       waitingForViewers: boolean;
     }>;
     setSimulationRunning?(running: boolean): Promise<{ running: boolean }>;
   },
+  moderate?: SuggestionModerator,
 ) {
   assertLocalRootEnvironment(settings);
+  const moderateSuggestion = async (text: string) => {
+    if (!moderate) return 'unavailable' as const;
+    try {
+      return (await moderate(text))
+        ? ('allowed' as const)
+        : ('rejected' as const);
+    } catch {
+      console.error('Suggestion moderation unavailable; request denied.');
+      return 'unavailable' as const;
+    }
+  };
   return async (
     request: {
       originalUrl?: string;
@@ -181,6 +202,21 @@ export function createRootApi(
           .status(503)
           .json({ error: 'Episode restart unavailable' });
       try {
+        const existing = await restart.existingEpisodeRestart?.(
+          identity.uid,
+          parsed.data,
+        );
+        if (existing) return response.json(existing);
+        if (parsed.data.text) {
+          const moderation = await moderateSuggestion(parsed.data.text);
+          if (moderation !== 'allowed')
+            return response.status(moderation === 'rejected' ? 422 : 503).json({
+              error:
+                moderation === 'rejected'
+                  ? 'Suggestion rejected by moderation'
+                  : 'Suggestion moderation unavailable; retry',
+            });
+        }
         return response.json(
           await restart.restartEpisode(identity.uid, parsed.data),
         );
@@ -199,6 +235,20 @@ export function createRootApi(
     if (!parsed.success)
       return response.status(400).json({ error: 'Invalid intervention' });
     try {
+      const existing = await queue.existingRootIntervention?.(
+        identity.uid,
+        parsed.data,
+      );
+      if (!existing) {
+        const moderation = await moderateSuggestion(parsed.data.text);
+        if (moderation !== 'allowed')
+          return response.status(moderation === 'rejected' ? 422 : 503).json({
+            error:
+              moderation === 'rejected'
+                ? 'Suggestion rejected by moderation'
+                : 'Suggestion moderation unavailable; retry',
+          });
+      }
       const result = await queue.enqueueRootIntervention(
         identity.uid,
         parsed.data,

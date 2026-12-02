@@ -5,6 +5,12 @@
 Accepted for opt-in local emulator testing only, implementing issue #31.
 No live payments or production deployment are approved.
 
+The original root moderation exception is superseded by
+[ADR 0025](0025-suggestion-follow-through.md).
+
+The restart discard decision is superseded by
+[ADR 0025](0025-suggestion-follow-through.md).
+
 ## Context
 
 Authenticated non-root spectators need moderated free-text suggestions, paid

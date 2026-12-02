@@ -4,6 +4,9 @@
 
 Accepted for local emulator testing
 
+The original root moderation exception is superseded by
+[ADR 0025](0025-suggestion-follow-through.md).
+
 ## Context
 
 The local queue already displays pending suggestion text publicly, but the

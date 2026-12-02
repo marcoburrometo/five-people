@@ -54,7 +54,7 @@ denied by the default security rules. The isolated local live-room setup uses
 both Auth and Firestore emulators. See
 [ADR 0006](adr/0006-authentication-and-credit-ledger.md).
 
-The local root submits unmoderated suggestions to a durable FIFO queue. A
+The local root submits AI-moderated suggestions to a durable FIFO queue. A
 local-only anonymous projection exposes pending text, while the fenced worker
 commits suggestions at least 30 seconds apart. The queue is separate from the
 credit ledger. Newly applied queued text is included in public history, while
@@ -79,6 +79,15 @@ environment to agents and the renderer. Durable trigger cursors and fenced
 commits allow recovery without reapplying a completed change. Model calls use
 the shared budget, and replay never calls a model. See
 [ADR 0017](adr/0017-authoritative-scene-context.md).
+
+New suggestion follow-through jobs live outside episodes, survive restarts and
+rollovers, and link validated consequences to recorded events atomically.
+Social jobs await an independently chosen public response and use a fallible,
+budgeted relevance assessment. Capacity backpressure preserves the FIFO
+submission queue while agents continue to run. The public queue reports
+processing, waiting, retry, response and unsupported states without exposing
+private initial prompts. See [ADR 0025](adr/0025-suggestion-follow-through.md)
+for provider and legacy-migration limitations.
 
 The local statistics endpoint reports worker process uptime, active WebSocket
 connections, and a count of distinct local suggestion contributors derived

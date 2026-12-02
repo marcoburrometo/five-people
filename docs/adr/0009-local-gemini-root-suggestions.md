@@ -4,6 +4,9 @@
 
 Accepted for local emulator testing only
 
+The original unmoderated submission decision is superseded by
+[ADR 0025](0025-suggestion-follow-through.md).
+
 ## Context
 
 Root suggestions currently reach the offline fake provider but are withheld

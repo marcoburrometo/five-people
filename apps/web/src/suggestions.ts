@@ -71,7 +71,7 @@ export function initializePaidSuggestions() {
       const messages = {
         paid: `Test payment verified. Queued once as #${purchase.sequence}; waiting for the worker.`,
         applied:
-          'Suggestion applied once. Characters may react in their own way.',
+          'Suggestion introduced once. Follow its response status in the suggestion queue.',
         discarded:
           'The root restarted the episode and discarded this queued test suggestion. It will not be regranted.',
         failed: 'Test payment failed. No suggestion was queued.',
@@ -151,6 +151,20 @@ export function initializePaidSuggestions() {
           elements.status.textContent =
             'Moderation rejected this suggestion. No checkout was created. Edit the text and retry.';
           return;
+        }
+        if (response.status === 503) {
+          const body: unknown = await response.json();
+          if (currentRevision !== revision) return;
+          if (
+            typeof body === 'object' &&
+            body !== null &&
+            'error' in body &&
+            body.error === 'Moderation unavailable; no checkout created'
+          ) {
+            elements.status.textContent =
+              'AI moderation is unavailable. No checkout was created; retry this request when moderation is running.';
+            return;
+          }
         }
         if (!response.ok) throw new Error('Checkout unavailable');
         const purchase = SuggestionPurchaseViewSchema.parse(

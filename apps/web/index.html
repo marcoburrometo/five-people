@@ -84,6 +84,9 @@
         <p>Root and verified paid test suggestions are applied in order, at least 30 seconds apart. Their text stays public in the episode history. Characters may react in their own way.</p>
         <p id="suggestions-status" role="status">Loading queue...</p>
         <ol id="suggestions-list" aria-label="Pending suggestions"></ol>
+        <h3>Recent suggestion responses</h3>
+        <p>AI checks relevance and can make mistakes. Processing may wait for a viewer, budget or provider.</p>
+        <ul id="suggestion-follow-through" aria-label="Recent suggestion response status"></ul>
         <section id="supported-scene" class="scene-catalog" aria-labelledby="supported-scene-heading">
           <h3 id="supported-scene-heading">What can appear in the scene</h3>
           <dl>
@@ -151,11 +154,11 @@
               <a class="scene-catalog-link" href="#supported-scene">See what can appear in the scene</a>
               <button type="submit">Add to queue</button>
             </form>
-            <p>Queued text and its applied history are visible to everyone and are not moderated. Local testing only; use fictional test data. If Gemini is enabled, suggestions are sent to Google and generated dialogue may reveal details. The offline provider reacts without interpreting the text.</p>
+            <p>Queued text and its applied history are visible to everyone. Suggestions are sent to Google for AI moderation, which can make mistakes. Local testing only; use fictional test data. If moderation is unavailable, new suggestions cannot be submitted.</p>
             <p id="root-status" role="status"></p>
             <form id="root-restart-form">
               <h3>Restart episode</h3>
-              <p>Start a new Office story for everyone until midnight UTC. The previous story remains in local emulator storage; pending suggestions are discarded.</p>
+              <p>Start a new Office story for everyone until midnight UTC. The previous story remains in local emulator storage; pending suggestions stay in the queue.</p>
               <label for="root-restart-text">Initial story suggestion (optional)</label>
               <input id="root-restart-text" name="text" type="text" maxlength="500" />
               <label><input id="root-restart-confirm" type="checkbox" required /> I understand this starts a new story for all viewers.</label>
@@ -167,7 +170,7 @@
             <h3 id="paid-suggestions-heading">Spectator suggestion (test only)</h3>
             <p id="paid-suggestion-price"></p>
             <p>AI-moderated fictional text: humor, light flirting, innuendo and non-graphic conflict are welcome. No explicit sex, graphic violence, hate, targeted harassment, personal data, self-harm or real-world harm instructions. AI moderation can make mistakes.</p>
-            <p>Approved pending and applied text is public. Text is sent to Google for moderation and, if enabled, simulation. Use only fictional test data. Characters may ignore it; a root restart can discard it. Never enter real card details.</p>
+            <p>Approved pending and applied text is public. Text is sent to Google for moderation and, if enabled, simulation. Use only fictional test data. Characters respond independently; unfinished suggestions remain pending after a root restart. Never enter real card details.</p>
             <form id="paid-suggestion-form">
               <label for="paid-suggestion-text">One story suggestion</label>
               <textarea id="paid-suggestion-text" maxlength="500" required></textarea>

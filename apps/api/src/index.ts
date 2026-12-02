@@ -12,7 +12,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import 'reflect-metadata';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createAccountApi } from './account-api.ts';
-import { createLiveProvider } from './provider.ts';
+import { createGeminiBudget, createLiveProvider } from './provider.ts';
 import { LiveRoom } from './room.ts';
 import { createRoomStatsApi, trackRoomViewer } from './room-stats.ts';
 import {
@@ -81,16 +81,68 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, {
 app.useBodyParser('json', { limit: '16kb' });
 const auth = initializeFirebaseAdminAuth(projectId);
 const paymentSettings = stripeSuggestionSettings(process.env);
+const moderationModel =
+  process.env.SUGGESTION_MODERATION_MODEL?.trim() ||
+  process.env.GEMINI_MODEL?.trim();
+if (
+  settings.kind === 'gemini' &&
+  moderationModel !== process.env.GEMINI_MODEL?.trim()
+) {
+  throw new Error(
+    'SUGGESTION_MODERATION_MODEL must match GEMINI_MODEL for budget accounting',
+  );
+}
+let moderationBudget = settings.kind === 'gemini' ? settings.budget : undefined;
+if (
+  settings.kind === 'fake' &&
+  moderationModel &&
+  process.env.GEMINI_API_KEY?.trim()
+) {
+  try {
+    moderationBudget = createGeminiBudget(process.env);
+  } catch {
+    console.error(
+      'Suggestion moderation unavailable: configure the Gemini budget and token prices.',
+    );
+  }
+}
+const moderationAccountingBudget = moderationBudget;
+const moderator =
+  moderationAccountingBudget &&
+  moderationModel &&
+  process.env.GEMINI_API_KEY?.trim()
+    ? createSuggestionModerator(
+        { apiKey: process.env.GEMINI_API_KEY, model: moderationModel },
+        fetch,
+        {
+          budget: moderationAccountingBudget,
+          clock,
+          onUsage: (inputTokens, outputTokens) =>
+            rootDiagnostics.record({
+              kind: 'provider-usage',
+              purpose: 'moderation',
+              provider: 'gemini',
+              inputTokens,
+              outputTokens,
+              estimatedCost:
+                inputTokens *
+                  moderationAccountingBudget.options.inputCostPerToken +
+                outputTokens *
+                  moderationAccountingBudget.options.outputCostPerToken,
+            }),
+        },
+      )
+    : undefined;
 if (paymentSettings) {
   app.use(
     createSuggestionApi(
       auth,
       new FirestoreSuggestionPayments(firestore),
       createStripeSuggestionProvider(paymentSettings),
-      createSuggestionModerator({
-        apiKey: paymentSettings.moderationApiKey,
-        model: paymentSettings.moderationModel,
-      }),
+      moderator ??
+        (async () => {
+          throw new Error('Suggestion moderation unavailable');
+        }),
       { amount: paymentSettings.amount, currency: paymentSettings.currency },
       localRootSettings,
       clock,
@@ -99,7 +151,14 @@ if (paymentSettings) {
 }
 app.use(createAccountApi(auth, credits, true));
 app.use(
-  createRootApi(auth, repository, localRootSettings, rootDiagnostics, room),
+  createRootApi(
+    auth,
+    repository,
+    localRootSettings,
+    rootDiagnostics,
+    room,
+    moderator,
+  ),
 );
 app.use(
   '/api/stats',
