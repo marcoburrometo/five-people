@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import { createLiveProvider } from '../apps/api/src/provider.ts';
+import { LiveRoom } from '../apps/api/src/room.ts';
+import { decideAgentAction } from '../packages/agent-engine/src/index.ts';
+import { toPublicSnapshot } from '../packages/contracts/src/index.ts';
+import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
+
+const time = '2035-05-01T12:00:00.000Z';
+const clock = { now: () => new Date(time) };
+const env = {
+  LIVE_AI_PROVIDER: 'gemini',
+  GEMINI_API_KEY: 'test-key',
+  GEMINI_MODEL: 'gemini-3.1-flash-lite',
+  LIVE_AI_DAILY_BUDGET_USD: '1',
+  LIVE_AI_INPUT_USD_PER_MILLION: '1',
+  LIVE_AI_OUTPUT_USD_PER_MILLION: '2',
+};
+
+function reply(action) {
+  return new Response(
+    JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ action }) } }],
+      usage: { prompt_tokens: 300, completion_tokens: 40 },
+    }),
+  );
+}
+
+test('fake remains offline by default and Gemini configuration fails closed', async () => {
+  let called = false;
+  const fake = createLiveProvider({}, () => {
+    called = true;
+    throw new Error('unexpected network call');
+  });
+  const world = createOfficeWorld('episode', time);
+  const result = await decideAgentAction(world, world.agents[0].id, {
+    ...fake,
+    clock,
+  });
+  assert.equal(result.reason, 'accepted');
+  assert.equal(called, false);
+  assert.throws(
+    () => createLiveProvider({ LIVE_AI_PROVIDER: 'other' }),
+    /LIVE_AI_PROVIDER/,
+  );
+  for (const name of [
+    'GEMINI_API_KEY',
+    'GEMINI_MODEL',
+    'LIVE_AI_DAILY_BUDGET_USD',
+    'LIVE_AI_INPUT_USD_PER_MILLION',
+    'LIVE_AI_OUTPUT_USD_PER_MILLION',
+  ]) {
+    assert.throws(
+      () => createLiveProvider({ ...env, [name]: '' }),
+      new RegExp(name),
+    );
+  }
+  assert.throws(
+    () => createLiveProvider({ ...env, LIVE_AI_INPUT_USD_PER_MILLION: '0' }),
+    /positive/,
+  );
+  assert.throws(
+    () => createLiveProvider({ ...env, LIVE_AI_DAILY_BUDGET_USD: '0.000001' }),
+    /reservation/,
+  );
+});
+
+test('Gemini sends only selected context and uses recent memories in successive decisions', async () => {
+  const requests = [];
+  const settings = createLiveProvider(env, async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push({ url: String(url), init, body });
+    const context = JSON.parse(body.messages[1].content);
+    const text = context.self.private.memories.length
+      ? 'I will ask Inez about the override before seeking approval.'
+      : 'I need approval for the launch plan.';
+    return reply({ type: 'SPEAK', text });
+  });
+  const world = createOfficeWorld('episode', time);
+  const first = await decideAgentAction(world, world.agents[0].id, {
+    ...settings,
+    clock,
+  });
+  world.agents[0].private.memories.push({
+    recordedAt: time,
+    content: 'Inez asked about the override.',
+  });
+  const second = await decideAgentAction(world, world.agents[0].id, {
+    ...settings,
+    clock,
+  });
+  assert.equal(first.reason, 'accepted');
+  assert.equal(second.reason, 'accepted');
+  assert.notEqual(first.action.text, second.action.text);
+  const { url, init, body } = requests[1];
+  assert.equal(
+    url,
+    'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+  );
+  assert.equal(init.headers.authorization, 'Bearer test-key');
+  assert.equal(init.redirect, 'error');
+  assert.equal(body.model, env.GEMINI_MODEL);
+  assert.equal(body.response_format.type, 'json_object');
+  assert.equal(body.reasoning_effort, 'minimal');
+  assert.equal(body.max_tokens, 1024);
+  assert.match(body.messages[0].content, /without repeating recent dialogue/);
+  assert.match(body.messages[1].content, /Inez asked about the override/);
+  for (const other of world.agents.slice(1)) {
+    assert.doesNotMatch(
+      body.messages[1].content,
+      new RegExp(
+        other.private.secrets[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+      ),
+    );
+  }
+  assert.doesNotMatch(
+    JSON.stringify(toPublicSnapshot(world)),
+    /test-key|Inez asked about the override/,
+  );
+  assert.ok(settings.budget.total('2035-05-01') > 0);
+});
+
+test('Gemini errors, invalid actions, timeouts and budget exhaustion use WAIT fallback', async () => {
+  const world = createOfficeWorld('episode', time);
+  for (const [send, reason] of [
+    [async () => new Response('', { status: 401 }), 'provider-error'],
+    [
+      async () => reply({ type: 'MOVE_TO', position: { x: 999, y: 999 } }),
+      'invalid-action',
+    ],
+    [async () => new Promise(() => {}), 'timeout'],
+  ]) {
+    const settings = createLiveProvider(env, send);
+    const result = await decideAgentAction(world, world.agents[0].id, {
+      ...settings,
+      clock,
+      timeoutMs: 5,
+    });
+    assert.equal(result.reason, reason);
+    assert.deepEqual(result.action, { type: 'WAIT', seconds: 20 });
+  }
+  let calls = 0;
+  const settings = createLiveProvider(
+    { ...env, LIVE_AI_DAILY_BUDGET_USD: '0.018048' },
+    async () => {
+      calls += 1;
+      throw new Error('offline');
+    },
+  );
+  const first = await decideAgentAction(world, world.agents[0].id, {
+    ...settings,
+    clock,
+  });
+  const second = await decideAgentAction(world, world.agents[0].id, {
+    ...settings,
+    clock,
+  });
+  assert.equal(first.reason, 'provider-error');
+  assert.equal(second.reason, 'budget');
+  assert.equal(calls, 1);
+});
+
+test(
+  'mocked Gemini decisions are committed to the emulator as public events',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-gemini-test-${Date.now()}` },
+      `gemini-test-${Date.now()}`,
+    );
+    let milliseconds = Date.parse(time);
+    const localClock = { now: () => new Date(milliseconds) };
+    const contexts = [];
+    const settings = createLiveProvider(env, async (_url, init) => {
+      contexts.push(JSON.parse(JSON.parse(init.body).messages[1].content));
+      return reply({ type: 'SPEAK', text: 'Can we review the budget?' });
+    });
+    const room = new LiveRoom(
+      new FirestoreSimulationRepository(getFirestore(app)),
+      localClock,
+      settings.provider,
+      'mock-gemini',
+      settings,
+    );
+    try {
+      await room.tick();
+      milliseconds += 20_000;
+      await room.tick();
+      const { episode, snapshot } = await room.snapshot();
+      const events = await room.events(episode.id, 0);
+      assert.equal(snapshot.sequence, 2);
+      assert.equal(events.length, 2);
+      assert.equal(contexts.length, 2);
+      assert.match(JSON.stringify(events), /Can we review the budget/);
+      assert.doesNotMatch(
+        JSON.stringify({ snapshot, events }),
+        /test-key|private|secrets/,
+      );
+      assert.ok(settings.budget.total('2035-05-01') > 0);
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
