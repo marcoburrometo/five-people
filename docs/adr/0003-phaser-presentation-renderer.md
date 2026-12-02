@@ -27,6 +27,8 @@ SPEAK actions as subtitles and speech bubbles.
 Use nearest-neighbor pixel rendering and a resize-aware camera that fits the
 room in the available viewport. Use Phaser's Canvas 2D renderer for this
 small scene so embedded browsers and previews do not depend on WebGL support.
+Use the timer-driven game loop so an initially backgrounded browser can render
+its first frame even when requestAnimationFrame is suspended.
 
 ## Consequences
 

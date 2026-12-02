@@ -594,6 +594,7 @@ export function createRoomGame(
     backgroundColor: '#282b35',
     pixelArt: true,
     roundPixels: true,
+    fps: { forceSetTimeOut: true },
     scale: {
       mode: Phaser.Scale.RESIZE,
       width: 960,
