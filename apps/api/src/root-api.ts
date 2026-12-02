@@ -93,7 +93,7 @@ export function createRootApi(
     } catch (error) {
       if (error instanceof InterventionQueueError)
         return response.status(409).json({ error: error.message });
-      console.error('Root intervention enqueue failed:', error);
+      console.error('Root intervention enqueue failed.');
       return response
         .status(503)
         .json({ error: 'Intervention service unavailable' });

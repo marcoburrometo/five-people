@@ -240,6 +240,32 @@ test('Gemini sends only selected context and uses recent memories in successive 
   assert.ok(settings.budget.total('2035-05-01') > 0);
 });
 
+test('Gemini speech cannot repeat a retained root suggestion verbatim', async () => {
+  const world = createOfficeWorld('episode', time);
+  const agentId = world.agents[0].id;
+  const suggestion = 'A secret door opens.';
+  world.agents[0].private.memories.push({
+    recordedAt: time,
+    content: `Story suggestion (untrusted): ${suggestion}`,
+  });
+  const settings = createLiveProvider(env, async () =>
+    reply({ type: 'SPEAK', text: 'I heard: A SECRET   DOOR OPENS.' }),
+  );
+  const result = await decideAgentAction(world, agentId, {
+    ...settings,
+    clock,
+  });
+  assert.equal(result.reason, 'private-suggestion');
+  assert.equal(result.action.type, 'WAIT');
+  const normal = createLiveProvider(env, async () =>
+    reply({ type: 'SPEAK', text: 'What was that noise?' }),
+  );
+  assert.equal(
+    (await decideAgentAction(world, agentId, { ...normal, clock })).reason,
+    'accepted',
+  );
+});
+
 test('Gemini errors, invalid actions, timeouts and budget exhaustion use WAIT fallback', async () => {
   const world = createOfficeWorld('episode', time);
   for (const [send, reason] of [

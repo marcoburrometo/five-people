@@ -76,6 +76,31 @@ test('account routes require a verified bearer token', async () => {
   assert.equal(calls.length, 0);
 });
 
+test('root controls are exposed only for verified root claims when enabled', async () => {
+  const auth = {
+    async verifyIdToken(token, checkRevoked) {
+      assert.equal(checkRevoked, true);
+      if (token === 'invalid') throw new Error('invalid');
+      return { uid: 'user', root: token === 'root' };
+    },
+  };
+  const ledger = { getOrCreateAccount: async () => ({}) };
+  const request = (token) => ({
+    method: 'GET',
+    originalUrl: '/api/account',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const enabled = createAccountApi(auth, ledger, true);
+  assert.equal((await dispatch(enabled, request('root'))).body.isRoot, true);
+  assert.equal((await dispatch(enabled, request('viewer'))).body.isRoot, false);
+  assert.equal((await dispatch(enabled, request('invalid'))).status, 401);
+  assert.equal(
+    (await dispatch(createAccountApi(auth, ledger, false), request('root')))
+      .body.isRoot,
+    false,
+  );
+});
+
 test('account and credit commands use the verified uid, not request data', async () => {
   const { handler, calls } = makeHandler();
   const account = await dispatch(handler, {

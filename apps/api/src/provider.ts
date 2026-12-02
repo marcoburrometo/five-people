@@ -4,6 +4,7 @@ import {
   createScriptedFakeProvider,
   type DecisionProvider,
 } from '@five-people/ai-provider';
+import { ROOT_SUGGESTION_PREFIX } from '@five-people/world-engine';
 import { createLiveDiagnostics, type LiveDiagnostics } from './diagnostics.ts';
 
 const GEMINI_ENDPOINT =
@@ -38,7 +39,7 @@ export function createLiveProvider(
         output: {
           action: context.self.private.memories
             .at(-1)
-            ?.content.startsWith('Story suggestion (untrusted): ')
+            ?.content.startsWith(ROOT_SUGGESTION_PREFIX)
             ? { type: 'REACT', reaction: 'surprised' }
             : context.sequence % 3 === 0
               ? {

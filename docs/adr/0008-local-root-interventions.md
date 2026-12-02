@@ -35,6 +35,7 @@ The local feature is intentionally unmoderated and must never be enabled for
 public use or production. A production design requires substantive moderation,
 authorization, operational controls and security review. The fake provider
 reacts generically to a new suggestion without interpreting its wording.
-Gemini mode disables root submission and filters these observations from
-provider contexts. Generated action output still passes normal world validation.
+Gemini mode can use these observations for local testing; see
+[ADR 0009](0009-local-gemini-root-suggestions.md) for disclosure and output
+limitations. Generated action output still passes normal world validation.
 Public history shows only that an intervention occurred.

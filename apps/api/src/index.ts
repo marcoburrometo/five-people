@@ -44,13 +44,12 @@ const localRootSettings = {
 };
 assertLocalRootEnvironment(localRootSettings);
 const settings = createLiveProvider(process.env);
-const rootEnabled = settings.kind === 'fake';
 const firestore = initializeFirebaseAdmin(projectId);
 const credits = new FirestoreCreditLedger(firestore);
 const repository = new FirestoreSimulationRepository(firestore);
 const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   ...settings,
-  rootInterventions: rootEnabled,
+  rootInterventions: true,
 });
 
 class AppModule {}
@@ -60,8 +59,8 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, {
 });
 app.useBodyParser('json');
 const auth = initializeFirebaseAdminAuth(projectId);
-app.use(createAccountApi(auth, credits, rootEnabled));
-if (rootEnabled) app.use(createRootApi(auth, repository, localRootSettings));
+app.use(createAccountApi(auth, credits, true));
+app.use(createRootApi(auth, repository, localRootSettings));
 app.use(
   '/api/room',
   async (
@@ -135,7 +134,16 @@ sockets.on('connection', (socket, request) => {
 const tick = () =>
   void room
     .tick()
-    .catch((error: unknown) => console.error('Worker tick failed:', error));
+    .catch((error: unknown) =>
+      console.error(
+        'Worker tick failed:',
+        error instanceof TypeError
+          ? 'TypeError'
+          : error instanceof RangeError
+            ? 'RangeError'
+            : 'Error',
+      ),
+    );
 tick();
 const timer = setInterval(tick, settings.tickMs);
 const shutdown = async () => {

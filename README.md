@@ -286,8 +286,8 @@ See [ADR 0004](docs/adr/0004-local-live-room.md) for the local architecture.
 
 #### Local-only root suggestions
 
-The offline fake-provider room supports unmoderated free-text suggestions for
-local testing only. They are **not suitable for public or production use**.
+The local room supports unmoderated free-text suggestions with either provider
+for local testing only. They are **not suitable for public or production use**.
 Create a spectator account, find its UID in the local Auth emulator UI, and run:
 
 ```sh
@@ -297,10 +297,15 @@ node --conditions=development --experimental-strip-types scripts/provision-local
 This command targets only the loopback Auth emulator and a `demo-*` project.
 Sign out and in again to refresh the claim. The root textbox queues a bounded
 suggestion for the worker; it does not rewrite previous events. The offline fake
-characters react generically rather than interpreting the text. Suggestions are
-server-only, replayable, and not passed to Gemini. Root controls are disabled
-when Gemini is selected. No moderation is implemented; see
-[ADR 0008](docs/adr/0008-local-root-interventions.md).
+characters react generically rather than interpreting the text. With Gemini,
+the selected agent's private context, including its recent suggestions, is
+sent to Google as untrusted story data. Public snapshots and intervention events
+omit the suggestion text, and exact repeats of retained suggestions in public
+speech are rejected. The model may nevertheless reveal fragments or paraphrase
+suggestions in dialogue: this is not a privacy or moderation guarantee. Use
+only fictional test data. Suggestions are replayable; no moderation is
+implemented. See [ADR 0008](docs/adr/0008-local-root-interventions.md) and
+[ADR 0009](docs/adr/0009-local-gemini-root-suggestions.md).
 For a separately configured emulator, set `LIVE_AUTH_EMULATOR_PORT` and
 `LIVE_FIRESTORE_EMULATOR_PORT` for the API, `VITE_LIVE_AUTH_EMULATOR_PORT` for
 the web client, and `LIVE_AUTH_EMULATOR_PORT` for the provisioning command.
@@ -313,7 +318,8 @@ API while Firestore stays on the emulator. A Firebase project or web config
 does **not** provide a Gemini API key or enable Gemini. Obtain a Gemini API key
 from [Google AI Studio](https://aistudio.google.com/apikey); do not paste it in
 chat, commit it, or put it in `NEXT_PUBLIC_*` variables. The API sends the
-selected agent's private context to Google; use fictional test data only.
+selected agent's private context and recent root suggestions to Google; use
+fictional test data only.
 Generated dialogue can reveal what that character knows, and public-dialogue
 moderation is not yet implemented; do not use real private information.
 
