@@ -594,3 +594,51 @@ html[data-theme="dark"] .live-view {
     min-height: 10rem;
   }
 }
+
+/* ---------- story prominence ---------- */
+
+@media (min-width: 901px) {
+  .live-page .room-layout {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+}
+
+.live-page .history {
+  padding: 1.75rem;
+  border-top: 4px solid var(--live);
+}
+
+.live-page .history h2 {
+  font-size: clamp(1.75rem, 1.4rem + 1vw, 2.25rem);
+}
+
+.live-page #history-list {
+  max-height: min(70vh, 720px);
+}
+
+.live-page .history-description {
+  font-size: 1rem;
+}
+
+.live-page .recap h2 {
+  font-size: 1.25rem;
+}
+
+/* ---------- about page ---------- */
+
+.about-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 2.5rem 3rem;
+  max-width: 64rem;
+}
+
+.about-grid h2 {
+  margin: 0 0 0.75rem;
+}
+
+.about-grid p,
+.about-grid li {
+  color: var(--cream-dim);
+  max-width: 60ch;
+}
