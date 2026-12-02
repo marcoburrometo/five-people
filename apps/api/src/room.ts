@@ -20,6 +20,7 @@ import {
   replayWorldEvents,
 } from '@five-people/world-engine';
 import type { LiveDiagnostics } from './diagnostics.ts';
+import type { RootDiagnostics } from './root-diagnostics.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -51,6 +52,7 @@ export class LiveRoom {
   private readonly diagnostics: LiveDiagnostics | undefined;
   private readonly providerKind: 'fake' | 'gemini';
   private readonly rootInterventions: boolean;
+  private readonly rootDiagnostics: RootDiagnostics | undefined;
 
   constructor(
     repository: FirestoreSimulationRepository,
@@ -63,6 +65,7 @@ export class LiveRoom {
       kind?: 'fake' | 'gemini';
       diagnostics?: LiveDiagnostics;
       rootInterventions?: boolean;
+      rootDiagnostics?: RootDiagnostics;
     },
   ) {
     this.repository = repository;
@@ -83,6 +86,7 @@ export class LiveRoom {
     this.diagnostics = options?.diagnostics;
     this.providerKind = options?.kind ?? 'fake';
     this.rootInterventions = options?.rootInterventions === true;
+    this.rootDiagnostics = options?.rootDiagnostics;
   }
 
   async snapshot(): Promise<{
@@ -175,6 +179,12 @@ export class LiveRoom {
           now.getTime(),
           intervention,
         );
+        this.rootDiagnostics?.record({
+          kind: 'intervention-committed',
+          queueSequence: intervention.sequence,
+          episodeId: episode.id,
+          worldSequence: event.sequence,
+        });
         return;
       }
       const { step, decision } = await stepWithAgent(
@@ -188,6 +198,13 @@ export class LiveRoom {
           budget: this.budget,
           timeoutMs: this.timeoutMs,
           includeRootInterventions: this.rootInterventions,
+          onDecisionTrace: (trace) =>
+            this.rootDiagnostics?.record({
+              ...trace,
+              episodeId: episode.id,
+              worldSequence: world.sequence,
+              provider: this.providerKind,
+            }),
         },
       );
       if (decision && decision.reason !== 'accepted') {
@@ -195,8 +212,14 @@ export class LiveRoom {
           this.diagnostics.fallback(decision.reason, decision.detail);
         else console.error(`Agent decision fallback: ${decision.reason}`);
       }
-      if (!step.result?.ok || episodeAt(this.clock.now()).id !== episode.id)
+      if (!step.result?.ok || episodeAt(this.clock.now()).id !== episode.id) {
+        this.rootDiagnostics?.record({
+          kind: 'decision-unavailable',
+          episodeId: episode.id,
+          worldSequence: world.sequence,
+        });
         return;
+      }
       const { event, state } = step.result;
       await this.repository.commitEvent(
         event,
@@ -206,6 +229,13 @@ export class LiveRoom {
         {},
         this.clock.now().getTime(),
       );
+      this.rootDiagnostics?.record({
+        kind: 'action-committed',
+        episodeId: episode.id,
+        worldSequence: event.sequence,
+        agentId: event.payload.agentId,
+        actionType: event.payload.action.type,
+      });
       if (decision?.reason === 'accepted') {
         this.diagnostics?.accepted(
           this.providerKind,
@@ -224,6 +254,9 @@ export class LiveRoom {
         this.lease.fencingToken,
         this.clock.now().getTime(),
       );
+    } catch (error) {
+      this.rootDiagnostics?.record({ kind: 'worker-error' });
+      throw error;
     } finally {
       this.busy = false;
     }

@@ -18,6 +18,7 @@ import {
   createRootApi,
   localEmulatorHost,
 } from './root-api.ts';
+import { createRootDiagnostics } from './root-diagnostics.ts';
 
 process.env.FIRESTORE_EMULATOR_HOST = localEmulatorHost(
   process.env.LIVE_FIRESTORE_EMULATOR_PORT ?? '8180',
@@ -47,9 +48,11 @@ const settings = createLiveProvider(process.env);
 const firestore = initializeFirebaseAdmin(projectId);
 const credits = new FirestoreCreditLedger(firestore);
 const repository = new FirestoreSimulationRepository(firestore);
+const rootDiagnostics = createRootDiagnostics({ now: () => new Date() });
 const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   ...settings,
   rootInterventions: true,
+  rootDiagnostics,
 });
 
 class AppModule {}
@@ -60,7 +63,7 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, {
 app.useBodyParser('json');
 const auth = initializeFirebaseAdminAuth(projectId);
 app.use(createAccountApi(auth, credits, true));
-app.use(createRootApi(auth, repository, localRootSettings));
+app.use(createRootApi(auth, repository, localRootSettings, rootDiagnostics));
 app.use(
   '/api/room',
   async (

@@ -6,6 +6,67 @@ export const AgentIdSchema = z
   .min(1)
   .max(64)
   .regex(/^[\w-]+$/);
+
+export const RootDiagnosticSchema = z
+  .object({
+    at: z.string().datetime(),
+    kind: z.enum([
+      'queued',
+      'duplicate',
+      'enqueue-error',
+      'intervention-committed',
+      'provider-started',
+      'provider-usage',
+      'decision-finished',
+      'action-committed',
+      'decision-unavailable',
+      'worker-error',
+    ]),
+    queueSequence: z.number().int().positive().optional(),
+    queueError: z.enum(['conflict', 'full', 'unavailable']).optional(),
+    episodeId: z.string().min(1).max(64).optional(),
+    worldSequence: z.number().int().nonnegative().optional(),
+    agentId: AgentIdSchema.optional(),
+    provider: z.enum(['fake', 'gemini']).optional(),
+    suggestionsInContext: z.number().int().min(0).max(100).optional(),
+    reason: z
+      .enum([
+        'accepted',
+        'budget',
+        'context-too-large',
+        'timeout',
+        'provider-error',
+        'invalid-usage',
+        'invalid-output',
+        'invalid-action',
+        'private-suggestion',
+      ])
+      .optional(),
+    detail: z.string().max(200).optional(),
+    actionType: z
+      .enum([
+        'MOVE_TO',
+        'SPEAK',
+        'WHISPER',
+        'USE_OBJECT',
+        'WAIT',
+        'SIT',
+        'SLEEP',
+        'REACT',
+      ])
+      .optional(),
+    inputTokens: z.number().int().nonnegative().optional(),
+    outputTokens: z.number().int().nonnegative().optional(),
+    estimatedCost: z.number().nonnegative().optional(),
+  })
+  .strict();
+export const RootDiagnosticsSchema = z
+  .object({
+    history: z.literal('current-process-only'),
+    entries: z.array(RootDiagnosticSchema).max(200),
+  })
+  .strict();
+export type RootDiagnostic = z.infer<typeof RootDiagnosticSchema>;
 export const ObjectIdSchema = z
   .string()
   .min(1)

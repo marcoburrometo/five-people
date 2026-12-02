@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
 import { episodeAt, LiveRoom } from '../apps/api/src/room.ts';
+import { createRootDiagnostics } from '../apps/api/src/root-diagnostics.ts';
 import { DailyBudget } from '../packages/agent-engine/src/index.ts';
 import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
 
@@ -17,6 +18,9 @@ test('episodes switch at UTC midnight and last exactly 24 hours', () => {
 
 test('room logs safe fallback details while committing WAIT', async () => {
   const messages = [];
+  const trace = createRootDiagnostics({
+    now: () => new Date('2035-05-01T12:00:00.000Z'),
+  });
   let committed;
   const repository = {
     async acquireWorkerLease() {
@@ -52,6 +56,7 @@ test('room logs safe fallback details while committing WAIT', async () => {
         info: (message) => messages.push(message),
         error: (message) => messages.push(message),
       }),
+      rootDiagnostics: trace,
     },
   );
   await room.tick();
@@ -59,6 +64,40 @@ test('room logs safe fallback details while committing WAIT', async () => {
   assert.match(messages.join('\n'), /invalid-output.*too_small at seconds/);
   assert.doesNotMatch(messages.join('\n'), /secret-field|private-text/);
   assert.deepEqual(committed.payload.action, { type: 'WAIT', seconds: 20 });
+  const entries = trace.snapshot().entries;
+  assert.deepEqual(
+    entries.map((entry) => entry.kind),
+    [
+      'provider-started',
+      'provider-usage',
+      'decision-finished',
+      'action-committed',
+    ],
+  );
+  assert.equal(entries[2].reason, 'invalid-output');
+  assert.match(entries[2].detail, /too_small at seconds/);
+  assert.equal(entries[3].actionType, 'WAIT');
+  assert.doesNotMatch(JSON.stringify(entries), /secret-field|private-text/);
+});
+
+test('worker failures are visible without exposing error contents', async () => {
+  const trace = createRootDiagnostics({
+    now: () => new Date('2035-05-01T12:00:00.000Z'),
+  });
+  const room = new LiveRoom(
+    {
+      async acquireWorkerLease() {
+        throw new Error('private-error');
+      },
+    },
+    { now: () => new Date('2035-05-01T12:00:00.000Z') },
+    createFakeProvider({ action: { type: 'WAIT', seconds: 1 } }),
+    'worker',
+    { rootDiagnostics: trace },
+  );
+  await assert.rejects(room.tick(), /private-error/);
+  assert.equal(trace.snapshot().entries[0].kind, 'worker-error');
+  assert.doesNotMatch(JSON.stringify(trace.snapshot()), /private-error/);
 });
 
 test(

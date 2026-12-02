@@ -1,6 +1,7 @@
 import { RootInterventionRequestSchema } from '@five-people/contracts';
 import { InterventionQueueError } from '@five-people/database';
 import type { TokenVerifier } from './account-api.ts';
+import type { RootDiagnostics } from './root-diagnostics.ts';
 
 export function localEmulatorHost(portValue: string): string {
   if (!/^[0-9]+$/.test(portValue)) throw new Error('Invalid emulator port');
@@ -39,9 +40,13 @@ export function assertLocalRootEnvironment(settings: {
 export function createRootApi(
   auth: TokenVerifier,
   queue: {
-    enqueueRootIntervention(userId: string, value: unknown): Promise<unknown>;
+    enqueueRootIntervention(
+      userId: string,
+      value: unknown,
+    ): Promise<{ sequence: number; duplicate: boolean }>;
   },
   settings: Parameters<typeof assertLocalRootEnvironment>[0],
+  diagnostics?: RootDiagnostics,
 ) {
   assertLocalRootEnvironment(settings);
   return async (
@@ -54,17 +59,23 @@ export function createRootApi(
     response: {
       status(code: number): typeof response;
       json(value: unknown): unknown;
+      setHeader?(name: string, value: string): unknown;
     },
     next: () => void,
   ) => {
+    const path = new URL(request.originalUrl ?? '/', 'http://localhost')
+      .pathname;
     if (
-      new URL(request.originalUrl ?? '/', 'http://localhost').pathname !==
-      '/api/root/interventions'
+      path !== '/api/root/interventions' &&
+      path !== '/api/root/diagnostics'
     ) {
       next();
       return;
     }
-    if (request.method?.toUpperCase() !== 'POST')
+    if (
+      request.method?.toUpperCase() !==
+      (path === '/api/root/diagnostics' ? 'GET' : 'POST')
+    )
       return response.status(405).json({ error: 'Method not allowed' });
     const header = request.headers.authorization;
     const token =
@@ -83,14 +94,31 @@ export function createRootApi(
     }
     if (identity.root !== true)
       return response.status(403).json({ error: 'Root role required' });
+    response.setHeader?.('Cache-Control', 'no-store');
+    if (path === '/api/root/diagnostics') {
+      if (!diagnostics)
+        return response.status(503).json({ error: 'Diagnostics unavailable' });
+      return response.json(diagnostics.snapshot());
+    }
     const parsed = RootInterventionRequestSchema.safeParse(request.body);
     if (!parsed.success)
       return response.status(400).json({ error: 'Invalid intervention' });
     try {
-      return response.json(
-        await queue.enqueueRootIntervention(identity.uid, parsed.data),
+      const result = await queue.enqueueRootIntervention(
+        identity.uid,
+        parsed.data,
       );
+      diagnostics?.record({
+        kind: result.duplicate ? 'duplicate' : 'queued',
+        queueSequence: result.sequence,
+      });
+      return response.json(result);
     } catch (error) {
+      diagnostics?.record({
+        kind: 'enqueue-error',
+        queueError:
+          error instanceof InterventionQueueError ? error.code : 'unavailable',
+      });
       if (error instanceof InterventionQueueError)
         return response.status(409).json({ error: error.message });
       console.error('Root intervention enqueue failed.');

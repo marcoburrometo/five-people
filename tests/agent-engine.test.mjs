@@ -272,7 +272,9 @@ test('oldest personal memories are omitted when needed to fit the input budget',
       content: `memory-${index}-${'x'.repeat(900)}`,
     }),
   );
+  initial.agents[0].private.memories[0].content = `Story suggestion (untrusted): ${'x'.repeat(900)}`;
   let observed;
+  const trace = [];
   const provider = {
     async decide(context) {
       observed = context;
@@ -284,12 +286,18 @@ test('oldest personal memories are omitted when needed to fit the input budget',
     'agent-0',
     deps(provider, {
       budget: budget({ maxInputTokens: 7000 }),
+      onDecisionTrace: (entry) => trace.push(entry),
     }),
   );
   assert.equal(result.reason, 'accepted');
   assert.ok(observed.self.private.memories.length > 0);
   assert.ok(observed.self.private.memories.length < 10);
   assert.match(observed.self.private.memories.at(-1).content, /memory-9/);
+  assert.equal(
+    trace.find((entry) => entry.kind === 'provider-started')
+      .suggestionsInContext,
+    0,
+  );
   assert.equal(initial.agents[0].private.memories.length, 10);
 });
 

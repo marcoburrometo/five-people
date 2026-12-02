@@ -306,6 +306,13 @@ suggestions in dialogue: this is not a privacy or moderation guarantee. Use
 only fictional test data. Suggestions are replayable; no moderation is
 implemented. See [ADR 0008](docs/adr/0008-local-root-interventions.md) and
 [ADR 0009](docs/adr/0009-local-gemini-root-suggestions.md).
+The root-only diagnostics panel shows recent queue and decision observations,
+including whether suggestions were present in a provider context, fallback
+reasons, committed action types and reported usage. It does not show suggestion
+text, prompts or private context, and cannot prove an action was caused by a
+suggestion. Its last 200 observations are process-local and are lost on restart;
+other workers' and older observations are unavailable. See
+[ADR 0010](docs/adr/0010-local-root-diagnostics.md).
 For a separately configured emulator, set `LIVE_AUTH_EMULATOR_PORT` and
 `LIVE_FIRESTORE_EMULATOR_PORT` for the API, `VITE_LIVE_AUTH_EMULATOR_PORT` for
 the web client, and `LIVE_AUTH_EMULATOR_PORT` for the provisioning command.

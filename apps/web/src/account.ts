@@ -1,6 +1,7 @@
 import {
   type CreditBalance,
   CreditBalanceSchema,
+  RootDiagnosticsSchema,
 } from '@five-people/contracts';
 import {
   auth,
@@ -29,12 +30,104 @@ export function initializeAccountUi() {
   const rootForm = requiredElement<HTMLFormElement>('root-form');
   const rootText = requiredElement<HTMLTextAreaElement>('root-text');
   const rootStatus = requiredElement<HTMLElement>('root-status');
+  const diagnosticsStatus = requiredElement<HTMLElement>(
+    'root-diagnostics-status',
+  );
+  const diagnosticsList = requiredElement<HTMLOListElement>(
+    'root-diagnostics-list',
+  );
   const rootSubmit = rootForm.querySelector<HTMLButtonElement>(
     'button[type="submit"]',
   );
   if (!rootSubmit) throw new Error('Root submit button is missing');
   let revision = 0;
   let pending: { text: string; idempotencyKey: string } | undefined;
+  let diagnosticsTimer: ReturnType<typeof setTimeout> | undefined;
+  let diagnosticsAbort: AbortController | undefined;
+
+  const stopDiagnostics = () => {
+    if (diagnosticsTimer !== undefined) clearTimeout(diagnosticsTimer);
+    diagnosticsTimer = undefined;
+    diagnosticsAbort?.abort();
+    diagnosticsAbort = undefined;
+    diagnosticsList.replaceChildren();
+    diagnosticsStatus.textContent = 'Waiting for diagnostics...';
+  };
+
+  const loadDiagnostics = async (user: User, currentRevision: number) => {
+    const controller = new AbortController();
+    diagnosticsAbort = controller;
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/root/diagnostics', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (currentRevision !== revision || controller.signal.aborted) return;
+      if (response.status === 401 || response.status === 403) {
+        rootControls.hidden = true;
+        stopDiagnostics();
+        status.textContent = 'Root access unavailable; sign in again.';
+        return;
+      }
+      if (!response.ok) throw new Error(`Diagnostics HTTP ${response.status}`);
+      const payload = RootDiagnosticsSchema.parse(await response.json());
+      if (currentRevision !== revision || controller.signal.aborted) return;
+      diagnosticsList.replaceChildren(
+        ...payload.entries
+          .slice()
+          .reverse()
+          .map((entry) => {
+            const item = document.createElement('li');
+            const parts = [
+              entry.at,
+              entry.kind.replaceAll('-', ' '),
+              entry.queueSequence !== undefined
+                ? `queue #${entry.queueSequence}`
+                : '',
+              entry.queueError ? `queue error: ${entry.queueError}` : '',
+              entry.episodeId ?? '',
+              entry.worldSequence !== undefined
+                ? `world #${entry.worldSequence}`
+                : '',
+              entry.agentId ? `agent ${entry.agentId}` : '',
+              entry.provider ? `provider ${entry.provider}` : '',
+              entry.suggestionsInContext !== undefined
+                ? `suggestions in provider context: ${entry.suggestionsInContext}`
+                : '',
+              entry.reason ? `result: ${entry.reason}` : '',
+              entry.detail ?? '',
+              entry.actionType ? `action: ${entry.actionType}` : '',
+              entry.inputTokens !== undefined
+                ? `input tokens: ${entry.inputTokens}`
+                : '',
+              entry.outputTokens !== undefined
+                ? `output tokens: ${entry.outputTokens}`
+                : '',
+              entry.estimatedCost !== undefined
+                ? `estimated USD: ${entry.estimatedCost}`
+                : '',
+            ];
+            item.textContent = parts.filter(Boolean).join(' · ');
+            return item;
+          }),
+      );
+      diagnosticsStatus.textContent = payload.entries.length
+        ? 'Live diagnostics (newest first).'
+        : 'No observations in this server process yet.';
+    } catch (error) {
+      if (currentRevision !== revision || controller.signal.aborted) return;
+      console.error('Root diagnostics unavailable:', error);
+      diagnosticsStatus.textContent = 'Diagnostics unavailable; retrying.';
+    }
+    if (currentRevision === revision && !controller.signal.aborted) {
+      diagnosticsTimer = setTimeout(
+        () => void loadDiagnostics(user, currentRevision),
+        3000,
+      );
+    }
+  };
 
   const loadBalance = async (user: User, currentRevision: number) => {
     try {
@@ -53,6 +146,7 @@ export function initializeAccountUi() {
       );
       if (currentRevision !== revision) return;
       rootControls.hidden = payload.isRoot !== true;
+      if (payload.isRoot === true) void loadDiagnostics(user, currentRevision);
       balance.textContent = `${accountBalance.availableCredits} available · ${accountBalance.reservedCredits} reserved`;
       status.textContent = 'Free, non-transferable credits';
     } catch (error) {
@@ -64,6 +158,7 @@ export function initializeAccountUi() {
 
   onAuthStateChanged(auth, (user) => {
     revision += 1;
+    stopDiagnostics();
     rootControls.hidden = true;
     rootStatus.textContent = '';
     pending = undefined;
