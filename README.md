@@ -266,13 +266,68 @@ recorded before the page opened. Private actions are shown without their content
 With the room running, `pnpm test:live:e2e` checks two concurrent streams and
 cursor-based reconnection.
 
-The room uses the dedicated `demo-five-people-live` emulator project on
-`127.0.0.1:8180`, never production Firebase or model APIs. It does not need
-credentials and intentionally ignores Firebase values in `.env.local`; those
-values remain available to the separate Firebase development workflow below.
+By default the room uses the dedicated `demo-five-people-live` emulator project
+on `127.0.0.1:8180` and the offline fake provider. It does not need credentials
+and intentionally ignores Firebase values in `.env.local`; those values remain
+available to the separate Firebase development workflow below.
 Stop each terminal with Ctrl-C. Emulator data is temporary and is lost when the
 emulator stops. Ports 8180, 9150, 4410, 4510, 3001 and 5173 must be free.
 See [ADR 0004](docs/adr/0004-local-live-room.md) for the local architecture.
+
+#### Optional: Gemini with local Firestore
+
+The same server-side provider and validation path can call the Gemini Developer
+API while Firestore stays on the emulator. A Firebase project or web config
+does **not** provide a Gemini API key or enable Gemini. Obtain a Gemini API key
+from [Google AI Studio](https://aistudio.google.com/apikey); do not paste it in
+chat, commit it, or put it in `NEXT_PUBLIC_*` variables. The API sends the
+selected agent's private context to Google; use fictional test data only.
+Generated dialogue can reveal what that character knows, and public-dialogue
+moderation is not yet implemented; do not use real private information.
+
+Start `pnpm live:emulator` and `pnpm live:web` as above. In the API terminal,
+enter the key privately and set the variables before running the API:
+
+```sh
+read -rs GEMINI_API_KEY
+export GEMINI_API_KEY
+export LIVE_AI_PROVIDER=gemini
+export GEMINI_MODEL=gemini-3.1-flash-lite
+export LIVE_AI_DAILY_BUDGET_USD=1
+export LIVE_AI_INPUT_USD_PER_MILLION=1
+export LIVE_AI_OUTPUT_USD_PER_MILLION=2
+pnpm live:api
+```
+
+The two token prices above are **illustrative, not quotes**. Replace them with
+the current applicable USD-per-million-token rates from
+[Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing), including
+applicable reasoning charges, and choose a budget appropriate for your own
+account. The model is configurable; the example is listed by Google as a
+Gemini text model. Availability and compatibility can change. Google documents
+the [OpenAI-compatible endpoint](https://ai.google.dev/gemini-api/docs/openai);
+the integration uses JSON responses and minimal reasoning. No real model call
+is made until you explicitly configure and start the API. Stop the API with
+Ctrl-C and `unset GEMINI_API_KEY` when done.
+
+Gemini polls at most once every 20 seconds, with a 30-second timeout; invalid
+responses, timeouts, errors, or budget exhaustion fall back to WAIT and report
+a reason in the API terminal. The estimated process-local budget resets on
+restart and UTC day, does not coordinate across processes, and depends on
+prices and reported usage: **it is not a guaranteed spend cap**. Use Google
+account quotas and billing controls as well; requests may still incur charges
+after a timeout. Observe a longer run for recurring lines, meaningful reactions
+to prior events, goal progression, and movement; Gemini does not guarantee
+variety. The emulator retains the day's existing story while running; restart
+it for a clean test.
+
+This is not yet a production environment: local Firestore is ephemeral, the
+API binds to loopback, the worker and gateway run together, and only the office
+scenario is wired. Production infrastructure, durable shared cost controls,
+managed secrets, scaling, and public-dialogue moderation are not configured.
+The application reuses the same decision validation and Firestore adapter,
+but emulator behavior and billing are not identical to production. See
+[ADR 0005](docs/adr/0005-local-gemini-provider.md).
 
 To run a second isolated room against the same emulator, use a different demo
 project and API port, then point Vite at that port:

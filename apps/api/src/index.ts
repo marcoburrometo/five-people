@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { createScriptedFakeProvider } from '@five-people/ai-provider';
 import {
   FirestoreSimulationRepository,
   initializeFirebaseAdmin,
@@ -8,6 +7,7 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import 'reflect-metadata';
 import { WebSocket, WebSocketServer } from 'ws';
+import { createLiveProvider } from './provider.ts';
 import { episodeAt, LiveRoom } from './room.ts';
 
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8180';
@@ -21,35 +21,13 @@ if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
   throw new Error('LIVE_API_PORT must be a valid port');
 }
 const clock = { now: () => new Date() };
-const provider = createScriptedFakeProvider((context) => {
-  const lines = [
-    'We should review the launch plan together.',
-    'Does anyone have an update for the meeting?',
-    'Let us make sure the numbers are correct.',
-    'I have a question about the deadline.',
-    'We can work this out as a team.',
-  ];
-  return {
-    output: {
-      action:
-        context.sequence % 3 === 0
-          ? {
-              type: 'MOVE_TO',
-              position: {
-                x: context.self.position.x,
-                y: context.self.position.y === 1 ? 2 : 1,
-              },
-            }
-          : { type: 'SPEAK', text: lines[context.sequence % lines.length] },
-    },
-    usage: { inputTokens: 0, outputTokens: 0 },
-  };
-});
+const settings = createLiveProvider(process.env);
 const room = new LiveRoom(
   new FirestoreSimulationRepository(initializeFirebaseAdmin(projectId)),
   clock,
-  provider,
+  settings.provider,
   randomUUID(),
+  { budget: settings.budget, timeoutMs: settings.timeoutMs },
 );
 
 class AppModule {}
@@ -130,7 +108,7 @@ const tick = () =>
     .tick()
     .catch((error: unknown) => console.error('Worker tick failed:', error));
 tick();
-const timer = setInterval(tick, 3000);
+const timer = setInterval(tick, settings.tickMs);
 const shutdown = async () => {
   clearInterval(timer);
   for (const socket of sockets.clients) socket.terminate();

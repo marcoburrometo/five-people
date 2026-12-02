@@ -20,7 +20,6 @@ import {
 } from '@five-people/world-engine';
 
 const DAY_MS = 86_400_000;
-const LEASE_MS = 15_000;
 
 export function episodeAt(date: Date) {
   const time = date.getTime();
@@ -44,24 +43,32 @@ export class LiveRoom {
   private lease: WorkerLease | undefined;
   private episodeId: string | undefined;
   private busy = false;
-  private readonly budget = new DailyBudget({
-    dailyLimit: 1,
-    inputCostPerToken: 0,
-    outputCostPerToken: 0,
-    maxInputTokens: 100_000,
-    maxOutputTokens: 200,
-  });
+  private readonly budget: DailyBudget;
+  private readonly timeoutMs: number;
+  private readonly leaseMs: number;
 
   constructor(
     repository: FirestoreSimulationRepository,
     clock: Clock,
     provider: DecisionProvider,
     workerId: string,
+    options?: { budget: DailyBudget; timeoutMs: number },
   ) {
     this.repository = repository;
     this.clock = clock;
     this.provider = provider;
     this.workerId = workerId;
+    this.budget =
+      options?.budget ??
+      new DailyBudget({
+        dailyLimit: 1,
+        inputCostPerToken: 0,
+        outputCostPerToken: 0,
+        maxInputTokens: 100_000,
+        maxOutputTokens: 200,
+      });
+    this.timeoutMs = options?.timeoutMs ?? 2000;
+    this.leaseMs = Math.max(15_000, this.timeoutMs + 10_000);
   }
 
   async snapshot(): Promise<{
@@ -97,13 +104,13 @@ export class LiveRoom {
             episode.id,
             this.workerId,
             this.lease.fencingToken,
-            LEASE_MS,
+            this.leaseMs,
             now.getTime(),
           )
         : await this.repository.acquireWorkerLease(
             episode.id,
             this.workerId,
-            LEASE_MS,
+            this.leaseMs,
             now.getTime(),
           );
       if (!this.lease) return;
@@ -128,15 +135,21 @@ export class LiveRoom {
           this.clock.now().getTime(),
         );
       }
-      const { step } = await stepWithAgent(createSimulationState(world), {
-        clock: this.clock,
-        random: createSeededRandom(
-          Math.floor(Date.parse(episode.startsAt) / DAY_MS) + world.sequence,
-        ),
-        provider: this.provider,
-        budget: this.budget,
-        timeoutMs: 2000,
-      });
+      const { step, decision } = await stepWithAgent(
+        createSimulationState(world),
+        {
+          clock: this.clock,
+          random: createSeededRandom(
+            Math.floor(Date.parse(episode.startsAt) / DAY_MS) + world.sequence,
+          ),
+          provider: this.provider,
+          budget: this.budget,
+          timeoutMs: this.timeoutMs,
+        },
+      );
+      if (decision && decision.reason !== 'accepted') {
+        console.error(`Agent decision fallback: ${decision.reason}`);
+      }
       if (!step.result?.ok || episodeAt(this.clock.now()).id !== episode.id)
         return;
       const { event, state } = step.result;

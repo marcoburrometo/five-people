@@ -49,6 +49,13 @@ HTTPS endpoint, model, and server-side API key; never put the key in snapshots o
 client configuration. Its injected fetch allows offline tests. The fake provider
 is deterministic.
 
+The live API can opt in to Google's Gemini Developer API through this same
+OpenAI-compatible adapter; see the README for configuration and cost caveats.
+The live room still uses the Firestore emulator and a single local worker.
+Gemini's outputs remain subject to the same validation, budget and fallback
+path as any other provider. Model context and responses can vary; a mocked
+test does not establish narrative quality in an actual run.
+
 The action schema and world reducer both validate proposals. Timeouts, invalid
 outputs, provider errors, and exhausted budgets yield a bounded WAIT with an
 explicit reason. `DailyBudget` reserves the configured maximum token cost before
