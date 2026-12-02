@@ -18,6 +18,42 @@ h1 {
 header p {
   margin: 0.4rem 0;
 }
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 1rem;
+  margin-top: 1rem;
+  padding: 0.8rem;
+  border: 1px solid #49515d;
+}
+.account h2 {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1rem;
+}
+#account-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+}
+#account-form label {
+  display: grid;
+  gap: 0.25rem;
+}
+#account-form input {
+  max-width: 16rem;
+  padding: 0.4rem;
+}
+.account button {
+  min-height: 2rem;
+  padding: 0.35rem 0.65rem;
+}
+#account-status {
+  flex-basis: 100%;
+  margin-bottom: 0;
+}
 #status {
   color: #9cdbb1;
 }

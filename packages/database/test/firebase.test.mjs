@@ -17,6 +17,8 @@ import {
   replayWorldEvents,
 } from '../../world-engine/src/index.ts';
 import {
+  CreditLedgerError,
+  FirestoreCreditLedger,
   FirestoreSimulationRepository,
   restoreFromRepository,
 } from '../src/index.ts';
@@ -169,6 +171,18 @@ test(
       );
 
       const publicDb = rulesEnvironment.unauthenticatedContext().firestore();
+      const spectatorDb = rulesEnvironment
+        .authenticatedContext('spectator-one')
+        .firestore();
+      const privateAccountRef = doc(publicDb, 'accounts/spectator-one');
+      await assertFails(getDoc(privateAccountRef));
+      await assertFails(getDoc(doc(spectatorDb, 'accounts/spectator-one')));
+      await assertFails(
+        setDoc(doc(spectatorDb, 'accounts/spectator-one'), {
+          availableCredits: 1_000,
+          reservedCredits: 0,
+        }),
+      );
       const publicSnapshotRef = doc(
         publicDb,
         `episodes/${initialWorld.episodeId}/publicSnapshots/0000000000000001`,
@@ -299,6 +313,141 @@ test(
       );
     } finally {
       await rulesEnvironment.cleanup();
+      await adminApp.delete();
+    }
+  },
+);
+
+test(
+  'Firestore credit ledger grants once and serializes idempotent holds and finalizations',
+  { skip: !integrationEnabled },
+  async () => {
+    const projectId = process.env.FIREBASE_PROJECT_ID || 'demo-five-people';
+    const adminApp = initializeApp(
+      { projectId },
+      `credit-ledger-test-${Date.now()}`,
+    );
+
+    try {
+      const ledger = new FirestoreCreditLedger(getFirestore(adminApp));
+      const userId = `credit-test-${Date.now()}`;
+      const now = new Date('2026-01-01T00:00:00.000Z');
+      const firstAccounts = await Promise.all(
+        Array.from({ length: 5 }, () => ledger.getOrCreateAccount(userId, now)),
+      );
+      assert.deepEqual(
+        firstAccounts.map((account) => account.availableCredits),
+        [1000, 1000, 1000, 1000, 1000],
+      );
+
+      const holds = [
+        {
+          idempotencyKey: 'hold-a',
+          reservationId: 'reservation-a',
+          amount: 700,
+        },
+        {
+          idempotencyKey: 'hold-b',
+          reservationId: 'reservation-b',
+          amount: 700,
+        },
+      ];
+      const outcomes = await Promise.allSettled(
+        holds.map((hold) => ledger.hold(userId, hold, now)),
+      );
+      assert.equal(
+        outcomes.filter((outcome) => outcome.status === 'fulfilled').length,
+        1,
+      );
+      const failedHold = outcomes.find(
+        (outcome) => outcome.status === 'rejected',
+      );
+      assert.equal(failedHold?.status, 'rejected');
+      assert.ok(failedHold?.reason instanceof CreditLedgerError);
+      assert.equal(failedHold?.reason.code, 'insufficient-credits');
+      const winningIndex = outcomes.findIndex(
+        (outcome) => outcome.status === 'fulfilled',
+      );
+      const winningHold = holds[winningIndex];
+      assert.ok(winningHold);
+
+      const repeatedHold = await ledger.hold(userId, winningHold, now);
+      assert.equal(repeatedHold.duplicate, true);
+      assert.equal(repeatedHold.balance.availableCredits, 300);
+      assert.equal(repeatedHold.balance.reservedCredits, 700);
+      await assert.rejects(
+        ledger.hold(userId, { ...winningHold, amount: 650 }, now),
+        (error) =>
+          error instanceof CreditLedgerError &&
+          error.code === 'idempotency-conflict',
+      );
+
+      const released = await ledger.release(
+        userId,
+        winningHold.reservationId,
+        { idempotencyKey: 'release-a' },
+        now,
+      );
+      const repeatedRelease = await ledger.release(
+        userId,
+        winningHold.reservationId,
+        { idempotencyKey: 'release-a' },
+        now,
+      );
+      assert.equal(released.balance.availableCredits, 1000);
+      assert.equal(released.balance.reservedCredits, 0);
+      assert.equal(repeatedRelease.duplicate, true);
+
+      await ledger.hold(
+        userId,
+        {
+          idempotencyKey: 'hold-c',
+          reservationId: 'reservation-c',
+          amount: 900,
+        },
+        now,
+      );
+      const captured = await ledger.capture(
+        userId,
+        'reservation-c',
+        { idempotencyKey: 'capture-c' },
+        now,
+      );
+      const repeatedCapture = await ledger.capture(
+        userId,
+        'reservation-c',
+        { idempotencyKey: 'capture-c' },
+        now,
+      );
+      assert.equal(captured.balance.availableCredits, 100);
+      assert.equal(captured.balance.reservedCredits, 0);
+      assert.equal(repeatedCapture.duplicate, true);
+      await assert.rejects(
+        ledger.hold(
+          userId,
+          {
+            idempotencyKey: 'hold-too-large',
+            reservationId: 'reservation-too-large',
+            amount: 101,
+          },
+          now,
+        ),
+        (error) =>
+          error instanceof CreditLedgerError &&
+          error.code === 'insufficient-credits',
+      );
+      await assert.rejects(
+        ledger.release(
+          userId,
+          'reservation-c',
+          { idempotencyKey: 'release-c-after-capture' },
+          now,
+        ),
+        (error) =>
+          error instanceof CreditLedgerError &&
+          error.code === 'reservation-not-active',
+      );
+    } finally {
       await adminApp.delete();
     }
   },

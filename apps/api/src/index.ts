@@ -1,16 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import {
+  FirestoreCreditLedger,
   FirestoreSimulationRepository,
   initializeFirebaseAdmin,
+  initializeFirebaseAdminAuth,
 } from '@five-people/database';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import 'reflect-metadata';
 import { WebSocket, WebSocketServer } from 'ws';
+import { createAccountApi } from './account-api.ts';
 import { createLiveProvider } from './provider.ts';
 import { episodeAt, LiveRoom } from './room.ts';
 
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8180';
+process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9199';
 const projectId =
   process.env.LIVE_FIREBASE_PROJECT_ID || 'demo-five-people-live';
 if (!/^demo-[a-z0-9-]+$/.test(projectId)) {
@@ -22,8 +26,10 @@ if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
 }
 const clock = { now: () => new Date() };
 const settings = createLiveProvider(process.env);
+const firestore = initializeFirebaseAdmin(projectId);
+const credits = new FirestoreCreditLedger(firestore);
 const room = new LiveRoom(
-  new FirestoreSimulationRepository(initializeFirebaseAdmin(projectId)),
+  new FirestoreSimulationRepository(firestore),
   clock,
   settings.provider,
   randomUUID(),
@@ -33,6 +39,7 @@ const room = new LiveRoom(
 class AppModule {}
 Module({})(AppModule);
 const app = await NestFactory.create(AppModule);
+app.use(createAccountApi(initializeFirebaseAdminAuth(projectId), credits));
 app.use(
   '/api/room',
   async (

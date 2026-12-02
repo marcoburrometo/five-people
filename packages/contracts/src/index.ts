@@ -597,3 +597,15 @@ export type PublicSnapshot = z.infer<typeof PublicSnapshotSchema>;
 export type PrivateSnapshot = z.infer<typeof PrivateSnapshotSchema>;
 export type WorldEvent = z.infer<typeof WorldEventSchema>;
 export type PublicWorldEvent = z.infer<typeof PublicWorldEventSchema>;
+export {
+  type CreditBalance,
+  CreditBalanceSchema,
+  type CreditFinalizeRequest,
+  CreditFinalizeRequestSchema,
+  type CreditHoldRequest,
+  CreditHoldRequestSchema,
+  CreditIdentifierSchema,
+  type CreditOperationResult,
+  CreditOperationResultSchema,
+  CreditReservationIdSchema,
+} from './credits.ts';

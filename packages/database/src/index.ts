@@ -214,6 +214,13 @@ export async function restoreFromRepository<
 }
 
 export {
+  CreditLedgerError,
+  type CreditLedgerErrorCode,
+  FirestoreCreditLedger,
+  INITIAL_CREDIT_GRANT,
+} from './credits.ts';
+
+export {
   type FencedSimulationRepository,
   FirestoreSimulationRepository,
   initializeFirebaseAdmin,

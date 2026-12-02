@@ -11,6 +11,41 @@
         <h1>Five People</h1>
         <p id="episode">Connecting to the local room...</p>
         <p id="status" role="status">Connecting</p>
+        <section class="account" aria-labelledby="account-heading">
+          <h2 id="account-heading">Spectator account</h2>
+          <div id="account-guest">
+            <form id="account-form">
+              <label>
+                Email
+                <input name="email" type="email" autocomplete="email" required />
+              </label>
+              <label>
+                Password
+                <input
+                  name="password"
+                  type="password"
+                  autocomplete="current-password"
+                  minlength="6"
+                  required
+                />
+              </label>
+              <button type="submit" name="action" value="sign-in">
+                Sign in
+              </button>
+              <button type="submit" name="action" value="register">
+                Create account
+              </button>
+            </form>
+          </div>
+          <div id="account-signed-in" hidden>
+            <p id="account-identity"></p>
+            <p id="credit-balance"></p>
+            <button id="sign-out" type="button">Sign out</button>
+          </div>
+          <p id="account-status" role="status">
+            Sign in to receive free participation credits.
+          </p>
+        </section>
       </header>
       <div class="room-layout">
         <div id="room"></div>
