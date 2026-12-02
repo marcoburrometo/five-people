@@ -32,5 +32,13 @@ random source for scripted runs. The reducer emits ordered `action.applied`
 events, which `replayWorldEvents` can apply to a checkpoint without rerunning
 agent decisions.
 
+The database workspace defines a `SimulationRepository` for ordered episode
+events and versioned world checkpoints. Its in-memory implementation rejects
+sequence gaps and conflicting event IDs, while duplicate appends are ignored.
+`restoreFromRepository` loads the latest checkpoint and replays only the later
+events, or starts from the supplied initial world when no checkpoint exists.
+The adapter is intended for local development and tests; production deployments
+will need a durable implementation of the same interface.
+
 ## Narrative evaluation
 Run 60-minute accelerated office experiments with fixed seeds. Evaluate coherence, repetitive dialogue, secret leakage, goal progression, meaningful conflict, intervention consequences, and cost. Store replayable event logs. No hidden reasoning exposed.
