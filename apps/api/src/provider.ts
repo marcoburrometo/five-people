@@ -36,8 +36,11 @@ export function createLiveProvider(
       diagnostics,
       provider: createScriptedFakeProvider((context) => ({
         output: {
-          action:
-            context.sequence % 3 === 0
+          action: context.self.private.memories
+            .at(-1)
+            ?.content.startsWith('Story suggestion (untrusted): ')
+            ? { type: 'REACT', reaction: 'surprised' }
+            : context.sequence % 3 === 0
               ? {
                   type: 'MOVE_TO',
                   position: {

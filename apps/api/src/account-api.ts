@@ -22,7 +22,10 @@ interface ApiResponse {
 }
 
 export interface TokenVerifier {
-  verifyIdToken(token: string): Promise<{ uid: string }>;
+  verifyIdToken(
+    token: string,
+    checkRevoked?: boolean,
+  ): Promise<{ uid: string; root?: unknown }>;
 }
 
 type CreditLedger = Pick<
@@ -38,7 +41,11 @@ function errorResponse(
   return response.status(status).json({ error: message });
 }
 
-export function createAccountApi(auth: TokenVerifier, ledger: CreditLedger) {
+export function createAccountApi(
+  auth: TokenVerifier,
+  ledger: CreditLedger,
+  rootEnabled = false,
+) {
   return async (
     request: ApiRequest,
     response: ApiResponse,
@@ -77,9 +84,9 @@ export function createAccountApi(auth: TokenVerifier, ledger: CreditLedger) {
       return errorResponse(response, 401, 'Authentication required');
     }
 
-    let userId: string;
+    let identity: Awaited<ReturnType<TokenVerifier['verifyIdToken']>>;
     try {
-      userId = (await auth.verifyIdToken(match[1] ?? '')).uid;
+      identity = await auth.verifyIdToken(match[1] ?? '', true);
     } catch {
       return errorResponse(response, 401, 'Invalid authentication token');
     }
@@ -87,10 +94,12 @@ export function createAccountApi(auth: TokenVerifier, ledger: CreditLedger) {
     try {
       if (pathname === '/api/account') {
         return response.json({
-          balance: await ledger.getOrCreateAccount(userId),
+          balance: await ledger.getOrCreateAccount(identity.uid),
+          isRoot: rootEnabled && identity.root === true,
         });
       }
 
+      const userId = identity.uid;
       let result: CreditOperationResult;
       if (holdRoute) {
         const command = CreditHoldRequestSchema.safeParse(request.body);

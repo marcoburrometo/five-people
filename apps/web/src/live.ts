@@ -13,13 +13,26 @@ const episodeLabel = document.querySelector<HTMLElement>('#episode');
 const status = document.querySelector<HTMLElement>('#status');
 const historyList = document.querySelector<HTMLOListElement>('#history-list');
 const historyStatus = document.querySelector<HTMLElement>('#history-status');
-if (!parent || !episodeLabel || !status || !historyList || !historyStatus)
+const castList = document.querySelector<HTMLElement>('#cast-list');
+const characterDetails =
+  document.querySelector<HTMLElement>('#character-details');
+if (
+  !parent ||
+  !episodeLabel ||
+  !status ||
+  !historyList ||
+  !historyStatus ||
+  !castList ||
+  !characterDetails
+)
   throw new Error('Room elements are missing');
 const roomElement = parent;
 const episodeElement = episodeLabel;
 const statusElement = status;
 const historyElement = historyList;
 const historyStatusElement = historyStatus;
+const castElement = castList;
+const detailsElement = characterDetails;
 const delay = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -43,7 +56,46 @@ async function run() {
       const names = new Map(
         snapshot.agents.map((agent) => [agent.id, agent.name]),
       );
-      game = createRoomGame(roomElement, snapshot);
+      const showCharacter = (agentId: string) => {
+        const agent = snapshot.agents.find(
+          (candidate) => candidate.id === agentId,
+        );
+        if (!agent) return;
+        const title = document.createElement('h3');
+        title.textContent = agent.name;
+        detailsElement.replaceChildren(title);
+        if (!agent.narrative) {
+          const unavailable = document.createElement('p');
+          unavailable.textContent =
+            'Character details are not available for this episode.';
+          detailsElement.append(unavailable);
+          return;
+        }
+        for (const [label, value] of [
+          ['Traits', agent.narrative.traits.join(', ')],
+          ['Needs', agent.narrative.needs.join('; ')],
+          ['Thoughts', agent.narrative.thoughts.join(' ')],
+          ['History', agent.narrative.history],
+        ]) {
+          const paragraph = document.createElement('p');
+          const heading = document.createElement('strong');
+          heading.textContent = `${label}: `;
+          paragraph.append(heading, document.createTextNode(value ?? ''));
+          detailsElement.append(paragraph);
+        }
+      };
+      castElement.replaceChildren();
+      detailsElement.textContent = 'Select a character to see their details.';
+      for (const agent of snapshot.agents) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = agent.name;
+        button.addEventListener('pointerenter', () => showCharacter(agent.id));
+        button.addEventListener('focus', () => showCharacter(agent.id));
+        button.addEventListener('click', () => showCharacter(agent.id));
+        castElement.append(button);
+      }
+      game = createRoomGame(roomElement, snapshot, showCharacter);
       let scene: RoomScene | undefined;
       while (!scene?.sys.isActive()) {
         await delay(50);

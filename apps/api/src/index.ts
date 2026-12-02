@@ -12,6 +12,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { createAccountApi } from './account-api.ts';
 import { createLiveProvider } from './provider.ts';
 import { episodeAt, LiveRoom } from './room.ts';
+import { assertLocalRootEnvironment, createRootApi } from './root-api.ts';
 
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8180';
 process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9199';
@@ -25,21 +26,30 @@ if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
   throw new Error('LIVE_API_PORT must be a valid port');
 }
 const clock = { now: () => new Date() };
+const localRootSettings = {
+  projectId,
+  authHost: process.env.FIREBASE_AUTH_EMULATOR_HOST,
+  firestoreHost: process.env.FIRESTORE_EMULATOR_HOST,
+  bindHost: '127.0.0.1',
+  nodeEnv: process.env.NODE_ENV,
+};
+assertLocalRootEnvironment(localRootSettings);
 const settings = createLiveProvider(process.env);
+const rootEnabled = settings.kind === 'fake';
 const firestore = initializeFirebaseAdmin(projectId);
 const credits = new FirestoreCreditLedger(firestore);
-const room = new LiveRoom(
-  new FirestoreSimulationRepository(firestore),
-  clock,
-  settings.provider,
-  randomUUID(),
-  settings,
-);
+const repository = new FirestoreSimulationRepository(firestore);
+const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
+  ...settings,
+  rootInterventions: rootEnabled,
+});
 
 class AppModule {}
 Module({})(AppModule);
 const app = await NestFactory.create(AppModule);
-app.use(createAccountApi(initializeFirebaseAdminAuth(projectId), credits));
+const auth = initializeFirebaseAdminAuth(projectId);
+app.use(createAccountApi(auth, credits, rootEnabled));
+if (rootEnabled) app.use(createRootApi(auth, repository, localRootSettings));
 app.use(
   '/api/room',
   async (

@@ -35,6 +35,15 @@ export const AgentStatusSchema = z.enum([
   'sleeping',
 ]);
 
+export const AgentNarrativeSchema = z
+  .object({
+    traits: z.array(z.string().min(1).max(120)).min(1).max(10),
+    needs: z.array(z.string().min(1).max(240)).min(1).max(10),
+    thoughts: z.array(z.string().min(1).max(500)).min(1).max(10),
+    history: z.string().min(1).max(1000),
+  })
+  .strict();
+
 export const AgentPrivateStateSchema = z
   .object({
     goals: z.array(z.string().min(1).max(240)).max(20),
@@ -49,6 +58,7 @@ export const AgentPrivateStateSchema = z
           .strict(),
       )
       .max(100),
+    narrative: AgentNarrativeSchema.optional(),
   })
   .strict();
 
@@ -145,6 +155,7 @@ export const PublicAgentSnapshotSchema = z
     name: z.string().min(1).max(80),
     position: PositionSchema,
     status: AgentStatusSchema,
+    narrative: AgentNarrativeSchema.optional(),
   })
   .strict();
 
@@ -364,7 +375,32 @@ const EventMetadataSchema = z
   })
   .strict();
 
+export const RootInterventionRequestSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .refine(
+        (value) =>
+          [...value].every((character) => {
+            const code = character.charCodeAt(0);
+            return code >= 32 && code !== 127;
+          }),
+        'Control characters are not allowed',
+      ),
+  })
+  .strict();
+
 export const WorldEventSchema = z.discriminatedUnion('type', [
+  EventMetadataSchema.extend({
+    type: z.literal('root.intervention'),
+    payload: z
+      .object({ text: RootInterventionRequestSchema.shape.text })
+      .strict(),
+  }),
   EventMetadataSchema.extend({
     type: z.literal('action.applied'),
     payload: z
@@ -443,6 +479,10 @@ const PublicAgentActionSchema = z.discriminatedUnion('type', [
 ]);
 
 export const PublicWorldEventSchema = z.discriminatedUnion('type', [
+  EventMetadataSchema.extend({
+    type: z.literal('root.intervention'),
+    payload: z.object({}).strict(),
+  }),
   EventMetadataSchema.extend({
     type: z.literal('action.applied'),
     payload: z
@@ -528,12 +568,15 @@ export function toPublicSnapshot(
     sequence: validatedWorld.sequence,
     capturedAt,
     map: validatedWorld.map,
-    agents: validatedWorld.agents.map(({ id, name, position, status }) => ({
-      id,
-      name,
-      position,
-      status,
-    })),
+    agents: validatedWorld.agents.map(
+      ({ id, name, position, status, private: state }) => ({
+        id,
+        name,
+        position,
+        status,
+        ...(state.narrative ? { narrative: state.narrative } : {}),
+      }),
+    ),
     objects: validatedWorld.objects,
   });
 }
@@ -562,6 +605,9 @@ export function toPrivateSnapshot(
 
 export function toPublicWorldEvent(event: WorldEvent): PublicWorldEvent {
   const validatedEvent = WorldEventSchema.parse(event);
+  if (validatedEvent.type === 'root.intervention') {
+    return PublicWorldEventSchema.parse({ ...validatedEvent, payload: {} });
+  }
   if (
     validatedEvent.type === 'action.applied' &&
     validatedEvent.payload.action.type === 'WHISPER'

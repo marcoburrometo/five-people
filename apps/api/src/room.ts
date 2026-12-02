@@ -13,6 +13,7 @@ import {
 } from '@five-people/database';
 import { createOfficeWorld, officeScenario } from '@five-people/scenarios';
 import {
+  applyRootIntervention,
   type Clock,
   createSeededRandom,
   createSimulationState,
@@ -49,6 +50,7 @@ export class LiveRoom {
   private readonly leaseMs: number;
   private readonly diagnostics: LiveDiagnostics | undefined;
   private readonly providerKind: 'fake' | 'gemini';
+  private readonly rootInterventions: boolean;
 
   constructor(
     repository: FirestoreSimulationRepository,
@@ -60,6 +62,7 @@ export class LiveRoom {
       timeoutMs: number;
       kind?: 'fake' | 'gemini';
       diagnostics?: LiveDiagnostics;
+      rootInterventions?: boolean;
     },
   ) {
     this.repository = repository;
@@ -79,6 +82,7 @@ export class LiveRoom {
     this.leaseMs = Math.max(15_000, this.timeoutMs + 10_000);
     this.diagnostics = options?.diagnostics;
     this.providerKind = options?.kind ?? 'fake';
+    this.rootInterventions = options?.rootInterventions === true;
   }
 
   async snapshot(): Promise<{
@@ -146,6 +150,33 @@ export class LiveRoom {
           this.clock.now().getTime(),
         );
       }
+      const intervention = this.rootInterventions
+        ? await this.repository.nextRootIntervention()
+        : undefined;
+      if (intervention) {
+        const now = this.clock.now();
+        if (episodeAt(now).id !== episode.id) return;
+        const event = {
+          version: 1 as const,
+          episodeId: episode.id,
+          eventId: `root-${intervention.sequence}`,
+          sequence: world.sequence + 1,
+          occurredAt: now.toISOString(),
+          type: 'root.intervention' as const,
+          payload: { text: intervention.text },
+        };
+        const state = applyRootIntervention(world, event);
+        await this.repository.commitEvent(
+          event,
+          state,
+          toPublicSnapshot(state),
+          this.lease.fencingToken,
+          {},
+          now.getTime(),
+          intervention,
+        );
+        return;
+      }
       const { step, decision } = await stepWithAgent(
         createSimulationState(world),
         {
@@ -156,6 +187,7 @@ export class LiveRoom {
           provider: this.provider,
           budget: this.budget,
           timeoutMs: this.timeoutMs,
+          includeRootInterventions: this.providerKind === 'fake',
         },
       );
       if (decision && decision.reason !== 'accepted') {

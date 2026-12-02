@@ -19,7 +19,11 @@ the five-agent roster, map objects, snapshots, bounded actions and ordered event
 Validate proposed commands with `validateActionCommand` to check actor/target IDs
 and map bounds against the current world. Build client snapshots with
 `toPublicSnapshot`; it explicitly projects public agent fields and rejects
-private fields in the public snapshot schema. Use `toPrivateSnapshot` to produce
+private fields in the public snapshot schema, except the explicitly authored
+fictional narrative profile (traits, needs, thoughts and background). These
+thoughts are story content, not model reasoning; agent perceptions exclude
+other characters' profiles even though spectators can see them. Use
+`toPrivateSnapshot` to produce
 an agent-scoped private snapshot; it contains only that agent's goals, secrets
 and memories. Never send private snapshots to clients or other agents.
 

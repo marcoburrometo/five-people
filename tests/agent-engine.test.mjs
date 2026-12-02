@@ -19,6 +19,7 @@ import {
   InMemorySimulationRepository,
   restoreFromRepository,
 } from '../packages/database/src/index.ts';
+import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 import {
   createSimulationState,
   reduceWorld,
@@ -91,6 +92,32 @@ test('agent context contains only its own private state and nearby public percep
     JSON.stringify(toPublicSnapshot(world())),
     /secret-|goal-|memory-/,
   );
+});
+
+test('spectator narratives are explicit and remain isolated in agent contexts and replay', () => {
+  const initial = createOfficeWorld('episode', time);
+  const publicView = toPublicSnapshot(initial);
+  assert.ok(
+    publicView.agents.every((agent) => agent.narrative?.thoughts.length),
+  );
+  assert.doesNotMatch(
+    JSON.stringify(publicView),
+    /"secrets"|"goals"|"memories"/,
+  );
+  const context = buildAgentContext(initial, initial.agents[0].id);
+  assert.deepEqual(
+    context.self.private.narrative,
+    initial.agents[0].private.narrative,
+  );
+  assert.ok(context.agents.every((agent) => !('narrative' in agent)));
+  const result = reduceWorld(
+    initial,
+    { agentId: initial.agents[0].id, action: { type: 'WAIT', seconds: 2 } },
+    new Date(time),
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(replayWorldEvents(initial, [result.event]), result.state);
+  assert.deepEqual(toPublicSnapshot(result.state).agents, publicView.agents);
 });
 
 test('fake provider decisions are checked against schemas and world rules', async () => {

@@ -1,0 +1,266 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import { createLiveProvider } from '../apps/api/src/provider.ts';
+import { LiveRoom } from '../apps/api/src/room.ts';
+import {
+  assertLocalRootEnvironment,
+  createRootApi,
+} from '../apps/api/src/root-api.ts';
+import { buildAgentContext } from '../packages/agent-engine/src/index.ts';
+import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
+import { toPublicSnapshot } from '../packages/contracts/src/index.ts';
+import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
+import { replayWorldEvents } from '../packages/world-engine/src/index.ts';
+
+const settings = {
+  projectId: 'demo-five-people-live',
+  authHost: '127.0.0.1:9199',
+  firestoreHost: '127.0.0.1:8180',
+  bindHost: '127.0.0.1',
+  nodeEnv: 'test',
+};
+const request = {
+  idempotencyKey: 'ad3276d2-8e27-47e0-8d3c-6e15de6c1f19',
+  text: 'A new colleague arrives.',
+};
+
+async function dispatch(handler, token, body = request) {
+  let status = 200;
+  let result;
+  await handler(
+    {
+      originalUrl: '/api/root/interventions',
+      method: 'POST',
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+      body,
+    },
+    {
+      status(code) {
+        status = code;
+        return this;
+      },
+      json(value) {
+        result = value;
+      },
+    },
+    () => assert.fail('Unexpected next'),
+  );
+  return { status, result };
+}
+
+test('root API fails closed, authorizes verified claims, and validates input', async () => {
+  for (const alteration of [
+    { projectId: 'real-project' },
+    { authHost: 'example.com:9199' },
+    { firestoreHost: undefined },
+    { bindHost: '0.0.0.0' },
+    { nodeEnv: 'production' },
+  ]) {
+    assert.throws(() =>
+      assertLocalRootEnvironment({ ...settings, ...alteration }),
+    );
+  }
+  const calls = [];
+  const auth = {
+    async verifyIdToken(token, checkRevoked) {
+      assert.equal(checkRevoked, true);
+      if (token === 'invalid') throw new Error('invalid');
+      return { uid: 'verified', root: token === 'root' };
+    },
+  };
+  const queue = {
+    async enqueueRootIntervention(uid, value) {
+      calls.push({ uid, value });
+      return { sequence: 1, duplicate: false };
+    },
+  };
+  const handler = createRootApi(auth, queue, settings);
+  assert.equal((await dispatch(handler)).status, 401);
+  assert.equal((await dispatch(handler, 'invalid')).status, 401);
+  assert.equal(
+    (await dispatch(handler, 'spectator', { ...request, root: true })).status,
+    403,
+  );
+  assert.equal(
+    (await dispatch(handler, 'root', { ...request, text: 'a'.repeat(501) }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (await dispatch(handler, 'root', { ...request, text: 'hello\nworld' }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (await dispatch(handler, 'root', { ...request, userId: 'attacker' }))
+      .status,
+    400,
+  );
+  assert.equal((await dispatch(handler, 'root')).status, 200);
+  assert.deepEqual(calls, [{ uid: 'verified', value: request }]);
+});
+
+test(
+  'real emulator tokens require an administrator-issued root claim',
+  { skip: !process.env.FIREBASE_AUTH_EMULATOR_HOST },
+  async () => {
+    const { initializeFirebaseAdminAuth } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const projectId = process.env.FIREBASE_PROJECT_ID || 'demo-five-people';
+    const host = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+    const url = `http://${host}/identitytoolkit.googleapis.com/v1/accounts`;
+    const account = {
+      email: `root-test-${Date.now()}@example.invalid`,
+      password: 'local-only-test-password',
+      returnSecureToken: true,
+    };
+    const signup = await fetch(`${url}:signUp?key=demo-api-key`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(account),
+    });
+    assert.equal(signup.status, 200);
+    const initial = await signup.json();
+    const auth = initializeFirebaseAdminAuth(projectId);
+    const calls = [];
+    const handler = createRootApi(
+      auth,
+      {
+        async enqueueRootIntervention(uid, value) {
+          calls.push({ uid, value });
+          return { sequence: 1 };
+        },
+      },
+      settings,
+    );
+    try {
+      assert.equal((await dispatch(handler, initial.idToken)).status, 403);
+      await auth.setCustomUserClaims(initial.localId, { root: true });
+      assert.equal((await dispatch(handler, initial.idToken)).status, 403);
+      const login = await fetch(`${url}:signInWithPassword?key=demo-api-key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(account),
+      });
+      assert.equal(login.status, 200);
+      const refreshed = await login.json();
+      assert.equal((await dispatch(handler, refreshed.idToken)).status, 200);
+      assert.deepEqual(calls, [{ uid: initial.localId, value: request }]);
+    } finally {
+      await auth.deleteUser(initial.localId);
+    }
+  },
+);
+
+test(
+  'queued suggestions are ordered, idempotent, fenced, private and replayable across restart',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-root-test-${Date.now()}` },
+      `root-${Date.now()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app));
+    let milliseconds = Date.parse('2035-05-01T12:00:00.000Z');
+    const clock = { now: () => new Date(milliseconds) };
+    const provider = createFakeProvider({
+      action: { type: 'WAIT', seconds: 1 },
+    });
+    const first = new LiveRoom(repository, clock, provider, 'first', {
+      rootInterventions: true,
+    });
+    const second = new LiveRoom(repository, clock, provider, 'second', {
+      rootInterventions: true,
+    });
+    try {
+      const other = {
+        ...request,
+        idempotencyKey: 'd203fc1f-09ac-4785-a13b-4061a2795749',
+        text: 'A phone rings.',
+      };
+      assert.deepEqual(
+        await repository.enqueueRootIntervention('root-user', request),
+        { sequence: 1, duplicate: false },
+      );
+      assert.deepEqual(
+        await repository.enqueueRootIntervention('root-user', request),
+        { sequence: 1, duplicate: true },
+      );
+      await assert.rejects(
+        repository.enqueueRootIntervention('other-user', request),
+        /conflict/i,
+      );
+      await assert.rejects(
+        repository.enqueueRootIntervention('root-user', {
+          ...request,
+          text: 'changed',
+        }),
+        /conflict/i,
+      );
+      assert.equal(
+        (await repository.enqueueRootIntervention('root-user', other)).sequence,
+        2,
+      );
+      await first.tick();
+      await second.tick();
+      const { episode } = await first.snapshot();
+      assert.equal((await repository.nextRootIntervention()).sequence, 2);
+      await first.stop();
+      milliseconds += 16_000;
+      await second.tick();
+      assert.equal(await repository.nextRootIntervention(), undefined);
+      const events = await repository.readEventsAfter(episode.id, 0);
+      assert.deepEqual(
+        events.map((event) => event.type),
+        ['root.intervention', 'root.intervention'],
+      );
+      const initial = createOfficeWorld(episode.id, episode.startsAt);
+      const replayed = replayWorldEvents(initial, events);
+      assert.deepEqual(replayed, await repository.loadCurrentState(episode.id));
+      assert.equal(replayed.agents[0].private.memories.length, 2);
+      assert.ok(
+        replayed.agents[0].private.memories[0].content.includes(request.text),
+      );
+      assert.equal(
+        buildAgentContext(replayed, replayed.agents[0].id, {
+          includeRootInterventions: false,
+        }).self.private.memories.length,
+        0,
+      );
+      assert.doesNotMatch(
+        JSON.stringify(toPublicSnapshot(replayed)),
+        /new colleague|phone rings/,
+      );
+      assert.doesNotMatch(
+        JSON.stringify(await second.events(episode.id, 0)),
+        /new colleague|phone rings/,
+      );
+      const fake = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+      const decision = await fake.provider.decide(
+        buildAgentContext(replayed, replayed.agents[0].id),
+        {
+          signal: new AbortController().signal,
+          maxOutputTokens: 200,
+        },
+      );
+      assert.deepEqual(decision.output.action, {
+        type: 'REACT',
+        reaction: 'surprised',
+      });
+    } finally {
+      await first.stop();
+      await second.stop();
+      await deleteApp(app);
+    }
+  },
+);

@@ -267,6 +267,11 @@ account API verifies emulator ID tokens before returning balances or accepting
 credit reservation commands.
 The episode history below the room includes all public events, including those
 recorded before the page opened. Private actions are shown without their contents.
+Hover or select a character in the room, or use the keyboard-accessible cast
+list, to inspect their authored traits, needs, fictional thoughts and background.
+These profiles are not model reasoning and do not expose private memories or secrets.
+Older saved episodes without profiles show an unavailable message until a new
+episode starts.
 With the room running, `pnpm test:live:e2e` checks two concurrent streams and
 cursor-based reconnection.
 
@@ -278,6 +283,24 @@ development workflow below.
 Stop each terminal with Ctrl-C. Emulator data is temporary and is lost when the
 emulator stops. Ports 8180, 9199, 9150, 4410, 4510, 3001 and 5173 must be free.
 See [ADR 0004](docs/adr/0004-local-live-room.md) for the local architecture.
+
+#### Local-only root suggestions
+
+The offline fake-provider room supports unmoderated free-text suggestions for
+local testing only. They are **not suitable for public or production use**.
+Create a spectator account, find its UID in the local Auth emulator UI, and run:
+
+```sh
+node --conditions=development --experimental-strip-types scripts/provision-local-root.mjs USER_UID
+```
+
+This command targets only the loopback Auth emulator and a `demo-*` project.
+Sign out and in again to refresh the claim. The root textbox queues a bounded
+suggestion for the worker; it does not rewrite previous events. The offline fake
+characters react generically rather than interpreting the text. Suggestions are
+server-only, replayable, and not passed to Gemini. Root controls are disabled
+when Gemini is selected. No moderation is implemented; see
+[ADR 0008](docs/adr/0008-local-root-interventions.md).
 
 #### Optional: Gemini with local Firestore
 
