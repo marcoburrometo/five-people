@@ -14,5 +14,14 @@ Actions: MOVE_TO, SPEAK, WHISPER, USE_OBJECT, WAIT, SIT, SLEEP, REACT. World eve
 
 Episode duration: 24 hours wall clock; configurable accelerated clock for tests. Use one world decision every ~20s as an initial experiment, not hard requirement. Allow visual actions between decisions. Each event has episodeId, sequence, eventId, occurredAt, type and validated payload.
 
+The `@five-people/contracts` package defines version-1 Zod schemas for world state,
+the five-agent roster, map objects, snapshots, bounded actions and ordered events.
+Validate proposed commands with `validateActionCommand` to check actor/target IDs
+and map bounds against the current world. Build client snapshots with
+`toPublicSnapshot`; it explicitly projects public agent fields and rejects
+private fields in the public snapshot schema. Use `toPrivateSnapshot` to produce
+an agent-scoped private snapshot; it contains only that agent's goals, secrets
+and memories. Never send private snapshots to clients or other agents.
+
 ## Narrative evaluation
 Run 60-minute accelerated office experiments with fixed seeds. Evaluate coherence, repetitive dialogue, secret leakage, goal progression, meaningful conflict, intervention consequences, and cost. Store replayable event logs. No hidden reasoning exposed.

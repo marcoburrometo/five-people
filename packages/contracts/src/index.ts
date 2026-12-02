@@ -1,1 +1,469 @@
-export {};
+import { z } from 'zod';
+
+export const ContractVersionSchema = z.literal(1);
+export const AgentIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[\w-]+$/);
+export const ObjectIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[\w-]+$/);
+
+export const PositionSchema = z
+  .object({
+    x: z.number().int().nonnegative(),
+    y: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const MapSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    width: z.number().int().min(1).max(256),
+    height: z.number().int().min(1).max(256),
+  })
+  .strict();
+
+export const AgentStatusSchema = z.enum([
+  'idle',
+  'moving',
+  'speaking',
+  'sitting',
+  'sleeping',
+]);
+
+export const AgentPrivateStateSchema = z
+  .object({
+    goals: z.array(z.string().min(1).max(240)).max(20),
+    secrets: z.array(z.string().min(1).max(500)).max(20),
+    memories: z
+      .array(
+        z
+          .object({
+            recordedAt: z.string().datetime(),
+            content: z.string().min(1).max(1000),
+          })
+          .strict(),
+      )
+      .max(100),
+  })
+  .strict();
+
+export const AgentStateSchema = z
+  .object({
+    id: AgentIdSchema,
+    name: z.string().min(1).max(80),
+    position: PositionSchema,
+    status: AgentStatusSchema,
+    private: AgentPrivateStateSchema,
+  })
+  .strict();
+
+export const MapObjectKindSchema = z.enum([
+  'chair',
+  'table',
+  'door',
+  'bed',
+  'desk',
+  'phone',
+  'plant',
+  'other',
+]);
+
+export const MapObjectSchema = z
+  .object({
+    id: ObjectIdSchema,
+    kind: MapObjectKindSchema,
+    position: PositionSchema,
+  })
+  .strict();
+
+function isWithinMap(
+  position: z.infer<typeof PositionSchema>,
+  map: z.infer<typeof MapSchema>,
+) {
+  return position.x < map.width && position.y < map.height;
+}
+
+export const WorldStateSchema = z
+  .object({
+    version: ContractVersionSchema,
+    episodeId: z.string().min(1).max(128),
+    sequence: z.number().int().nonnegative(),
+    updatedAt: z.string().datetime(),
+    map: MapSchema,
+    agents: z.array(AgentStateSchema).length(5),
+    objects: z.array(MapObjectSchema),
+  })
+  .strict()
+  .superRefine((world, context) => {
+    const agentIds = world.agents.map((agent) => agent.id);
+    if (new Set(agentIds).size !== agentIds.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Agent IDs must be unique',
+        path: ['agents'],
+      });
+    }
+
+    const objectIds = world.objects.map((object) => object.id);
+    if (new Set(objectIds).size !== objectIds.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Map object IDs must be unique',
+        path: ['objects'],
+      });
+    }
+
+    world.agents.forEach((agent, index) => {
+      if (!isWithinMap(agent.position, world.map)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Agent position must be within the map',
+          path: ['agents', index, 'position'],
+        });
+      }
+    });
+
+    world.objects.forEach((object, index) => {
+      if (!isWithinMap(object.position, world.map)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Object position must be within the map',
+          path: ['objects', index, 'position'],
+        });
+      }
+    });
+  });
+
+export const PublicAgentSnapshotSchema = z
+  .object({
+    id: AgentIdSchema,
+    name: z.string().min(1).max(80),
+    position: PositionSchema,
+    status: AgentStatusSchema,
+  })
+  .strict();
+
+export const PublicSnapshotSchema = z
+  .object({
+    version: ContractVersionSchema,
+    episodeId: z.string().min(1).max(128),
+    sequence: z.number().int().nonnegative(),
+    capturedAt: z.string().datetime(),
+    map: MapSchema,
+    agents: z.array(PublicAgentSnapshotSchema).length(5),
+    objects: z.array(MapObjectSchema),
+  })
+  .strict()
+  .superRefine((snapshot, context) => {
+    const agentIds = snapshot.agents.map((agent) => agent.id);
+    if (new Set(agentIds).size !== agentIds.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Agent IDs must be unique',
+        path: ['agents'],
+      });
+    }
+
+    const objectIds = snapshot.objects.map((object) => object.id);
+    if (new Set(objectIds).size !== objectIds.length) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Map object IDs must be unique',
+        path: ['objects'],
+      });
+    }
+
+    snapshot.agents.forEach((agent, index) => {
+      if (!isWithinMap(agent.position, snapshot.map)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Agent position must be within the map',
+          path: ['agents', index, 'position'],
+        });
+      }
+    });
+
+    snapshot.objects.forEach((object, index) => {
+      if (!isWithinMap(object.position, snapshot.map)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Object position must be within the map',
+          path: ['objects', index, 'position'],
+        });
+      }
+    });
+  });
+
+export const PrivateSnapshotSchema = z
+  .object({
+    version: ContractVersionSchema,
+    episodeId: z.string().min(1).max(128),
+    sequence: z.number().int().nonnegative(),
+    capturedAt: z.string().datetime(),
+    agent: z
+      .object({
+        id: AgentIdSchema,
+        private: AgentPrivateStateSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+export const AgentActionSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('MOVE_TO'),
+      position: PositionSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('SPEAK'),
+      text: z.string().min(1).max(500),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('WHISPER'),
+      targetAgentId: AgentIdSchema,
+      text: z.string().min(1).max(500),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('USE_OBJECT'),
+      objectId: ObjectIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('WAIT'),
+      seconds: z.number().int().min(1).max(300),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('SIT'),
+      objectId: ObjectIdSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal('SLEEP') }).strict(),
+  z
+    .object({
+      type: z.literal('REACT'),
+      reaction: z.enum(['happy', 'sad', 'angry', 'surprised', 'neutral']),
+    })
+    .strict(),
+]);
+
+export const AgentActionCommandSchema = z
+  .object({
+    agentId: AgentIdSchema,
+    action: AgentActionSchema,
+  })
+  .strict();
+
+export function createActionCommandSchema(world: WorldState) {
+  return AgentActionCommandSchema.superRefine((command, context) => {
+    const actorExists = world.agents.some(
+      (agent) => agent.id === command.agentId,
+    );
+    if (!actorExists) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Agent does not exist in this world',
+        path: ['agentId'],
+      });
+    }
+
+    const { action } = command;
+    if (action.type === 'MOVE_TO' && !isWithinMap(action.position, world.map)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Target position must be within the map',
+        path: ['action', 'position'],
+      });
+    }
+
+    if (
+      action.type === 'WHISPER' &&
+      (!world.agents.some((agent) => agent.id === action.targetAgentId) ||
+        command.agentId === action.targetAgentId)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Whisper target must be another agent in this world',
+        path: ['action', 'targetAgentId'],
+      });
+    }
+
+    if (
+      (action.type === 'USE_OBJECT' || action.type === 'SIT') &&
+      !world.objects.some((object) => object.id === action.objectId)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Object target does not exist in this world',
+        path: ['action', 'objectId'],
+      });
+    }
+
+    if (
+      action.type === 'SIT' &&
+      !world.objects.some(
+        (object) =>
+          object.id === action.objectId &&
+          (object.kind === 'chair' || object.kind === 'bed'),
+      )
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'SIT requires a chair or bed target',
+        path: ['action', 'objectId'],
+      });
+    }
+  });
+}
+
+export function validateActionCommand(value: unknown, world: WorldState) {
+  return createActionCommandSchema(world).safeParse(value);
+}
+
+const EventMetadataSchema = z
+  .object({
+    version: ContractVersionSchema,
+    episodeId: z.string().min(1).max(128),
+    eventId: z.string().min(1).max(128),
+    sequence: z.number().int().positive(),
+    occurredAt: z.string().datetime(),
+  })
+  .strict();
+
+export const WorldEventSchema = z.discriminatedUnion('type', [
+  EventMetadataSchema.extend({
+    type: z.literal('action.applied'),
+    payload: z
+      .object({
+        agentId: AgentIdSchema,
+        action: AgentActionSchema,
+      })
+      .strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('world.object_added'),
+    payload: z.object({ object: MapObjectSchema }).strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('world.object_removed'),
+    payload: z.object({ objectId: ObjectIdSchema }).strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('world.weather_changed'),
+    payload: z
+      .object({
+        weather: z.enum(['clear', 'rain', 'storm', 'snow']),
+      })
+      .strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('agent.status_changed'),
+    payload: z
+      .object({
+        agentId: AgentIdSchema,
+        status: AgentStatusSchema,
+      })
+      .strict(),
+  }),
+]);
+
+export const WorldEventLogSchema = z
+  .array(WorldEventSchema)
+  .superRefine((events, context) => {
+    const eventIds = new Set<string>();
+    events.forEach((event, index) => {
+      if (eventIds.has(event.eventId)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Event IDs must be unique',
+          path: [index, 'eventId'],
+        });
+      }
+      eventIds.add(event.eventId);
+
+      if (index > 0) {
+        const previous = events[index - 1];
+        if (previous && event.episodeId !== previous.episodeId) {
+          context.addIssue({
+            code: 'custom',
+            message: 'An event log cannot span episodes',
+            path: [index, 'episodeId'],
+          });
+        }
+        if (previous && event.sequence !== previous.sequence + 1) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Event sequences must be contiguous and ordered',
+            path: [index, 'sequence'],
+          });
+        }
+      }
+    });
+  });
+
+export function toPublicSnapshot(
+  world: WorldState,
+  capturedAt = world.updatedAt,
+): PublicSnapshot {
+  const validatedWorld = WorldStateSchema.parse(world);
+  return PublicSnapshotSchema.parse({
+    version: validatedWorld.version,
+    episodeId: validatedWorld.episodeId,
+    sequence: validatedWorld.sequence,
+    capturedAt,
+    map: validatedWorld.map,
+    agents: validatedWorld.agents.map(({ id, name, position, status }) => ({
+      id,
+      name,
+      position,
+      status,
+    })),
+    objects: validatedWorld.objects,
+  });
+}
+
+export function toPrivateSnapshot(
+  world: WorldState,
+  agentId: AgentId,
+  capturedAt = world.updatedAt,
+): PrivateSnapshot {
+  const validatedWorld = WorldStateSchema.parse(world);
+  const agent = validatedWorld.agents.find(
+    (candidate) => candidate.id === agentId,
+  );
+  if (!agent) {
+    throw new Error('Agent does not exist in this world');
+  }
+
+  return PrivateSnapshotSchema.parse({
+    version: validatedWorld.version,
+    episodeId: validatedWorld.episodeId,
+    sequence: validatedWorld.sequence,
+    capturedAt,
+    agent: { id: agent.id, private: agent.private },
+  });
+}
+
+export type AgentId = z.infer<typeof AgentIdSchema>;
+export type Position = z.infer<typeof PositionSchema>;
+export type MapObject = z.infer<typeof MapObjectSchema>;
+export type AgentAction = z.infer<typeof AgentActionSchema>;
+export type AgentActionCommand = z.infer<typeof AgentActionCommandSchema>;
+export type WorldState = z.infer<typeof WorldStateSchema>;
+export type PublicSnapshot = z.infer<typeof PublicSnapshotSchema>;
+export type PrivateSnapshot = z.infer<typeof PrivateSnapshotSchema>;
+export type WorldEvent = z.infer<typeof WorldEventSchema>;
