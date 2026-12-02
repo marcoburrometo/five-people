@@ -140,12 +140,18 @@ test(
       const { episode, snapshot } = await first.snapshot();
       assert.equal(snapshot.sequence, 1);
       assert.equal(JSON.stringify(snapshot).includes('secret'), false);
+      assert.ok(snapshot.agents.every((agent) => agent.condition));
+      assert.doesNotMatch(JSON.stringify(snapshot), /"evidence":|ChangedAt/);
       milliseconds += 16_000;
       await second.tick();
       const events = await second.events(episode.id, 0);
       assert.deepEqual(
         events.map((event) => event.sequence),
         [1, 2],
+      );
+      assert.deepEqual(
+        events[0].payload.characterUpdates.map((update) => update.condition),
+        snapshot.agents.map((agent) => agent.condition),
       );
       assert.equal(JSON.stringify(events).includes('private'), false);
       await first.tick();

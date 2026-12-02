@@ -27,6 +27,18 @@ other characters' profiles even though spectators can see them. Use
 an agent-scoped private snapshot; it contains only that agent's goals, secrets
 and memories. Never send private snapshots to clients or other agents.
 
+Current character conditions are separate from authored narrative profiles.
+Versioned authoritative dynamics track emotional valence and arousal, rest and
+connection needs (0 is satisfied, 100 urgent), and gradual sociability and
+reactivity scores. Time and supported public actions drive bounded heuristic
+transitions; repeated actions over time are required to change personality.
+The selected agent sees its own condition, while other agents' conditions and
+profiles are omitted from its context. Spectators receive only explicitly
+projected scores, not internal evidence or private state. Each new action
+records the resulting dynamics so replay does not recompute historical rules.
+Legacy episodes initialize conditions on their next new action. See
+[ADR 0012](adr/0012-character-dynamics.md).
+
 The `@five-people/world-engine` package provides a pure `reduceWorld` transition
 for validated actions, including map bounds, occupied positions and nearby object
 interactions. `stepSimulation` selects an eligible agent using an injected clock

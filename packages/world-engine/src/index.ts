@@ -1,3 +1,9 @@
+import {
+  type CharacterDynamics,
+  CharacterDynamicsSchema,
+} from '@five-people/contracts';
+import { advanceCharacterDynamics } from './character-dynamics.ts';
+
 export type AgentStatus =
   | 'idle'
   | 'moving'
@@ -15,6 +21,7 @@ export interface SimulationAgent {
   name: string;
   position: Position;
   status: AgentStatus;
+  dynamics?: CharacterDynamics | undefined;
   private: {
     goals: string[];
     secrets: string[];
@@ -81,7 +88,10 @@ export interface ActionAppliedEvent {
   sequence: number;
   occurredAt: string;
   type: 'action.applied';
-  payload: ActionCommand & { recordMemories?: true };
+  payload: ActionCommand & {
+    recordMemories?: true;
+    characterUpdates?: { agentId: string; dynamics: CharacterDynamics }[];
+  };
 }
 
 export interface RootInterventionEvent {
@@ -274,7 +284,17 @@ function isValidWorld(value: unknown): value is SimulationWorld {
   for (const agent of world.agents) {
     if (
       !isRecord(agent) ||
-      !hasKeys(agent, ['id', 'name', 'position', 'status', 'private']) ||
+      !(
+        hasKeys(agent, ['id', 'name', 'position', 'status', 'private']) ||
+        hasKeys(agent, [
+          'id',
+          'name',
+          'position',
+          'status',
+          'private',
+          'dynamics',
+        ])
+      ) ||
       !isContractId(agent.id) ||
       agentIds.has(agent.id) ||
       !isBoundedString(agent.name, 1, 80) ||
@@ -283,6 +303,13 @@ function isValidWorld(value: unknown): value is SimulationWorld {
       !['idle', 'moving', 'speaking', 'sitting', 'sleeping'].includes(
         String(agent.status),
       ) ||
+      (agent.dynamics !== undefined &&
+        (!CharacterDynamicsSchema.safeParse(agent.dynamics).success ||
+          Date.parse(agent.dynamics.updatedAt) > Date.parse(world.updatedAt) ||
+          Date.parse(agent.dynamics.evidence.sociabilityChangedAt) >
+            Date.parse(agent.dynamics.updatedAt) ||
+          Date.parse(agent.dynamics.evidence.reactivityChangedAt) >
+            Date.parse(agent.dynamics.updatedAt))) ||
       !isRecord(agent.private) ||
       !(
         hasKeys(agent.private, ['goals', 'secrets', 'memories']) ||
@@ -513,6 +540,7 @@ export function reduceWorld(
   occurredAt: Date,
   eventId = `evt-${world.sequence + 1}`,
   recordMemories = false,
+  advanceDynamics = false,
 ): ReductionResult {
   if (!isValidWorld(world)) {
     return { ok: false, state: world, reason: 'World state is invalid' };
@@ -582,6 +610,18 @@ export function reduceWorld(
         ? { ...sitTarget.position }
         : actor.position;
   const sequence = world.sequence + 1;
+  const characterUpdates = advanceDynamics
+    ? world.agents.map((candidate) => ({
+        agentId: candidate.id,
+        dynamics: advanceCharacterDynamics(
+          candidate.dynamics,
+          occurredAt.toISOString(),
+          candidate.id === actor.id && action.type !== 'WHISPER'
+            ? action
+            : undefined,
+        ),
+      }))
+    : undefined;
   const event: ActionAppliedEvent = {
     version: 1,
     episodeId: world.episodeId,
@@ -593,13 +633,18 @@ export function reduceWorld(
       agentId: acceptedCommand.agentId,
       action: copyAction(action),
       ...(recordMemories ? { recordMemories: true as const } : {}),
+      ...(characterUpdates ? { characterUpdates } : {}),
     },
   };
   const agents = world.agents.map((candidate) => {
-    const updated =
+    const updatedAgent =
       candidate.id === actor.id
         ? { ...candidate, position, status }
         : candidate;
+    const dynamics = characterUpdates?.find(
+      (update) => update.agentId === candidate.id,
+    )?.dynamics;
+    const updated = dynamics ? { ...updatedAgent, dynamics } : updatedAgent;
     if (!recordMemories) return updated;
     const perceived =
       action.type === 'WHISPER'
@@ -728,6 +773,7 @@ function finishStep(
     now,
     undefined,
     recordMemories,
+    true,
   );
   if (!result.ok) {
     return { state, agentId: selected.id, result };
@@ -830,13 +876,51 @@ export function replayWorldEvents(
     }
     if (
       !isRecord(event.payload) ||
-      (!hasKeys(event.payload, ['agentId', 'action']) &&
-        !(
-          hasKeys(event.payload, ['agentId', 'action', 'recordMemories']) &&
-          event.payload.recordMemories === true
-        ))
+      !Object.keys(event.payload).every((key) =>
+        ['agentId', 'action', 'recordMemories', 'characterUpdates'].includes(
+          key,
+        ),
+      ) ||
+      !Object.hasOwn(event.payload, 'agentId') ||
+      !Object.hasOwn(event.payload, 'action') ||
+      (event.payload.recordMemories !== undefined &&
+        event.payload.recordMemories !== true)
     ) {
       throw new Error('Event payload is invalid');
+    }
+    let updates: { agentId: string; dynamics: CharacterDynamics }[] | undefined;
+    if (event.payload.characterUpdates !== undefined) {
+      if (
+        !Array.isArray(event.payload.characterUpdates) ||
+        event.payload.characterUpdates.length !== world.agents.length
+      ) {
+        throw new Error('Event character updates are invalid');
+      }
+      const byId = new Map<string, CharacterDynamics>();
+      for (const entry of event.payload.characterUpdates) {
+        if (
+          !isRecord(entry) ||
+          !hasKeys(entry, ['agentId', 'dynamics']) ||
+          typeof entry.agentId !== 'string' ||
+          byId.has(entry.agentId)
+        )
+          throw new Error('Event character updates are invalid');
+        const parsed = CharacterDynamicsSchema.safeParse(entry.dynamics);
+        if (
+          !parsed.success ||
+          parsed.data.updatedAt !== event.occurredAt ||
+          Date.parse(parsed.data.evidence.sociabilityChangedAt) >
+            Date.parse(event.occurredAt) ||
+          Date.parse(parsed.data.evidence.reactivityChangedAt) >
+            Date.parse(event.occurredAt)
+        )
+          throw new Error('Event character updates are invalid');
+        byId.set(entry.agentId, parsed.data);
+      }
+      if (world.agents.some((agent) => !byId.has(agent.id))) {
+        throw new Error('Event character updates do not match the roster');
+      }
+      updates = [...byId].map(([agentId, dynamics]) => ({ agentId, dynamics }));
     }
     const result = reduceWorld(
       world,
@@ -848,7 +932,19 @@ export function replayWorldEvents(
     if (!result.ok) {
       throw new Error(`Cannot replay event ${event.eventId}: ${result.reason}`);
     }
-    world = result.state;
+    world = updates
+      ? {
+          ...result.state,
+          agents: result.state.agents.map((agent) => {
+            const update = updates?.find((item) => item.agentId === agent.id);
+            if (!update)
+              throw new Error(
+                'Event character updates do not match the roster',
+              );
+            return { ...agent, dynamics: update.dynamics };
+          }),
+        }
+      : result.state;
   }
   return world;
 }

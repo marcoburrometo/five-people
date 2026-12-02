@@ -167,7 +167,11 @@ importers:
 
   packages/ui: {}
 
-  packages/world-engine: {}
+  packages/world-engine:
+    dependencies:
+      '@five-people/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
 packages:
 

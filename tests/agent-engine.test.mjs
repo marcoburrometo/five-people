@@ -547,6 +547,79 @@ test('nearby public actions become personal memories but distant agents do not p
   assert.equal('recordMemories' in publicEvent.payload, false);
 });
 
+test('current conditions are public but other agents and internal evidence stay isolated', async () => {
+  const initial = world();
+  const { step } = await stepWithAgent(createSimulationState(initial), {
+    ...deps(
+      createFakeProvider({ action: { type: 'REACT', reaction: 'happy' } }),
+    ),
+    random: { next: () => 0 },
+  });
+  const updated = step.state.world;
+  const snapshot = toPublicSnapshot(updated);
+  assert.equal(snapshot.agents[0].condition.mood.valence, 25);
+  assert.doesNotMatch(
+    JSON.stringify(snapshot),
+    /sociabilityChangedAt|evidence|secret-0/,
+  );
+  const context = buildAgentContext(updated, 'agent-0');
+  assert.equal(context.self.condition.mood.valence, 25);
+  assert.ok(context.agents.every((agent) => !('condition' in agent)));
+  assert.doesNotMatch(JSON.stringify(context), /evidence|secret-1/);
+  let observed;
+  const decision = await decideAgentAction(
+    updated,
+    'agent-0',
+    deps({
+      async decide(selected) {
+        observed = selected;
+        return { output: wait, usage: { inputTokens: 0, outputTokens: 0 } };
+      },
+    }),
+  );
+  assert.equal(decision.reason, 'accepted');
+  assert.deepEqual(observed.self.condition, snapshot.agents[0].condition);
+  assert.ok(observed.agents.every((agent) => !('condition' in agent)));
+
+  const whispered = await stepWithAgent(
+    {
+      ...step.state,
+      nextDecisionAt: Object.fromEntries(
+        updated.agents.map((agent) => [
+          agent.id,
+          agent.id === 'agent-0' ? 0 : Infinity,
+        ]),
+      ),
+    },
+    {
+      ...deps(
+        createFakeProvider({
+          action: {
+            type: 'WHISPER',
+            targetAgentId: 'agent-1',
+            text: 'private',
+          },
+        }),
+      ),
+      random: { next: () => 0 },
+    },
+  );
+  const hidden = toPublicWorldEvent(whispered.step.result.event);
+  assert.equal(hidden.type, 'agent.action_hidden');
+  assert.doesNotMatch(JSON.stringify(hidden), /private|targetAgentId|evidence/);
+  assert.deepEqual(
+    hidden.payload.characterUpdates[0].condition,
+    snapshot.agents[0].condition,
+  );
+  assert.deepEqual(
+    replayWorldEvents(initial, [
+      ...step.state.events,
+      whispered.step.result.event,
+    ]),
+    whispered.step.state.world,
+  );
+});
+
 test('HTTP provider sends structured context and uses injected transport', async () => {
   let request;
   const provider = createOpenAICompatibleProvider({

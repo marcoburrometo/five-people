@@ -268,10 +268,15 @@ credit reservation commands.
 The episode history below the room includes all public events, including those
 recorded before the page opened. Private actions are shown without their contents.
 Hover or select a character in the room, or use the keyboard-accessible cast
-list, to inspect their authored traits, needs, fictional thoughts and background.
+list, to inspect their current mood, rest and connection needs, evolving
+personality scores, authored traits, long-term needs, fictional thoughts and
+background. Need scores range from 0 (satisfied) to 100 (urgent). Current
+conditions change from elapsed simulation time and supported actions; they
+are simple narrative heuristics, not an interpretation of arbitrary dialogue.
 These profiles are not model reasoning and do not expose private memories or secrets.
 Older saved episodes without profiles show an unavailable message until a new
-episode starts.
+episode starts; current conditions initialize on their next committed action.
+See [ADR 0012](docs/adr/0012-character-dynamics.md).
 With the room running, `pnpm test:live:e2e` checks two concurrent streams and
 cursor-based reconnection.
 

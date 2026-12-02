@@ -4,6 +4,7 @@ import {
 } from '@five-people/contracts';
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
 import { initializeAccountUi } from './account.js';
+import { applyCharacterUpdates, describeCondition } from './characters.js';
 import { describePublicEvent, PublicEventCursor } from './history.js';
 import './live.css';
 
@@ -56,14 +57,38 @@ async function run() {
       const names = new Map(
         snapshot.agents.map((agent) => [agent.id, agent.name]),
       );
+      const characters = structuredClone(snapshot.agents);
+      const characterButtons = new Map<string, HTMLButtonElement>();
+      let selectedCharacter: string | undefined;
+      let detailSignature = '';
       const showCharacter = (agentId: string) => {
-        const agent = snapshot.agents.find(
-          (candidate) => candidate.id === agentId,
-        );
+        const agent = characters.find((candidate) => candidate.id === agentId);
         if (!agent) return;
+        selectedCharacter = agentId;
+        const signature = JSON.stringify({
+          id: agent.id,
+          condition: agent.condition
+            ? {
+                summary: describeCondition(agent.condition),
+                personality: agent.condition.personality,
+              }
+            : null,
+        });
+        if (signature === detailSignature) return;
+        detailSignature = signature;
         const title = document.createElement('h3');
         title.textContent = agent.name;
         detailsElement.replaceChildren(title);
+        const current = document.createElement('p');
+        current.textContent = agent.condition
+          ? describeCondition(agent.condition)
+          : 'Current mood and needs are not available yet.';
+        detailsElement.append(current);
+        if (agent.condition) {
+          const personality = document.createElement('p');
+          personality.textContent = `Evolving personality: Sociability ${agent.condition.personality.sociability}/100 · Reactivity ${agent.condition.personality.reactivity}/100`;
+          detailsElement.append(personality);
+        }
         if (!agent.narrative) {
           const unavailable = document.createElement('p');
           unavailable.textContent =
@@ -72,8 +97,8 @@ async function run() {
           return;
         }
         for (const [label, value] of [
-          ['Traits', agent.narrative.traits.join(', ')],
-          ['Needs', agent.narrative.needs.join('; ')],
+          ['Background traits', agent.narrative.traits.join(', ')],
+          ['Long-term needs', agent.narrative.needs.join('; ')],
           ['Thoughts', agent.narrative.thoughts.join(' ')],
           ['History', agent.narrative.history],
         ]) {
@@ -86,15 +111,23 @@ async function run() {
       };
       castElement.replaceChildren();
       detailsElement.textContent = 'Select a character to see their details.';
-      for (const agent of snapshot.agents) {
+      const refreshCharacterButtons = () => {
+        for (const agent of characters) {
+          const button = characterButtons.get(agent.id);
+          if (!button) continue;
+          button.textContent = `${agent.name} · ${agent.condition ? describeCondition(agent.condition) : 'Current mood and needs unavailable'}`;
+        }
+      };
+      for (const agent of characters) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = agent.name;
         button.addEventListener('pointerenter', () => showCharacter(agent.id));
         button.addEventListener('focus', () => showCharacter(agent.id));
         button.addEventListener('click', () => showCharacter(agent.id));
         castElement.append(button);
+        characterButtons.set(agent.id, button);
       }
+      refreshCharacterButtons();
       game = createRoomGame(roomElement, snapshot, showCharacter);
       let scene: RoomScene | undefined;
       while (!scene?.sys.isActive()) {
@@ -146,8 +179,12 @@ async function run() {
               pending.push(entry);
               if (historyTimer === undefined)
                 historyTimer = setTimeout(flushHistory, 50);
-              if (event.sequence > snapshot.sequence)
+              if (event.sequence > snapshot.sequence) {
+                applyCharacterUpdates(characters, event);
+                refreshCharacterButtons();
+                if (selectedCharacter) showCharacter(selectedCharacter);
                 await scene.applyPublicEvent(event);
+              }
             })
             .catch((error: unknown) => {
               console.error('Playback interrupted:', error);

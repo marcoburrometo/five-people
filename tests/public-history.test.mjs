@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import {
+  applyCharacterUpdates,
+  describeCondition,
+} from '../apps/web/src/characters.ts';
+import {
   describePublicEvent,
   PublicEventCursor,
 } from '../apps/web/src/history.ts';
@@ -52,6 +56,49 @@ test('history describes public dialogue, movement and hidden actions', () => {
   assert.equal(
     describePublicEvent(event(3, 'agent.action_hidden', {}), names),
     'A private action occurred.',
+  );
+});
+
+test('cast conditions update from ordered public actions and hidden events', () => {
+  const agents = Array.from({ length: 5 }, (_, index) => ({
+    id: `agent-${index}`,
+    name: `Agent ${index}`,
+    position: { x: index, y: 0 },
+    status: 'idle',
+  }));
+  const condition = {
+    mood: { valence: -30, arousal: 55 },
+    needs: { rest: 67.2, connection: 32.8 },
+    personality: { sociability: 51, reactivity: 50 },
+  };
+  const characterUpdates = agents.map(({ id }) => ({ agentId: id, condition }));
+  applyCharacterUpdates(
+    agents,
+    event(1, 'agent.action_hidden', { characterUpdates }),
+  );
+  assert.match(
+    describeCondition(agents[0].condition),
+    /Mood: tense.*Rest need: 67\/100.*Connection need: 33\/100/,
+  );
+  const altered = structuredClone(characterUpdates);
+  altered[0].condition.mood.valence = 30;
+  applyCharacterUpdates(
+    agents,
+    event(2, 'action.applied', {
+      agentId: 'agent-0',
+      action: { type: 'WAIT', seconds: 1 },
+      characterUpdates: altered,
+    }),
+  );
+  assert.match(describeCondition(agents[0].condition), /Mood: positive/);
+  altered[1].agentId = altered[0].agentId;
+  assert.throws(
+    () =>
+      applyCharacterUpdates(
+        agents,
+        event(3, 'agent.action_hidden', { characterUpdates: altered }),
+      ),
+    /roster/,
   );
 });
 
