@@ -10,13 +10,20 @@
 - packages/ai-provider: structured output abstraction and fake provider
 - packages/scenarios: map metadata, cast templates, valid objects
 - packages/database: Firestore repositories and transactional adapters
-- packages/game-engine: client Phaser renderer
+- packages/game-engine: Phaser renderer for validated public snapshots and ordered public events; generated pixel-art textures, presentation-only pathing, dialogue subtitles, and a resize-aware camera
 - packages/ui: shared UI
 - assets: original/licensed tilesets and sprites
 - infrastructure: deployment definitions
 
 ## Flow
 Worker acquires a renewable single-writer lease with fencing per episode. It loads a checkpoint, schedules decisions, validates proposed actions, commits event and state atomically, then publishes ordered public events. API serves a snapshot plus cursor and live updates; clients deduplicate and recover gaps. Private state and public projection are separate. Browser interpolates server-authorized movement, never decides outcomes.
+
+The Phaser scene consumes only the public snapshot and contiguous public event
+stream. It generates original pixel-art tiles, furniture and character sprites
+at runtime; visual grid paths avoid visible objects and characters but never
+change authoritative positions. `RoomScene.playReplay` renders recorded public
+events through the same path as live updates without loading the simulation or
+AI provider.
 
 ## Deployment
 Local development uses in-memory adapters and Firebase emulator. Production candidates: Firebase Auth/Firestore, Cloud Run API and a continuously allocated worker with explicit restart/lease recovery, Firebase Hosting or Next.js-compatible hosting. Benchmark WebSocket fan-out; use shared pub/sub when scaling gateway replicas. Secrets via managed secret storage. No reliance on request-scoped background execution.
