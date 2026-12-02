@@ -8,6 +8,7 @@ import {
   WalletViewSchema,
 } from '@five-people/contracts';
 import type { User } from './live-auth.js';
+import { apiUrl } from './live-transport.js';
 
 function element<T extends HTMLElement>(id: string): T {
   const found = document.querySelector<T>(`#${id}`);
@@ -40,7 +41,7 @@ export function initializeWalletSuggestions() {
   const api = async (path: string, init: RequestInit = {}) => {
     const account = user;
     if (!account) throw new Error('Signed out');
-    return fetch(path, {
+    return fetch(apiUrl(path), {
       ...init,
       cache: 'no-store',
       headers: {
@@ -218,7 +219,9 @@ export function initializeWalletSuggestions() {
     fresh.disabled = true;
     if (!account || isRoot) return;
     try {
-      const response = await fetch('/api/wallet/config', { cache: 'no-store' });
+      const response = await fetch(apiUrl('/api/wallet/config'), {
+        cache: 'no-store',
+      });
       if (currentRevision !== revision) return;
       if (!response.ok) throw new Error('Wallet disabled');
       const config = WalletConfigSchema.parse(await response.json());

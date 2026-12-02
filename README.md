@@ -533,6 +533,68 @@ LIVE_FIREBASE_PROJECT_ID=demo-five-people-second LIVE_API_PORT=3002 pnpm live:ap
 VITE_LIVE_FIREBASE_PROJECT_ID=demo-five-people-second LIVE_API_PORT=3002 pnpm --filter @five-people/web dev --port 5174
 ```
 
+### Try the split worker locally
+
+This emulator-only experiment runs the gateway and worker in separate
+processes, with shared viewer presence. Stop the regular live emulator and
+API first: the two modes must not share a room or emulator ports. Start each
+command in a separate terminal:
+
+```sh
+pnpm live:split:emulator
+pnpm live:split:worker
+pnpm live:split:gateway
+VITE_LIVE_FIREBASE_PROJECT_ID=demo-five-people-split pnpm live:web
+```
+
+The default split scripts force the fake AI provider, and Stripe test payments
+are disabled. To opt in to Gemini locally, configure the same server-side
+variables described above and use `pnpm live:split:worker:gemini` instead of
+`pnpm live:split:worker`. Only the worker calls Gemini; it remains restricted
+to demo emulators and may incur charges. The existing per-process budget is
+not a provider spending cap. Aggregate audience statistics are unavailable
+in this mode. For a two-gateway check, start another gateway with
+`LIVE_API_PORT=3002 pnpm live:split:gateway`, then run:
+
+```sh
+pnpm test:live:split:e2e
+```
+
+Presence uses a bounded Firestore control document, with a 10-second
+heartbeat and 45-second expiry. A crashed gateway may remain present until
+expiry. This is not production-ready: clock skew, transaction timing and
+document contention require further design and testing. See
+[ADR 0027](docs/adr/0027-production-deployment.md).
+
+### Production runtime prototype
+
+The separate production entry point runs the API, WebSocket gateway and
+worker together. `pnpm gcp-build` builds its workspace dependencies, and
+`pnpm start` runs the built entry point. The buildpack source upload excludes
+local environment files. Firebase Hosting serves `apps/web/dist`; build the
+web app separately with its production `VITE_LIVE_*` configuration.
+
+The server requires `NODE_ENV=production`, `GOOGLE_CLOUD_PROJECT`,
+`LIVE_WEB_ORIGIN` (the exact HTTPS browser origin), and
+`LIVE_SINGLE_INSTANCE_CONFIRMED=true`. `PORT` defaults to 8080. Emulator
+environment variables and Stripe test mode are rejected. The existing
+`LIVE_AI_PROVIDER`, Gemini configuration and local estimated budget settings
+also apply; use a managed secret for the Gemini key, not browser configuration.
+
+The production prototype does not enable Stripe or suggestion submission.
+Pause/resume is available through `POST /api/root/simulation` with a
+non-revoked Firebase token carrying the boolean `admin` custom claim; the
+operation and its private audit record commit together. The current web
+account panel does not expose this production admin control.
+
+This is **not yet a deploy-ready configuration**. A Cloud Run maximum of one
+instance does not prevent overlap between revisions. Verify singleton behavior,
+worker CPU allocation, restart and rollout recovery, CORS, authentication,
+rules, quotas, and load before public access. Content moderation and durable
+shared budget controls remain deferred; the current budget is an estimate,
+not a provider spending cap. See
+[ADR 0027](docs/adr/0027-production-deployment.md).
+
 ### Firebase emulators
 
 Copy `.env.example` to `.env.local` and fill in the Firebase web app's public

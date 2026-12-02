@@ -11,6 +11,7 @@ import {
 } from '@five-people/game-engine';
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
 import { describePublicEvent, PublicEventCursor } from './history.js';
+import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { ReplayPlayer } from './replay-player.js';
 import { initializeTheme } from './theme.js';
 import './live.css';
@@ -39,8 +40,7 @@ function loadEvents(
 ): Promise<PublicWorldEvent[]> {
   if (through === 0) return Promise.resolve([]);
   return new Promise((resolve, reject) => {
-    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = new URL(`${protocol}//${location.host}/api/events`);
+    const url = eventStreamUrl();
     url.searchParams.set('episode', episodeId);
     url.searchParams.set('after', '0');
     const socket = new WebSocket(url);
@@ -92,7 +92,7 @@ function loadEvents(
 }
 
 async function main() {
-  const response = await fetch('/api/replay', { cache: 'no-store' });
+  const response = await fetch(apiUrl('/api/replay'), { cache: 'no-store' });
   if (!response.ok) throw new Error(`Replay HTTP ${response.status}`);
   const { episode, snapshot, throughSequence } = PublicReplaySchema.parse(
     await response.json(),

@@ -10,17 +10,20 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import 'reflect-metadata';
-import { WebSocket, WebSocketServer } from 'ws';
+import { type WebSocket, WebSocketServer } from 'ws';
 import { createAccountApi } from './account-api.ts';
+import { EventFanout } from './event-fanout.ts';
+import { initializeEventStream } from './event-stream.ts';
 import { createGeminiBudget, createLiveProvider } from './provider.ts';
 import { LiveRoom } from './room.ts';
-import { createRoomStatsApi, trackRoomViewer } from './room-stats.ts';
+import { createRoomStatsApi } from './room-stats.ts';
 import {
   assertLocalRootEnvironment,
   createRootApi,
   localEmulatorHost,
 } from './root-api.ts';
 import { createRootDiagnostics } from './root-diagnostics.ts';
+import { SharedPresencePublisher } from './shared-presence.ts';
 import {
   createStripeWalletProvider,
   stripeWalletSettings,
@@ -44,6 +47,18 @@ if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
   throw new Error('LIVE_API_PORT must be a valid port');
 }
 const clock = { now: () => new Date() };
+const splitGateway = process.env.LIVE_SPLIT_GATEWAY === 'true';
+if (
+  process.env.LIVE_SPLIT_GATEWAY !== undefined &&
+  !['true', 'false'].includes(process.env.LIVE_SPLIT_GATEWAY)
+)
+  throw new Error('LIVE_SPLIT_GATEWAY must be true or false');
+if (
+  splitGateway &&
+  ((process.env.LIVE_AI_PROVIDER ?? 'fake') !== 'fake' ||
+    process.env.STRIPE_TEST_ENABLED === 'true')
+)
+  throw new Error('The split emulator gateway requires fake AI and no Stripe');
 const workerStartedAt = clock.now().toISOString();
 const viewers = new Set<WebSocket>();
 const localRootSettings = {
@@ -60,6 +75,7 @@ const credits = new FirestoreCreditLedger(firestore);
 const repository = new FirestoreSimulationRepository(firestore, {
   enforceCurrentEpisode: true,
   requireViewers: true,
+  sharedPresence: splitGateway,
 });
 const rootDiagnostics = createRootDiagnostics({ now: () => new Date() });
 const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
@@ -69,6 +85,7 @@ const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   episodeRestarts: true,
   simulationControls: true,
   requireViewers: true,
+  sharedPresence: splitGateway,
   random: { next: () => Math.random() },
 });
 await room.setViewersPresent(false);
@@ -96,6 +113,7 @@ if (
 let moderationBudget = settings.kind === 'gemini' ? settings.budget : undefined;
 if (
   settings.kind === 'fake' &&
+  !splitGateway &&
   moderationModel &&
   process.env.GEMINI_API_KEY?.trim()
 ) {
@@ -174,14 +192,24 @@ app.use(
     moderator,
   ),
 );
-app.use(
-  '/api/stats',
-  createRoomStatsApi({
-    workerStartedAt,
-    viewerCount: () => viewers.size,
-    contributorCount: () => repository.countSuggestionContributors(),
-  }),
-);
+if (splitGateway) {
+  app.use(
+    '/api/stats',
+    (
+      _req: unknown,
+      res: { status(code: number): { json(value: unknown): void } },
+    ) => res.status(503).json({ error: 'Shared room statistics unavailable' }),
+  );
+} else {
+  app.use(
+    '/api/stats',
+    createRoomStatsApi({
+      workerStartedAt,
+      viewerCount: () => viewers.size,
+      contributorCount: () => repository.countSuggestionContributors(),
+    }),
+  );
+}
 app.use(
   '/api/replay',
   async (
@@ -221,7 +249,13 @@ const sockets = new WebSocketServer({
   server: app.getHttpServer(),
   path: '/api/events',
 });
-const EVENT_PAGE_SIZE = 100;
+const fanout = new EventFanout(room);
+const gatewayId = randomUUID();
+const publisher = splitGateway
+  ? new SharedPresencePublisher(viewers, (present) =>
+      repository.setGatewayViewers(gatewayId, present),
+    )
+  : undefined;
 let shuttingDown = false;
 const tick = () =>
   void room
@@ -237,82 +271,36 @@ const tick = () =>
       ),
     );
 sockets.on('connection', (socket, request) => {
-  void initializeStream(socket, request.url);
-});
-async function initializeStream(
-  socket: WebSocket,
-  requestUrl: string | undefined,
-) {
-  const url = new URL(requestUrl ?? '/', 'http://localhost');
-  const episode = url.searchParams.get('episode');
-  const rawCursor = url.searchParams.get('after');
-  const cursor =
-    rawCursor !== null && /^\d+$/.test(rawCursor) ? Number(rawCursor) : NaN;
-  if (!episode || !Number.isSafeInteger(cursor)) {
-    socket.close(1008, 'Invalid episode or cursor');
-    return;
-  }
-  try {
-    if ((await room.currentEpisode()).id !== episode) {
-      socket.close(4001, 'Episode changed');
-      return;
-    }
-  } catch (error) {
-    console.error('Event stream initialization failed:', error);
-    socket.close(1011, 'Event stream unavailable');
-    return;
-  }
-  if (socket.readyState !== WebSocket.OPEN || shuttingDown) return;
-  trackRoomViewer(socket, viewers, 15_000, (present) => {
-    void room.setViewersPresent(present).then(
-      () => {
-        if (present && !shuttingDown) tick();
-      },
-      () => console.error('Viewer presence synchronization failed.'),
-    );
-  });
-  let next = cursor;
-  let reading = false;
-  const poll = async () => {
-    if (reading || socket.readyState !== WebSocket.OPEN) return;
-    reading = true;
-    try {
-      if ((await room.currentEpisode()).id !== episode) {
-        socket.close(4001, 'Episode changed');
+  void initializeEventStream(socket, request.url, {
+    room,
+    fanout,
+    viewers,
+    shuttingDown: () => shuttingDown,
+    onPresenceChange(present) {
+      if (publisher) {
+        publisher.request();
         return;
       }
-      let fullPage = false;
-      do {
-        const events = await room.events(episode, next, EVENT_PAGE_SIZE);
-        for (const event of events) {
-          if (socket.readyState !== WebSocket.OPEN) return;
-          if (event.sequence !== next + 1)
-            throw new Error('Noncontiguous public event log');
-          socket.send(JSON.stringify(event));
-          next = event.sequence;
-        }
-        fullPage = events.length === EVENT_PAGE_SIZE;
-      } while (fullPage && (await room.currentEpisode()).id === episode);
-    } catch (error) {
-      console.error('Event stream failed:', error);
-      socket.close(1011, 'Event stream unavailable');
-    } finally {
-      reading = false;
-    }
-  };
-  const timer = setInterval(() => void poll(), 500);
-  socket.on('close', () => clearInterval(timer));
-  void poll();
-}
-tick();
-const timer = setInterval(tick, settings.tickMs);
+      void room.setViewersPresent(present).then(
+        () => {
+          if (present && !shuttingDown) tick();
+        },
+        () => console.error('Viewer presence synchronization failed.'),
+      );
+    },
+  });
+});
+if (!splitGateway) tick();
+const timer = splitGateway ? undefined : setInterval(tick, settings.tickMs);
 const shutdown = async () => {
   shuttingDown = true;
-  clearInterval(timer);
+  if (timer) clearInterval(timer);
   if (walletSweep) clearInterval(walletSweep);
+  fanout.stop();
   for (const socket of sockets.clients) socket.terminate();
   sockets.close();
-  await room.setViewersPresent(false);
+  if (publisher) await publisher.stop();
+  else await room.setViewersPresent(false);
   await room.stop();
   await app.close();
 };

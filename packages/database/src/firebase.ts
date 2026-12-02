@@ -92,6 +92,13 @@ const SimulationControlStateSchema = z
     running: z.boolean(),
     revision: z.number().int().nonnegative(),
     viewersPresent: z.boolean().optional(),
+    instanceOwner: z.uuid().optional(),
+    sharedViewers: z
+      .record(
+        z.string().regex(/^[a-zA-Z0-9-]{1,128}$/),
+        z.number().int().safe().nonnegative(),
+      )
+      .optional(),
   })
   .strict();
 function simulationControlState(
@@ -272,26 +279,162 @@ export class FirestoreSimulationRepository
   private readonly firestore: Firestore;
   private readonly enforceCurrentEpisode: boolean;
   private readonly requireViewers: boolean;
+  private readonly sharedPresence: boolean;
+  private readonly singleInstanceId: string | undefined;
+  private readonly presenceClock: { now(): Date };
+  private claimAttempted = false;
 
   constructor(
     firestore: Firestore,
-    options?: { enforceCurrentEpisode?: boolean; requireViewers?: boolean },
+    options?: {
+      enforceCurrentEpisode?: boolean;
+      requireViewers?: boolean;
+      sharedPresence?: boolean;
+      singleInstanceId?: string;
+      presenceClock?: { now(): Date };
+    },
   ) {
     this.firestore = firestore;
     this.enforceCurrentEpisode = options?.enforceCurrentEpisode === true;
     this.requireViewers = options?.requireViewers === true;
+    this.sharedPresence = options?.sharedPresence === true;
+    this.singleInstanceId = options?.singleInstanceId;
+    this.presenceClock = options?.presenceClock ?? { now: () => new Date() };
     if (this.requireViewers && !this.enforceCurrentEpisode)
       throw new TypeError('Viewer gating requires live episode enforcement');
+    if (this.sharedPresence && !this.requireViewers)
+      throw new TypeError('Shared presence requires viewer gating');
+    if (
+      this.singleInstanceId !== undefined &&
+      (!z.uuid().safeParse(this.singleInstanceId).success ||
+        !this.enforceCurrentEpisode ||
+        !this.requireViewers ||
+        this.sharedPresence)
+    )
+      throw new TypeError('Invalid single-instance ownership configuration');
+  }
+
+  private assertControlOwner(
+    state: z.infer<typeof SimulationControlStateSchema>,
+  ): void {
+    if (state.instanceOwner !== this.singleInstanceId)
+      throw new Error('Single-instance ownership is unavailable or fenced');
+  }
+
+  async claimSingleInstance(): Promise<void> {
+    if (!this.singleInstanceId)
+      throw new Error('Single-instance ownership is unavailable');
+    if (this.claimAttempted)
+      throw new Error(
+        'Single-instance ownership may only be claimed at startup',
+      );
+    this.claimAttempted = true;
+    const ref = this.firestore.collection('liveRoom').doc('control');
+    await this.firestore.runTransaction(async (transaction) => {
+      const state = simulationControlState((await transaction.get(ref)).data());
+      if (state.sharedViewers !== undefined)
+        throw new Error('Shared presence cannot be used by a single instance');
+      transaction.set(ref, {
+        ...state,
+        instanceOwner: this.singleInstanceId,
+        viewersPresent: false,
+        revision: state.revision + 1,
+      });
+    });
+  }
+
+  async assertSingleInstanceOwnership(): Promise<void> {
+    if (!this.singleInstanceId)
+      throw new Error('Single-instance ownership is unavailable');
+    const snapshot = await this.firestore
+      .collection('liveRoom')
+      .doc('control')
+      .get();
+    this.assertControlOwner(simulationControlState(snapshot.data()));
   }
 
   private effectiveControl(value: unknown) {
     const state = simulationControlState(value);
+    this.assertControlOwner(state);
+    if (!this.sharedPresence && state.sharedViewers !== undefined)
+      throw new Error('Shared presence cannot be used by a local worker');
+    const viewersPresent = this.sharedPresence
+      ? state.viewersPresent === true &&
+        this.hasSharedViewers(state.sharedViewers)
+      : state.viewersPresent === true;
     return {
-      running:
-        state.running &&
-        (!this.requireViewers || state.viewersPresent === true),
+      running: state.running && (!this.requireViewers || viewersPresent),
       revision: state.revision,
     };
+  }
+
+  private presenceTime(): number {
+    const now = this.presenceClock.now().getTime();
+    if (!Number.isSafeInteger(now) || now < 0)
+      throw new Error('Invalid shared presence clock');
+    return now;
+  }
+
+  private hasSharedViewers(
+    viewers: Record<string, number> | undefined,
+    now = this.presenceTime(),
+  ): boolean {
+    return Object.values(viewers ?? {}).some((expiresAt) => expiresAt > now);
+  }
+
+  async sharedViewersPresent(): Promise<boolean> {
+    if (!this.sharedPresence) throw new Error('Shared presence is unavailable');
+    const snapshot = await this.firestore
+      .collection('liveRoom')
+      .doc('control')
+      .get();
+    const state = simulationControlState(snapshot.data());
+    this.assertControlOwner(state);
+    return (
+      state.viewersPresent === true &&
+      this.hasSharedViewers(state.sharedViewers)
+    );
+  }
+
+  async setGatewayViewers(gatewayId: string, present: boolean): Promise<void> {
+    if (!this.sharedPresence) throw new Error('Shared presence is unavailable');
+    if (
+      !/^[a-zA-Z0-9-]{1,128}$/.test(gatewayId) ||
+      typeof present !== 'boolean'
+    )
+      throw new TypeError('Invalid gateway presence');
+    const ref = this.firestore.collection('liveRoom').doc('control');
+    await this.firestore.runTransaction(async (transaction) => {
+      const state = simulationControlState((await transaction.get(ref)).data());
+      this.assertControlOwner(state);
+      const now = this.presenceTime();
+      const wasPresent = this.hasSharedViewers(state.sharedViewers, now);
+      const viewers = Object.fromEntries(
+        Object.entries(state.sharedViewers ?? {}).filter(
+          ([, expiresAt]) => expiresAt > now,
+        ),
+      );
+      if (present) {
+        if (
+          !Object.hasOwn(viewers, gatewayId) &&
+          Object.keys(viewers).length >= 1000
+        )
+          throw new Error('Shared presence capacity exceeded');
+        viewers[gatewayId] = now + 45_000;
+      } else {
+        delete viewers[gatewayId];
+      }
+      const isPresent = this.hasSharedViewers(viewers, now);
+      const changed =
+        (state.viewersPresent ?? false) !== wasPresent ||
+        wasPresent !== isPresent;
+      transaction.set(ref, {
+        ...state,
+        viewersPresent: isPresent,
+        sharedViewers: viewers,
+        revision: state.revision + (changed ? 1 : 0),
+      });
+    });
   }
 
   async currentLiveEpisode(
@@ -312,7 +455,9 @@ export class FirestoreSimulationRepository
       .collection('liveRoom')
       .doc('control')
       .get();
-    return { running: simulationControlState(snapshot.data()).running };
+    const state = simulationControlState(snapshot.data());
+    this.assertControlOwner(state);
+    return { running: state.running };
   }
 
   async setSimulationRunning(running: boolean): Promise<{ running: boolean }> {
@@ -321,6 +466,7 @@ export class FirestoreSimulationRepository
     const ref = this.firestore.collection('liveRoom').doc('control');
     return this.firestore.runTransaction(async (transaction) => {
       const state = simulationControlState((await transaction.get(ref)).data());
+      this.assertControlOwner(state);
       if (state.running !== running) {
         transaction.set(ref, {
           ...state,
@@ -332,15 +478,58 @@ export class FirestoreSimulationRepository
     });
   }
 
+  async setSimulationRunningAsAdmin(
+    running: boolean,
+    audit: { id: string; actorId: string; at: string },
+  ): Promise<{ running: boolean }> {
+    if (typeof running !== 'boolean')
+      throw new TypeError('Invalid simulation state');
+    const entry = z
+      .object({
+        id: z.uuid(),
+        actorId: z.string().min(1).max(128),
+        at: z.iso.datetime(),
+      })
+      .strict()
+      .parse(audit);
+    const control = this.firestore.collection('liveRoom').doc('control');
+    const record = this.firestore.collection('adminAudit').doc(entry.id);
+    return this.firestore.runTransaction(async (transaction) => {
+      const state = simulationControlState(
+        (await transaction.get(control)).data(),
+      );
+      this.assertControlOwner(state);
+      if (state.running !== running) {
+        transaction.set(control, {
+          ...state,
+          running,
+          revision: state.revision + 1,
+        });
+      }
+      transaction.create(record, {
+        actorId: entry.actorId,
+        at: entry.at,
+        action: 'simulation-control',
+        running,
+      });
+      return { running };
+    });
+  }
+
   async setViewersPresent(
     viewersPresent: boolean,
     invalidate = false,
   ): Promise<void> {
+    if (this.sharedPresence)
+      throw new Error('Local viewer presence is unavailable in shared mode');
     if (typeof viewersPresent !== 'boolean')
       throw new TypeError('Invalid audience state');
     const ref = this.firestore.collection('liveRoom').doc('control');
     await this.firestore.runTransaction(async (transaction) => {
       const state = simulationControlState((await transaction.get(ref)).data());
+      this.assertControlOwner(state);
+      if (state.sharedViewers !== undefined)
+        throw new Error('Shared presence cannot be changed by a local worker');
       if (invalidate || (state.viewersPresent ?? false) !== viewersPresent) {
         transaction.set(ref, {
           ...state,
