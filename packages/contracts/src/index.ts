@@ -28,6 +28,7 @@ export const RootDiagnosticSchema = z
     worldSequence: z.number().int().nonnegative().optional(),
     agentId: AgentIdSchema.optional(),
     provider: z.enum(['fake', 'gemini']).optional(),
+    purpose: z.enum(['reflection']).optional(),
     suggestionsInContext: z.number().int().min(0).max(100).optional(),
     reason: z
       .enum([
@@ -105,6 +106,29 @@ export const AgentNarrativeSchema = z
   })
   .strict();
 
+export const PublicThoughtSchema = z.enum([
+  'safety',
+  'help',
+  'danger',
+  'work',
+  'listen',
+  'uncertain',
+  'positive',
+  'calm',
+]);
+export const PublicReflectionDecisionSchema = z
+  .object({
+    thought: PublicThoughtSchema,
+    mood: z.enum(['calm', 'alert', 'tense', 'low', 'positive']),
+  })
+  .strict();
+export const PublicReflectionSchema = z
+  .object({
+    thought: PublicThoughtSchema,
+    basedOnSequence: z.number().int().positive(),
+  })
+  .strict();
+
 export const CharacterConditionSchema = z
   .object({
     mood: z
@@ -125,6 +149,7 @@ export const CharacterConditionSchema = z
         reactivity: z.number().int().min(0).max(100),
       })
       .strict(),
+    reflection: PublicReflectionSchema.optional(),
   })
   .strict();
 
@@ -711,6 +736,7 @@ function toCharacterCondition(dynamics: CharacterDynamics): CharacterCondition {
     mood: dynamics.mood,
     needs: dynamics.needs,
     personality: dynamics.personality,
+    ...(dynamics.reflection ? { reflection: dynamics.reflection } : {}),
   };
 }
 
@@ -816,6 +842,7 @@ export function toPublicWorldEvent(event: WorldEvent): PublicWorldEvent {
 
 export type AgentId = z.infer<typeof AgentIdSchema>;
 export type CharacterCondition = z.infer<typeof CharacterConditionSchema>;
+export type PublicReflection = z.infer<typeof PublicReflectionSchema>;
 export type CharacterDynamics = z.infer<typeof CharacterDynamicsSchema>;
 export type AgentPrivateState = z.infer<typeof AgentPrivateStateSchema>;
 export type Position = z.infer<typeof PositionSchema>;

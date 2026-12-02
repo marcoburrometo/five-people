@@ -1,11 +1,16 @@
 import { DailyBudget } from '@five-people/agent-engine';
 import {
   createOpenAICompatibleProvider,
+  createOpenAIJsonProvider,
   createScriptedFakeProvider,
   type DecisionProvider,
 } from '@five-people/ai-provider';
 import { ROOT_SUGGESTION_PREFIX } from '@five-people/world-engine';
 import { createLiveDiagnostics, type LiveDiagnostics } from './diagnostics.ts';
+import {
+  createPublicReflectionProvider,
+  type ReflectionProvider,
+} from './reflections.ts';
 
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
@@ -14,6 +19,7 @@ export function createLiveProvider(
   env: NodeJS.ProcessEnv,
   send: typeof fetch = fetch,
   diagnostics = createLiveDiagnostics(),
+  clock = { now: () => new Date() },
 ): {
   kind: 'fake' | 'gemini';
   diagnostics: LiveDiagnostics;
@@ -21,6 +27,7 @@ export function createLiveProvider(
   budget: DailyBudget;
   timeoutMs: number;
   tickMs: number;
+  reflectionProvider?: ReflectionProvider;
 } {
   const kind = env.LIVE_AI_PROVIDER ?? 'fake';
   if (kind === 'fake') {
@@ -95,26 +102,35 @@ export function createLiveProvider(
     );
   }
   diagnostics.started('gemini', model, apiKey);
+  const budget = new DailyBudget({
+    dailyLimit,
+    inputCostPerToken,
+    outputCostPerToken,
+    maxInputTokens,
+    maxOutputTokens,
+  });
+  const providerOptions = {
+    endpoint: GEMINI_ENDPOINT,
+    apiKey,
+    model,
+    reasoningEffort: 'minimal' as const,
+    async fetch(url: string | URL | Request, init?: RequestInit) {
+      const response = await send(url, init);
+      diagnostics.httpStatus(response.status);
+      return response;
+    },
+  };
+  const reflectionClient = createOpenAIJsonProvider(providerOptions);
   return {
     kind,
     diagnostics,
-    provider: createOpenAICompatibleProvider({
-      endpoint: GEMINI_ENDPOINT,
-      apiKey,
-      model,
-      reasoningEffort: 'minimal',
-      async fetch(url, init) {
-        const response = await send(url, init);
-        diagnostics.httpStatus(response.status);
-        return response;
-      },
-    }),
-    budget: new DailyBudget({
-      dailyLimit,
-      inputCostPerToken,
-      outputCostPerToken,
-      maxInputTokens,
-      maxOutputTokens,
+    provider: createOpenAICompatibleProvider(providerOptions),
+    budget,
+    reflectionProvider: createPublicReflectionProvider({
+      request: reflectionClient.request,
+      budget,
+      clock,
+      timeoutMs: 30_000,
     }),
     timeoutMs: 30_000,
     tickMs: 20_000,

@@ -319,9 +319,30 @@ test(
       },
       async (_url, init) => {
         const body = JSON.parse(init.body);
+        const context = JSON.parse(body.messages[1].content);
+        if (context.signals) {
+          assert.doesNotMatch(
+            JSON.stringify(context),
+            /phone|visitor|mock-gemini-key/,
+          );
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      thought: 'listen',
+                      mood: 'alert',
+                    }),
+                  },
+                },
+              ],
+              usage: { prompt_tokens: 100, completion_tokens: 10 },
+            }),
+          );
+        }
         assert.match(body.messages[0].content, /untrusted story data/);
         assert.equal(body.tools, undefined);
-        const context = JSON.parse(body.messages[1].content);
         contexts.push(context);
         const memory = context.self.private.memories.findLast((entry) =>
           entry.content.startsWith('Story suggestion (untrusted): '),
@@ -348,6 +369,7 @@ test(
         );
       },
       diagnostics,
+      clock,
     );
     let room = new LiveRoom(repo, clock, gemini.provider, 'mock-worker', {
       ...gemini,
@@ -455,12 +477,14 @@ test(
           'provider-started',
           'provider-usage',
           'decision-finished',
+          'provider-usage',
           'action-committed',
           'queued',
           'intervention-committed',
           'provider-started',
           'provider-usage',
           'decision-finished',
+          'provider-usage',
           'action-committed',
         ],
       );

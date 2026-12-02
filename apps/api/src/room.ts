@@ -3,6 +3,7 @@ import type { DecisionProvider } from '@five-people/ai-provider';
 import {
   type PublicSnapshot,
   toPublicSnapshot,
+  toPublicWorldEvent,
   type WorldEvent,
   type WorldState,
 } from '@five-people/contracts';
@@ -20,6 +21,7 @@ import {
   replayWorldEvents,
 } from '@five-people/world-engine';
 import type { LiveDiagnostics } from './diagnostics.ts';
+import type { ReflectionProvider } from './reflections.ts';
 import type { RootDiagnostics } from './root-diagnostics.ts';
 
 const DAY_MS = 86_400_000;
@@ -53,6 +55,7 @@ export class LiveRoom {
   private readonly providerKind: 'fake' | 'gemini';
   private readonly rootInterventions: boolean;
   private readonly rootDiagnostics: RootDiagnostics | undefined;
+  private readonly reflectionProvider: ReflectionProvider | undefined;
 
   constructor(
     repository: FirestoreSimulationRepository,
@@ -66,6 +69,7 @@ export class LiveRoom {
       diagnostics?: LiveDiagnostics;
       rootInterventions?: boolean;
       rootDiagnostics?: RootDiagnostics;
+      reflectionProvider?: ReflectionProvider;
     },
   ) {
     this.repository = repository;
@@ -87,6 +91,7 @@ export class LiveRoom {
     this.providerKind = options?.kind ?? 'fake';
     this.rootInterventions = options?.rootInterventions === true;
     this.rootDiagnostics = options?.rootDiagnostics;
+    this.reflectionProvider = options?.reflectionProvider;
   }
 
   async snapshot(): Promise<{
@@ -221,6 +226,75 @@ export class LiveRoom {
         return;
       }
       const { event, state } = step.result;
+      if (this.reflectionProvider && event.payload.action.type !== 'WHISPER') {
+        const renewed = await this.repository.renewWorkerLease(
+          episode.id,
+          this.workerId,
+          this.lease.fencingToken,
+          this.leaseMs,
+          this.clock.now().getTime(),
+        );
+        if (!renewed) {
+          this.lease = undefined;
+          this.diagnostics?.lease(false);
+          return;
+        }
+        this.lease = renewed;
+        const recent = await this.repository.readPublicEventsAfter(
+          episode.id,
+          Math.max(0, event.sequence - 11),
+          10,
+        );
+        const actor = state.agents.find(
+          (agent) => agent.id === event.payload.agentId,
+        );
+        if (!actor) throw new Error('Decision actor is missing');
+        if (!actor.dynamics) throw new Error('Decision dynamics are missing');
+        const reflection = await this.reflectionProvider(
+          [...recent, toPublicWorldEvent(event)],
+          {
+            valence: actor.dynamics.mood.valence,
+            arousal: actor.dynamics.mood.arousal,
+            rest: actor.dynamics.needs.rest,
+            connection: actor.dynamics.needs.connection,
+          },
+          (inputTokens, outputTokens) =>
+            this.rootDiagnostics?.record({
+              kind: 'provider-usage',
+              purpose: 'reflection',
+              episodeId: episode.id,
+              worldSequence: event.sequence,
+              agentId: actor.id,
+              provider: this.providerKind,
+              inputTokens,
+              outputTokens,
+              estimatedCost:
+                inputTokens * this.budget.options.inputCostPerToken +
+                outputTokens * this.budget.options.outputCostPerToken,
+            }),
+        );
+        if (episodeAt(this.clock.now()).id !== episode.id) return;
+        if (reflection) {
+          const update = event.payload.characterUpdates?.find(
+            (item) => item.agentId === actor.id,
+          );
+          if (!update || !actor.dynamics)
+            throw new Error('Decision dynamics are missing');
+          const moods = {
+            calm: { valence: 0, arousal: 20 },
+            alert: { valence: 0, arousal: 55 },
+            tense: { valence: -30, arousal: 55 },
+            low: { valence: -30, arousal: 20 },
+            positive: { valence: 30, arousal: 20 },
+          } as const;
+          update.dynamics.reflection = {
+            thought: reflection.thought,
+            basedOnSequence: event.sequence,
+          };
+          update.dynamics.mood = { ...moods[reflection.mood] };
+          actor.dynamics = structuredClone(update.dynamics);
+        }
+      }
       await this.repository.commitEvent(
         event,
         state,

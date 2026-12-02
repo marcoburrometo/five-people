@@ -30,6 +30,7 @@ export function initializeAccountUi() {
   const rootForm = requiredElement<HTMLFormElement>('root-form');
   const rootText = requiredElement<HTMLTextAreaElement>('root-text');
   const rootStatus = requiredElement<HTMLElement>('root-status');
+  const rootDiagnostics = requiredElement<HTMLElement>('root-diagnostics');
   const diagnosticsStatus = requiredElement<HTMLElement>(
     'root-diagnostics-status',
   );
@@ -67,6 +68,7 @@ export function initializeAccountUi() {
       if (currentRevision !== revision || controller.signal.aborted) return;
       if (response.status === 401 || response.status === 403) {
         rootControls.hidden = true;
+        rootDiagnostics.hidden = true;
         stopDiagnostics();
         status.textContent = 'Root access unavailable; sign in again.';
         return;
@@ -93,6 +95,7 @@ export function initializeAccountUi() {
                 : '',
               entry.agentId ? `agent ${entry.agentId}` : '',
               entry.provider ? `provider ${entry.provider}` : '',
+              entry.purpose ? `purpose ${entry.purpose}` : '',
               entry.suggestionsInContext !== undefined
                 ? `suggestions in provider context: ${entry.suggestionsInContext}`
                 : '',
@@ -146,6 +149,7 @@ export function initializeAccountUi() {
       );
       if (currentRevision !== revision) return;
       rootControls.hidden = payload.isRoot !== true;
+      rootDiagnostics.hidden = payload.isRoot !== true;
       if (payload.isRoot === true) void loadDiagnostics(user, currentRevision);
       balance.textContent = `${accountBalance.availableCredits} available · ${accountBalance.reservedCredits} reserved`;
       status.textContent = 'Free, non-transferable credits';
@@ -160,6 +164,7 @@ export function initializeAccountUi() {
     revision += 1;
     stopDiagnostics();
     rootControls.hidden = true;
+    rootDiagnostics.hidden = true;
     rootStatus.textContent = '';
     pending = undefined;
     const currentRevision = revision;

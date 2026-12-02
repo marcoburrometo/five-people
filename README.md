@@ -269,14 +269,20 @@ The episode history below the room includes all public events, including those
 recorded before the page opened. Private actions are shown without their contents.
 Hover or select a character in the room, or use the keyboard-accessible cast
 list, to inspect their current mood, rest and connection needs, evolving
-personality scores, authored traits, long-term needs, fictional thoughts and
-background. Need scores range from 0 (satisfied) to 100 (urgent). Current
-conditions change from elapsed simulation time and supported actions; they
-are simple narrative heuristics, not an interpretation of arbitrary dialogue.
-These profiles are not model reasoning and do not expose private memories or secrets.
+personality scores, authored traits, long-term needs and background. Need
+scores range from 0 (satisfied) to 100 (urgent). With Gemini, a separate
+request selects a controlled fictional reflection and mood for the acting
+character from signals classified locally from recent public actions and
+dialogue. The request never receives the dialogue, private memories, whispers
+or root suggestions; no free-form model output is published. Signals and
+interpretations can be inaccurate and are not the character's actual
+reasoning. They update only when that character performs a public action.
+Without Gemini or after a provider failure, the last reflection remains
+unchanged. Other condition changes are simple narrative heuristics.
 Older saved episodes without profiles show an unavailable message until a new
 episode starts; current conditions initialize on their next committed action.
-See [ADR 0012](docs/adr/0012-character-dynamics.md).
+See [ADR 0012](docs/adr/0012-character-dynamics.md) and
+[ADR 0013](docs/adr/0013-public-character-reflections.md).
 With the room running, `pnpm test:live:e2e` checks two concurrent streams and
 cursor-based reconnection.
 
@@ -334,6 +340,9 @@ selected agent's private context and recent root suggestions to Google; use
 fictional test data only.
 Generated dialogue can reveal what that character knows, and public-dialogue
 moderation is not yet implemented; do not use real private information.
+Public reflections make an additional budgeted Gemini request per public
+action when signals are available. This can increase cost and latency, even
+though the configured action interval is unchanged.
 The most recent retained root suggestion is prioritized when fitting an agent
 context, but it can still be forgotten or omitted. Gemini may ignore it, and
 the current actions cannot directly create events such as new visitors or

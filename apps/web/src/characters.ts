@@ -1,8 +1,24 @@
 import type {
   CharacterCondition,
+  PublicReflection,
   PublicSnapshot,
   PublicWorldEvent,
 } from '@five-people/contracts';
+
+const reflections: Record<PublicReflection['thought'], string> = {
+  safety: 'I should find a safe way out.',
+  help: 'I should check whether everyone needs help.',
+  danger: 'Something may be dangerous; I need to pay attention.',
+  work: 'I should stay focused on the work ahead.',
+  listen: 'I should listen to what the others are saying.',
+  uncertain: "I'm not sure what to do next.",
+  positive: 'Maybe things are starting to look up.',
+  calm: 'I need to stay calm and think clearly.',
+};
+
+export function describeReflection(reflection: PublicReflection): string {
+  return reflections[reflection.thought];
+}
 
 export function describeCondition(condition: CharacterCondition): string {
   const { valence, arousal } = condition.mood;

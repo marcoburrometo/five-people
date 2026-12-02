@@ -44,7 +44,7 @@ const localRootSettings = {
   nodeEnv: process.env.NODE_ENV,
 };
 assertLocalRootEnvironment(localRootSettings);
-const settings = createLiveProvider(process.env);
+const settings = createLiveProvider(process.env, fetch, undefined, clock);
 const firestore = initializeFirebaseAdmin(projectId);
 const credits = new FirestoreCreditLedger(firestore);
 const repository = new FirestoreSimulationRepository(firestore);

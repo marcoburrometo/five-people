@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   applyCharacterUpdates,
   describeCondition,
+  describeReflection,
 } from '../apps/web/src/characters.ts';
 import {
   describePublicEvent,
@@ -82,6 +83,10 @@ test('cast conditions update from ordered public actions and hidden events', () 
   );
   const altered = structuredClone(characterUpdates);
   altered[0].condition.mood.valence = 30;
+  altered[0].condition.reflection = {
+    thought: 'safety',
+    basedOnSequence: 2,
+  };
   applyCharacterUpdates(
     agents,
     event(2, 'action.applied', {
@@ -91,6 +96,10 @@ test('cast conditions update from ordered public actions and hidden events', () 
     }),
   );
   assert.match(describeCondition(agents[0].condition), /Mood: positive/);
+  assert.equal(
+    describeReflection(agents[0].condition.reflection),
+    'I should find a safe way out.',
+  );
   altered[1].agentId = altered[0].agentId;
   assert.throws(
     () =>

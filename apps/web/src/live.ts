@@ -4,7 +4,11 @@ import {
 } from '@five-people/contracts';
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
 import { initializeAccountUi } from './account.js';
-import { applyCharacterUpdates, describeCondition } from './characters.js';
+import {
+  applyCharacterUpdates,
+  describeCondition,
+  describeReflection,
+} from './characters.js';
 import { describePublicEvent, PublicEventCursor } from './history.js';
 import './live.css';
 
@@ -71,6 +75,7 @@ async function run() {
             ? {
                 summary: describeCondition(agent.condition),
                 personality: agent.condition.personality,
+                reflection: agent.condition.reflection,
               }
             : null,
         });
@@ -84,6 +89,18 @@ async function run() {
           ? describeCondition(agent.condition)
           : 'Current mood and needs are not available yet.';
         detailsElement.append(current);
+        const reflection = document.createElement('p');
+        const reflectionHeading = document.createElement('strong');
+        reflectionHeading.textContent = 'Current thought (AI interpretation): ';
+        reflection.append(
+          reflectionHeading,
+          document.createTextNode(
+            agent.condition?.reflection
+              ? `${describeReflection(agent.condition.reflection)} (public events through #${agent.condition.reflection.basedOnSequence})`
+              : 'Not available yet.',
+          ),
+        );
+        detailsElement.append(reflection);
         if (agent.condition) {
           const personality = document.createElement('p');
           personality.textContent = `Evolving personality: Sociability ${agent.condition.personality.sociability}/100 · Reactivity ${agent.condition.personality.reactivity}/100`;
@@ -99,7 +116,7 @@ async function run() {
         for (const [label, value] of [
           ['Background traits', agent.narrative.traits.join(', ')],
           ['Long-term needs', agent.narrative.needs.join('; ')],
-          ['Thoughts', agent.narrative.thoughts.join(' ')],
+          ['Background perspective', agent.narrative.thoughts.join(' ')],
           ['History', agent.narrative.history],
         ]) {
           const paragraph = document.createElement('p');

@@ -2,10 +2,21 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
+import { createPublicReflectionProvider } from '../apps/api/src/reflections.ts';
 import { episodeAt, LiveRoom } from '../apps/api/src/room.ts';
 import { createRootDiagnostics } from '../apps/api/src/root-diagnostics.ts';
 import { DailyBudget } from '../packages/agent-engine/src/index.ts';
-import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
+import {
+  createFakeProvider,
+  createScriptedFakeProvider,
+} from '../packages/ai-provider/src/index.ts';
+import {
+  PublicSnapshotSchema,
+  toPublicWorldEvent,
+  WorldEventSchema,
+} from '../packages/contracts/src/index.ts';
+import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
+import { replayWorldEvents } from '../packages/world-engine/src/index.ts';
 
 test('episodes switch at UTC midnight and last exactly 24 hours', () => {
   const first = episodeAt(new Date('2035-05-01T23:59:59.999Z'));
@@ -98,6 +109,196 @@ test('worker failures are visible without exposing error contents', async () => 
   await assert.rejects(room.tick(), /private-error/);
   assert.equal(trace.snapshot().entries[0].kind, 'worker-error');
   assert.doesNotMatch(JSON.stringify(trace.snapshot()), /private-error/);
+});
+
+test('public reflections use only classified signals and replay with the action', async () => {
+  const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+  const budget = new DailyBudget({
+    dailyLimit: 1,
+    inputCostPerToken: 0.000001,
+    outputCostPerToken: 0.000002,
+    maxInputTokens: 10000,
+    maxOutputTokens: 1000,
+  });
+  let prompt;
+  const reflectionProvider = createPublicReflectionProvider({
+    budget,
+    clock,
+    timeoutMs: 2000,
+    async request(messages) {
+      prompt = messages;
+      return {
+        output: { thought: 'safety', mood: 'tense' },
+        usage: { inputTokens: 100, outputTokens: 10 },
+      };
+    },
+  });
+  let committed;
+  let savedState;
+  let publicSnapshot;
+  const repository = {
+    async acquireWorkerLease() {
+      return { fencingToken: 1 };
+    },
+    async renewWorkerLease() {
+      return { fencingToken: 1 };
+    },
+    async loadCheckpoint() {},
+    async readEventsAfter() {
+      return [];
+    },
+    async readPublicEventsAfter() {
+      return [];
+    },
+    async saveCheckpoint() {},
+    async commitEvent(event, state, snapshot) {
+      committed = structuredClone(event);
+      savedState = structuredClone(state);
+      publicSnapshot = structuredClone(snapshot);
+    },
+    async releaseWorkerLease() {},
+  };
+  const diagnostics = createRootDiagnostics(clock);
+  const room = new LiveRoom(
+    repository,
+    clock,
+    createFakeProvider({
+      action: { type: 'SPEAK', text: 'Fire! Leave now. private-token' },
+    }),
+    'worker',
+    {
+      budget,
+      timeoutMs: 2000,
+      reflectionProvider,
+      rootDiagnostics: diagnostics,
+    },
+  );
+  await room.tick();
+  await room.stop();
+
+  assert.match(JSON.stringify(prompt), /possible-fire/);
+  assert.match(JSON.stringify(prompt), /possible-evacuation/);
+  assert.doesNotMatch(JSON.stringify(prompt), /private-token|Fire!|mara-chen/);
+  WorldEventSchema.parse(committed);
+  PublicSnapshotSchema.parse(publicSnapshot);
+  const actor = publicSnapshot.agents.find(
+    (agent) => agent.id === committed.payload.agentId,
+  );
+  assert.deepEqual(actor.condition.reflection, {
+    thought: 'safety',
+    basedOnSequence: 1,
+  });
+  assert.deepEqual(actor.condition.mood, { valence: -30, arousal: 55 });
+  const publicEvent = toPublicWorldEvent(committed);
+  assert.deepEqual(
+    publicEvent.payload.characterUpdates.find(
+      (update) => update.agentId === actor.id,
+    ).condition.reflection,
+    actor.condition.reflection,
+  );
+  const episode = episodeAt(clock.now());
+  assert.deepEqual(
+    replayWorldEvents(createOfficeWorld(episode.id, episode.startsAt), [
+      committed,
+    ]),
+    savedState,
+  );
+  assert.ok(
+    diagnostics
+      .snapshot()
+      .entries.some(
+        (entry) =>
+          entry.kind === 'provider-usage' && entry.purpose === 'reflection',
+      ),
+  );
+});
+
+test('invalid reflection output is rejected without publishing provider content', async () => {
+  const budget = new DailyBudget({
+    dailyLimit: 1,
+    inputCostPerToken: 0,
+    outputCostPerToken: 0,
+    maxInputTokens: 10000,
+    maxOutputTokens: 1000,
+  });
+  const provider = createPublicReflectionProvider({
+    budget,
+    clock: { now: () => new Date('2035-05-01T12:00:00.000Z') },
+    timeoutMs: 2000,
+    async request() {
+      return {
+        output: { thought: 'secret-provider-text', mood: 'tense' },
+        usage: { inputTokens: 100, outputTokens: 10 },
+      };
+    },
+  });
+  assert.equal(
+    await provider(
+      [
+        {
+          type: 'action.applied',
+          payload: {
+            agentId: 'agent',
+            action: { type: 'SPEAK', text: 'Fire!' },
+          },
+        },
+      ],
+      { valence: 0, arousal: 20, rest: 25, connection: 35 },
+    ),
+    undefined,
+  );
+});
+
+test('private whispers do not trigger public reflection requests', async () => {
+  const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+  let committed;
+  const room = new LiveRoom(
+    {
+      async acquireWorkerLease() {
+        return { fencingToken: 1 };
+      },
+      async loadCheckpoint() {},
+      async readEventsAfter() {
+        return [];
+      },
+      async saveCheckpoint() {},
+      async commitEvent(event) {
+        committed = event;
+      },
+      async releaseWorkerLease() {},
+    },
+    clock,
+    createScriptedFakeProvider((context) => ({
+      output: {
+        action: {
+          type: 'WHISPER',
+          targetAgentId:
+            context.self.id === 'mara-chen' ? 'inez-ortega' : 'mara-chen',
+          text: 'private-whisper',
+        },
+      },
+      usage: { inputTokens: 0, outputTokens: 0 },
+    })),
+    'worker',
+    {
+      budget: new DailyBudget({
+        dailyLimit: 1,
+        inputCostPerToken: 0,
+        outputCostPerToken: 0,
+        maxInputTokens: 100000,
+        maxOutputTokens: 200,
+      }),
+      timeoutMs: 2000,
+      async reflectionProvider() {
+        throw new Error('Private action reached reflection provider');
+      },
+    },
+  );
+  await room.tick();
+  await room.stop();
+  const event = toPublicWorldEvent(committed);
+  assert.equal(event.type, 'agent.action_hidden');
+  assert.doesNotMatch(JSON.stringify(event), /private-whisper|reflection/);
 });
 
 test(

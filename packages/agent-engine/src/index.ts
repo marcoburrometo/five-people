@@ -47,7 +47,19 @@ export function buildAgentContext(
     episodeId: publicWorld.episodeId,
     sequence: publicWorld.sequence,
     map: publicWorld.map,
-    self: { ...self, private: privateAgent.private },
+    self: {
+      ...self,
+      ...(self.condition
+        ? {
+            condition: {
+              mood: self.condition.mood,
+              needs: self.condition.needs,
+              personality: self.condition.personality,
+            },
+          }
+        : {}),
+      private: privateAgent.private,
+    },
     agents: publicWorld.agents
       .filter((agent) => agent.id !== agentId && nearby(agent.position))
       .map(({ id, name, position, status }) => ({

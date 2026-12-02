@@ -240,6 +240,51 @@ test('Gemini sends only selected context and uses recent memories in successive 
   assert.ok(settings.budget.total('2035-05-01') > 0);
 });
 
+test('Gemini reflection requests contain classified public signals only', async () => {
+  let request;
+  const settings = createLiveProvider(
+    env,
+    async (_url, init) => {
+      request = JSON.parse(init.body);
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({ thought: 'safety', mood: 'tense' }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 100, completion_tokens: 10 },
+        }),
+      );
+    },
+    undefined,
+    clock,
+  );
+  const result = await settings.reflectionProvider(
+    [
+      {
+        type: 'action.applied',
+        payload: {
+          agentId: 'private-id',
+          action: { type: 'SPEAK', text: 'Fire! secret-context' },
+        },
+      },
+      { type: 'agent.action_hidden', payload: {} },
+    ],
+    { valence: 0, arousal: 20, rest: 25, connection: 35 },
+  );
+  assert.deepEqual(result, { thought: 'safety', mood: 'tense' });
+  assert.match(request.messages[1].content, /possible-fire/);
+  assert.doesNotMatch(
+    JSON.stringify(request),
+    /private-id|secret-context|Fire!/,
+  );
+  assert.equal(request.max_tokens, 256);
+  assert.ok(settings.budget.total('2035-05-01') > 0);
+});
+
 test('Gemini speech cannot repeat a retained root suggestion verbatim', async () => {
   const world = createOfficeWorld('episode', time);
   const agentId = world.agents[0].id;
@@ -325,6 +370,7 @@ test(
     let milliseconds = Date.parse(time);
     const localClock = { now: () => new Date(milliseconds) };
     const contexts = [];
+    const reflectionSignals = [];
     const messages = [];
     const diagnostics = createLiveDiagnostics({
       info: (message) => messages.push(message),
@@ -333,10 +379,27 @@ test(
     const settings = createLiveProvider(
       env,
       async (_url, init) => {
-        contexts.push(JSON.parse(JSON.parse(init.body).messages[1].content));
+        const context = JSON.parse(JSON.parse(init.body).messages[1].content);
+        if (context.signals) {
+          reflectionSignals.push(context.signals);
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({ thought: 'work', mood: 'calm' }),
+                  },
+                },
+              ],
+              usage: { prompt_tokens: 100, completion_tokens: 10 },
+            }),
+          );
+        }
+        contexts.push(context);
         return reply({ type: 'SPEAK', text: 'Can we review the budget?' });
       },
       diagnostics,
+      localClock,
     );
     const room = new LiveRoom(
       new FirestoreSimulationRepository(getFirestore(app)),
@@ -354,6 +417,12 @@ test(
       assert.equal(snapshot.sequence, 2);
       assert.equal(events.length, 2);
       assert.equal(contexts.length, 2);
+      assert.equal(reflectionSignals.length, 2);
+      assert.ok(
+        snapshot.agents.some(
+          (agent) => agent.condition.reflection?.thought === 'work',
+        ),
+      );
       assert.match(JSON.stringify(events), /Can we review the budget/);
       assert.doesNotMatch(
         JSON.stringify({ snapshot, events }),
