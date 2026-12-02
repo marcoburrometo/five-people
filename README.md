@@ -329,6 +329,11 @@ selected agent's private context and recent root suggestions to Google; use
 fictional test data only.
 Generated dialogue can reveal what that character knows, and public-dialogue
 moderation is not yet implemented; do not use real private information.
+The most recent retained root suggestion is prioritized when fitting an agent
+context, but it can still be forgotten or omitted. Gemini may ignore it, and
+the current actions cannot directly create events such as new visitors or
+power outages. The offline provider remains scripted. See
+[ADR 0011](docs/adr/0011-local-suggestion-context.md).
 
 Start `pnpm live:emulator` and `pnpm live:web` as above. In the API terminal,
 enter the key privately and set the variables before running the API:

@@ -217,11 +217,18 @@ export async function decideAgentAction(
   const contextSize = () =>
     new TextEncoder().encode(JSON.stringify(JSON.stringify(context))).length +
     4096;
+  const recentSuggestion = context.self.private.memories
+    .slice()
+    .reverse()
+    .find((memory) => memory.content.startsWith(ROOT_SUGGESTION_PREFIX));
   while (
     contextSize() > dependencies.budget.options.maxInputTokens &&
     context.self.private.memories.length > 0
   ) {
-    context.self.private.memories.shift();
+    const removable = context.self.private.memories.findIndex(
+      (memory) => memory !== recentSuggestion,
+    );
+    context.self.private.memories.splice(removable < 0 ? 0 : removable, 1);
   }
   if (contextSize() > dependencies.budget.options.maxInputTokens) {
     return fallback('context-too-large');
