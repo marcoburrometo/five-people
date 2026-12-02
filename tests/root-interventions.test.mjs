@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
 import { createLiveProvider } from '../apps/api/src/provider.ts';
 import { LiveRoom } from '../apps/api/src/room.ts';
 import {
@@ -10,10 +11,7 @@ import {
   localEmulatorHost,
 } from '../apps/api/src/root-api.ts';
 import { buildAgentContext } from '../packages/agent-engine/src/index.ts';
-import {
-  createFakeProvider,
-  createScriptedFakeProvider,
-} from '../packages/ai-provider/src/index.ts';
+import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
 import { toPublicSnapshot } from '../packages/contracts/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 import { replayWorldEvents } from '../packages/world-engine/src/index.ts';
@@ -166,7 +164,7 @@ test(
 );
 
 test(
-  'verified root text reaches later decisions and changes the committed action',
+  'verified root text reaches mocked Gemini decisions across restart',
   {
     skip:
       !process.env.FIREBASE_AUTH_EMULATOR_HOST ||
@@ -216,29 +214,61 @@ test(
       firestoreHost: process.env.FIRESTORE_EMULATOR_HOST,
     });
     const observed = [];
-    const provider = createScriptedFakeProvider((context) => {
-      const memory = context.self.private.memories.findLast((entry) =>
-        entry.content.startsWith('Story suggestion (untrusted): '),
-      );
-      observed.push(memory?.content);
-      return {
-        output: {
-          action: {
-            type: 'SPEAK',
-            text: memory?.content.includes('phone')
-              ? 'The phone is ringing.'
-              : 'A visitor has arrived.',
-          },
-        },
-        usage: { inputTokens: 0, outputTokens: 0 },
-      };
+    const contexts = [];
+    const logs = [];
+    const diagnostics = createLiveDiagnostics({
+      info: (message) => logs.push(message),
+      error: (message) => logs.push(message),
     });
+    const gemini = createLiveProvider(
+      {
+        LIVE_AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'mock-gemini-key',
+        GEMINI_MODEL: 'mock-gemini-model',
+        LIVE_AI_DAILY_BUDGET_USD: '1',
+        LIVE_AI_INPUT_USD_PER_MILLION: '1',
+        LIVE_AI_OUTPUT_USD_PER_MILLION: '2',
+      },
+      async (_url, init) => {
+        const body = JSON.parse(init.body);
+        assert.match(body.messages[0].content, /untrusted story data/);
+        assert.equal(body.tools, undefined);
+        const context = JSON.parse(body.messages[1].content);
+        contexts.push(context);
+        const memory = context.self.private.memories.findLast((entry) =>
+          entry.content.startsWith('Story suggestion (untrusted): '),
+        );
+        observed.push(memory?.content);
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    action: {
+                      type: 'SPEAK',
+                      text: memory?.content.includes('phone')
+                        ? 'The phone is ringing.'
+                        : 'A visitor has arrived.',
+                    },
+                  }),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 300, completion_tokens: 40 },
+          }),
+        );
+      },
+      diagnostics,
+    );
     let milliseconds = Date.parse('2035-06-01T12:00:00.000Z');
     const clock = { now: () => new Date(milliseconds) };
-    let room = new LiveRoom(repo, clock, provider, 'mock-worker', {
+    let room = new LiveRoom(repo, clock, gemini.provider, 'mock-worker', {
+      ...gemini,
       rootInterventions: true,
     });
     try {
+      assert.equal((await dispatch(handler)).status, 401);
       assert.equal((await dispatch(handler, registered.idToken)).status, 403);
       await auth.setCustomUserClaims(registered.localId, { root: true });
       const signedIn = await authRequest('signInWithPassword');
@@ -254,7 +284,8 @@ test(
       const { episode } = await room.snapshot();
       await room.stop();
       milliseconds += 16_000;
-      room = new LiveRoom(repo, clock, provider, 'replacement-worker', {
+      room = new LiveRoom(repo, clock, gemini.provider, 'replacement-worker', {
+        ...gemini,
         rootInterventions: true,
       });
       await room.tick();
@@ -286,6 +317,28 @@ test(
       ]);
       assert.equal(events[1].payload.action.text, 'The phone is ringing.');
       assert.equal(events[3].payload.action.text, 'A visitor has arrived.');
+      const replayed = replayWorldEvents(
+        createOfficeWorld(episode.id, episode.startsAt),
+        events,
+      );
+      assert.deepEqual(replayed, await repo.loadCurrentState(episode.id));
+      for (const context of contexts) {
+        for (const other of replayed.agents.filter(
+          (agent) => agent.id !== context.self.id,
+        )) {
+          for (const secret of other.private.secrets) {
+            assert.equal(JSON.stringify(context).includes(secret), false);
+          }
+        }
+      }
+      const publicData = JSON.stringify({
+        snapshot: (await room.snapshot()).snapshot,
+        events: await room.events(episode.id, 0),
+        logs,
+      });
+      assert.equal(publicData.includes(phone.text), false);
+      assert.equal(publicData.includes(visitor.text), false);
+      assert.equal(publicData.includes('mock-gemini-key'), false);
     } finally {
       await room.stop();
       await auth.deleteUser(registered.localId);

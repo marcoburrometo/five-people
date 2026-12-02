@@ -187,7 +187,7 @@ export class LiveRoom {
           provider: this.provider,
           budget: this.budget,
           timeoutMs: this.timeoutMs,
-          includeRootInterventions: this.providerKind === 'fake',
+          includeRootInterventions: this.rootInterventions,
         },
       );
       if (decision && decision.reason !== 'accepted') {

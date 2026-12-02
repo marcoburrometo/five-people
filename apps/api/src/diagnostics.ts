@@ -14,6 +14,7 @@ const guidance: Record<Exclude<DecisionReason, 'accepted'>, string> = {
     'The provider returned missing, invalid, or excessive token usage.',
   'invalid-output': 'The provider response did not match the action schema.',
   'invalid-action': 'The proposed action was rejected by the world rules.',
+  'private-suggestion': 'The proposed speech repeated a private suggestion.',
 };
 
 export function createLiveDiagnostics(log: Log = console) {

@@ -94,6 +94,8 @@ export interface RootInterventionEvent {
   payload: { text: string };
 }
 
+export const ROOT_SUGGESTION_PREFIX = 'Story suggestion (untrusted): ';
+
 export function applyRootIntervention(
   world: SimulationWorld,
   event: RootInterventionEvent,
@@ -130,7 +132,7 @@ export function applyRootIntervention(
           ...agent.private.memories,
           {
             recordedAt: event.occurredAt,
-            content: `Story suggestion (untrusted): ${event.payload.text}`,
+            content: `${ROOT_SUGGESTION_PREFIX}${event.payload.text}`,
           },
         ].slice(-100),
       },

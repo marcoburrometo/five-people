@@ -16,7 +16,11 @@ import type {
   SimulationState,
   SimulationStepResult,
 } from '@five-people/world-engine';
-import { reduceWorld, stepSimulationAsync } from '@five-people/world-engine';
+import {
+  ROOT_SUGGESTION_PREFIX,
+  reduceWorld,
+  stepSimulationAsync,
+} from '@five-people/world-engine';
 
 const FALLBACK: AgentAction = { type: 'WAIT', seconds: 20 };
 const PERCEPTION_RADIUS = 5;
@@ -30,7 +34,7 @@ export function buildAgentContext(
   const privateAgent = toPrivateSnapshot(world, agentId).agent;
   if (options?.includeRootInterventions === false) {
     privateAgent.private.memories = privateAgent.private.memories.filter(
-      (memory) => !memory.content.startsWith('Story suggestion (untrusted): '),
+      (memory) => !memory.content.startsWith(ROOT_SUGGESTION_PREFIX),
     );
   }
   const self = publicWorld.agents.find((agent) => agent.id === agentId);
@@ -122,7 +126,8 @@ export type DecisionReason =
   | 'provider-error'
   | 'invalid-usage'
   | 'invalid-output'
-  | 'invalid-action';
+  | 'invalid-action'
+  | 'private-suggestion';
 
 export interface DecisionResult {
   action: AgentAction;
@@ -226,6 +231,24 @@ export async function decideAgentAction(
       return fallback('invalid-output');
     const action = AgentActionSchema.safeParse(output.action);
     if (!action.success) return fallback('invalid-output');
+    if (action.data.type === 'SPEAK') {
+      const normalize = (text: string) =>
+        text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+      const speech = normalize(action.data.text);
+      const memories = world.agents.find((agent) => agent.id === agentId)
+        ?.private.memories;
+      if (
+        memories?.some((memory) => {
+          if (!memory.content.startsWith(ROOT_SUGGESTION_PREFIX)) return false;
+          const suggestion = normalize(
+            memory.content.slice(ROOT_SUGGESTION_PREFIX.length),
+          );
+          return suggestion.length > 0 && speech.includes(suggestion);
+        })
+      ) {
+        return fallback('private-suggestion');
+      }
+    }
     const checked = reduceWorld(world, { agentId, action: action.data }, now);
     if (!checked.ok) return fallback('invalid-action');
     return { action: action.data, reason: 'accepted' };
