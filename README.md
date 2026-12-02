@@ -533,6 +533,39 @@ LIVE_FIREBASE_PROJECT_ID=demo-five-people-second LIVE_API_PORT=3002 pnpm live:ap
 VITE_LIVE_FIREBASE_PROJECT_ID=demo-five-people-second LIVE_API_PORT=3002 pnpm --filter @five-people/web dev --port 5174
 ```
 
+### Try the split worker locally
+
+This emulator-only experiment runs the gateway and worker in separate
+processes, with shared viewer presence. Stop the regular live emulator and
+API first: the two modes must not share a room or emulator ports. Start each
+command in a separate terminal:
+
+```sh
+pnpm live:split:emulator
+pnpm live:split:worker
+pnpm live:split:gateway
+VITE_LIVE_FIREBASE_PROJECT_ID=demo-five-people-split pnpm live:web
+```
+
+The default split scripts force the fake AI provider, and Stripe test payments
+are disabled. To opt in to Gemini locally, configure the same server-side
+variables described above and use `pnpm live:split:worker:gemini` instead of
+`pnpm live:split:worker`. Only the worker calls Gemini; it remains restricted
+to demo emulators and may incur charges. The existing per-process budget is
+not a provider spending cap. Aggregate audience statistics are unavailable
+in this mode. For a two-gateway check, start another gateway with
+`LIVE_API_PORT=3002 pnpm live:split:gateway`, then run:
+
+```sh
+pnpm test:live:split:e2e
+```
+
+Presence uses a bounded Firestore control document, with a 10-second
+heartbeat and 45-second expiry. A crashed gateway may remain present until
+expiry. This is not production-ready: clock skew, transaction timing and
+document contention require further design and testing. See
+[ADR 0027](docs/adr/0027-production-deployment.md).
+
 ### Firebase emulators
 
 Copy `.env.example` to `.env.local` and fill in the Firebase web app's public

@@ -32,7 +32,8 @@ behavior, IAM, or production billing.
 - Run the API and WebSocket gateway on Cloud Run, separate from the simulation
   worker. Configure a production API origin for the web client; its current
   relative URLs and local Vite proxy are not production routing. The selected
-  initial region is `europe-west1`.
+  initial region is `europe-west1`. Prefer source-based deployment without
+  maintaining Dockerfiles; Cloud Run still runs a built container image.
 - Run the worker as a separate continuously allocated Cloud Run service,
   subject to a deployment proof that it can acquire CPU, recover from
   termination, and maintain availability when no request is active. Minimum
@@ -61,6 +62,24 @@ last viewer leaves or presence expires; transactions must validate the current
 gate and revision before committing. Presence expiry and heartbeat frequency
 must be chosen and load-tested, including their Firestore cost. Manual pause
 remains independent from audience presence.
+
+An emulator-only split-process experiment may use a bounded map of gateway
+presence leases in the Firestore control document, renewed every 10 seconds
+and expiring after 45 seconds. The map and control revision are checked in
+the same transactions as worker leases and commits; an expired or empty map
+must deny work. A return after an expired or empty audience must invalidate
+the old revision. Local single-process and shared-presence modes must not
+operate against the same room. This protocol is not yet a production
+scalability decision: a single control document may become a contention
+bottleneck and must be tested before launch. The experiment caps the map at
+1,000 active gateway leases, not viewers. Its expiry checks use process
+clocks, and a lease may expire between a transaction's time check and commit.
+Clock skew and this timing window prevent treating the experiment as a
+strict production pause or fencing guarantee. Resolve and test these cases,
+including delayed transactions and gateway failures, before production use.
+The split worker may opt in to the existing Gemini provider against the local
+emulators; gateways remain offline and Stripe is disabled. This does not
+enable a production runtime or change the launch gates below.
 
 WebSocket connections must reconnect and resume from a durable cursor after
 timeouts, deployments, and instance changes. Cloud Run request timeouts apply

@@ -22,6 +22,7 @@ import {
   localEmulatorHost,
 } from './root-api.ts';
 import { createRootDiagnostics } from './root-diagnostics.ts';
+import { SharedPresencePublisher } from './shared-presence.ts';
 import {
   createStripeSuggestionProvider,
   stripeSuggestionSettings,
@@ -45,6 +46,18 @@ if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
   throw new Error('LIVE_API_PORT must be a valid port');
 }
 const clock = { now: () => new Date() };
+const splitGateway = process.env.LIVE_SPLIT_GATEWAY === 'true';
+if (
+  process.env.LIVE_SPLIT_GATEWAY !== undefined &&
+  !['true', 'false'].includes(process.env.LIVE_SPLIT_GATEWAY)
+)
+  throw new Error('LIVE_SPLIT_GATEWAY must be true or false');
+if (
+  splitGateway &&
+  ((process.env.LIVE_AI_PROVIDER ?? 'fake') !== 'fake' ||
+    process.env.STRIPE_TEST_ENABLED === 'true')
+)
+  throw new Error('The split emulator gateway requires fake AI and no Stripe');
 const workerStartedAt = clock.now().toISOString();
 const viewers = new Set<WebSocket>();
 const localRootSettings = {
@@ -61,6 +74,7 @@ const credits = new FirestoreCreditLedger(firestore);
 const repository = new FirestoreSimulationRepository(firestore, {
   enforceCurrentEpisode: true,
   requireViewers: true,
+  sharedPresence: splitGateway,
 });
 const rootDiagnostics = createRootDiagnostics({ now: () => new Date() });
 const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
@@ -70,6 +84,7 @@ const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   episodeRestarts: true,
   simulationControls: true,
   requireViewers: true,
+  sharedPresence: splitGateway,
   random: { next: () => Math.random() },
 });
 await room.setViewersPresent(false);
@@ -97,6 +112,7 @@ if (
 let moderationBudget = settings.kind === 'gemini' ? settings.budget : undefined;
 if (
   settings.kind === 'fake' &&
+  !splitGateway &&
   moderationModel &&
   process.env.GEMINI_API_KEY?.trim()
 ) {
@@ -162,14 +178,24 @@ app.use(
     moderator,
   ),
 );
-app.use(
-  '/api/stats',
-  createRoomStatsApi({
-    workerStartedAt,
-    viewerCount: () => viewers.size,
-    contributorCount: () => repository.countSuggestionContributors(),
-  }),
-);
+if (splitGateway) {
+  app.use(
+    '/api/stats',
+    (
+      _req: unknown,
+      res: { status(code: number): { json(value: unknown): void } },
+    ) => res.status(503).json({ error: 'Shared room statistics unavailable' }),
+  );
+} else {
+  app.use(
+    '/api/stats',
+    createRoomStatsApi({
+      workerStartedAt,
+      viewerCount: () => viewers.size,
+      contributorCount: () => repository.countSuggestionContributors(),
+    }),
+  );
+}
 app.use(
   '/api/replay',
   async (
@@ -210,6 +236,12 @@ const sockets = new WebSocketServer({
   path: '/api/events',
 });
 const fanout = new EventFanout(room);
+const gatewayId = randomUUID();
+const publisher = splitGateway
+  ? new SharedPresencePublisher(viewers, (present) =>
+      repository.setGatewayViewers(gatewayId, present),
+    )
+  : undefined;
 let shuttingDown = false;
 const tick = () =>
   void room
@@ -252,6 +284,10 @@ async function initializeStream(
   }
   if (socket.readyState !== WebSocket.OPEN || shuttingDown) return;
   trackRoomViewer(socket, viewers, 15_000, (present) => {
+    if (publisher) {
+      publisher.request();
+      return;
+    }
     void room.setViewersPresent(present).then(
       () => {
         if (present && !shuttingDown) tick();
@@ -261,15 +297,16 @@ async function initializeStream(
   });
   fanout.add(socket, episode, cursor);
 }
-tick();
-const timer = setInterval(tick, settings.tickMs);
+if (!splitGateway) tick();
+const timer = splitGateway ? undefined : setInterval(tick, settings.tickMs);
 const shutdown = async () => {
   shuttingDown = true;
-  clearInterval(timer);
+  if (timer) clearInterval(timer);
   fanout.stop();
   for (const socket of sockets.clients) socket.terminate();
   sockets.close();
-  await room.setViewersPresent(false);
+  if (publisher) await publisher.stop();
+  else await room.setViewersPresent(false);
   await room.stop();
   await app.close();
 };

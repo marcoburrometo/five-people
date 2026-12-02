@@ -78,6 +78,7 @@ export class LiveRoom {
   private readonly episodeRestarts: boolean;
   private readonly simulationControls: boolean;
   private readonly requireViewers: boolean;
+  private readonly sharedPresence: boolean;
   private viewersPresent = false;
   private viewersSynchronized = false;
   private viewersRevision = 0;
@@ -103,6 +104,7 @@ export class LiveRoom {
       episodeRestarts?: boolean;
       simulationControls?: boolean;
       requireViewers?: boolean;
+      sharedPresence?: boolean;
       directorProvider?: DirectorProvider;
       suggestionAssessor?: SuggestionAssessor;
       random?: RandomSource;
@@ -131,6 +133,9 @@ export class LiveRoom {
     this.episodeRestarts = options?.episodeRestarts === true;
     this.simulationControls = options?.simulationControls === true;
     this.requireViewers = options?.requireViewers === true;
+    this.sharedPresence = options?.sharedPresence === true;
+    if (this.sharedPresence && !this.requireViewers)
+      throw new TypeError('Shared presence requires viewer gating');
     this.directorProvider = options?.directorProvider;
     this.suggestionAssessor = options?.suggestionAssessor;
     this.random = options?.random;
@@ -223,7 +228,9 @@ export class LiveRoom {
       ...state,
       waitingForViewers:
         this.requireViewers &&
-        (!this.viewersPresent || !this.viewersSynchronized),
+        (this.sharedPresence
+          ? !(await this.repository.sharedViewersPresent())
+          : !this.viewersPresent || !this.viewersSynchronized),
     };
   }
 
@@ -243,6 +250,11 @@ export class LiveRoom {
 
   private async synchronizeViewers() {
     if (this.viewersSynchronized) return;
+    if (this.sharedPresence) {
+      this.pendingDepartures = 0;
+      this.viewersSynchronized = true;
+      return;
+    }
     const departures = this.pendingDepartures;
     if (departures > 0) {
       await this.repository.setViewersPresent(false, true);

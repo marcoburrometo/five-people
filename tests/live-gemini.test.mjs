@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
@@ -18,6 +19,35 @@ const env = {
   LIVE_AI_INPUT_USD_PER_MILLION: '1',
   LIVE_AI_OUTPUT_USD_PER_MILLION: '2',
 };
+
+test('split Gemini worker still requires emulator-only configuration and credentials', () => {
+  const command = [
+    '--conditions=development',
+    '--experimental-strip-types',
+    'apps/api/src/split-worker.ts',
+  ];
+  const testEnv = {
+    ...process.env,
+    LIVE_FIREBASE_PROJECT_ID: 'demo-five-people-split',
+    LIVE_AI_PROVIDER: 'gemini',
+    GEMINI_API_KEY: '',
+    NODE_ENV: 'test',
+  };
+  const missingKey = spawnSync(process.execPath, command, {
+    cwd: new URL('..', import.meta.url),
+    env: testEnv,
+    encoding: 'utf8',
+  });
+  assert.notEqual(missingKey.status, 0);
+  assert.match(missingKey.stderr, /GEMINI_API_KEY is required for Gemini/);
+  const production = spawnSync(process.execPath, command, {
+    cwd: new URL('..', import.meta.url),
+    env: { ...testEnv, NODE_ENV: 'production' },
+    encoding: 'utf8',
+  });
+  assert.notEqual(production.status, 0);
+  assert.match(production.stderr, /require the local demo emulators/);
+});
 
 function reply(action) {
   return new Response(

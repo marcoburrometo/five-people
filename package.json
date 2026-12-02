@@ -16,8 +16,13 @@
     "simulation:office": "node --conditions=development --experimental-strip-types apps/simulation/src/index.ts",
     "live:emulator": "firebase emulators:start --only auth,firestore --project demo-five-people-live --config firebase.live.json",
     "live:api": "node --env-file-if-exists=.env.local --conditions=development --experimental-strip-types apps/api/src/index.ts",
+    "live:split:emulator": "firebase emulators:start --only auth,firestore --project demo-five-people-split --config firebase.live.json",
+    "live:split:gateway": "LIVE_FIREBASE_PROJECT_ID=demo-five-people-split LIVE_SPLIT_GATEWAY=true LIVE_AI_PROVIDER=fake STRIPE_TEST_ENABLED=false node --env-file-if-exists=.env.local --conditions=development --experimental-strip-types apps/api/src/index.ts",
+    "live:split:worker": "LIVE_FIREBASE_PROJECT_ID=demo-five-people-split LIVE_AI_PROVIDER=fake node --env-file-if-exists=.env.local --conditions=development --experimental-strip-types apps/api/src/split-worker.ts",
+    "live:split:worker:gemini": "LIVE_FIREBASE_PROJECT_ID=demo-five-people-split LIVE_AI_PROVIDER=gemini node --env-file-if-exists=.env.local --conditions=development --experimental-strip-types apps/api/src/split-worker.ts",
     "live:web": "pnpm --filter @five-people/web dev",
-    "test:live:e2e": "LIVE_ROOM_E2E=1 node --conditions=development --experimental-strip-types --test tests/live-room-e2e.test.mjs"
+    "test:live:e2e": "LIVE_ROOM_E2E=1 node --conditions=development --experimental-strip-types --test tests/live-room-e2e.test.mjs",
+    "test:live:split:e2e": "LIVE_SPLIT_E2E=1 node --conditions=development --experimental-strip-types --test tests/split-room-e2e.test.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",
