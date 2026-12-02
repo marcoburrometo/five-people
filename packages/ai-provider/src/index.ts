@@ -37,6 +37,19 @@ export interface DecisionProvider {
   ): Promise<ProviderResult>;
 }
 
+export function createScriptedFakeProvider(
+  script: (
+    context: AgentContext,
+    options: { signal: AbortSignal; maxOutputTokens: number },
+  ) => ProviderResult | Promise<ProviderResult>,
+): DecisionProvider {
+  return {
+    async decide(context, options) {
+      return structuredClone(await script(context, options));
+    },
+  };
+}
+
 export function createFakeProvider(output: unknown): DecisionProvider {
   return {
     async decide() {

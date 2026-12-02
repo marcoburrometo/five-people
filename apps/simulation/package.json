@@ -2,8 +2,17 @@
   "name": "@five-people/simulation",
   "private": true,
   "type": "module",
+  "dependencies": {
+    "@five-people/agent-engine": "workspace:*",
+    "@five-people/ai-provider": "workspace:*",
+    "@five-people/contracts": "workspace:*",
+    "@five-people/database": "workspace:*",
+    "@five-people/scenarios": "workspace:*",
+    "@five-people/world-engine": "workspace:*"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "run:office": "node --conditions=development --experimental-strip-types src/index.ts"
   }
 }

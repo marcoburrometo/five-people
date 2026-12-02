@@ -68,3 +68,20 @@ agent states together, so private-agent reads remain consistent with the world.
 
 ## Narrative evaluation
 Run 60-minute accelerated office experiments with fixed seeds. Evaluate coherence, repetitive dialogue, secret leakage, goal progression, meaningful conflict, intervention consequences, and cost. Store replayable event logs. No hidden reasoning exposed.
+
+Run the local office experiment from the repository root:
+
+```sh
+pnpm simulation:office --seed 42
+```
+
+It uses a deterministic fake provider and an accelerated clock; it makes no
+network or model calls. The default output is `.artifacts/office-experiments/`
+with a replay JSON file and a report JSON file. The replay contains the initial
+private agent goals and secrets as well as ordered world events, so keep these
+local test artifacts private. Override the output directory with
+`--output-dir <path>`. The report records synthetic provider token usage,
+estimated cost, and a transparent heuristic coherence score based on event
+sequence integrity, cast participation, goal-related dialogue, director-beat
+follow-through, and response to the audience intervention. These are experiment
+signals, not a qualitative or production-readiness guarantee.

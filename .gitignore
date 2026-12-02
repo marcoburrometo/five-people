@@ -6,6 +6,7 @@ coverage/
 .env*
 !.env.example
 .firebase/
+.artifacts/office-experiments/
 firebase-debug.log
 firestore-debug.log
 ui-debug.log

@@ -224,6 +224,17 @@ pnpm test
 pnpm build
 ```
 
+Run the fixed-seed, one-hour local office narrative experiment:
+
+```sh
+pnpm simulation:office --seed 42
+```
+
+The deterministic fake-provider run writes its replay and token/coherence
+report under `.artifacts/office-experiments/`. It performs no external model
+calls; see [simulation design](docs/SIMULATION.md) for the artifact contents
+and their local-only privacy implications.
+
 ### Firebase emulators
 
 Copy `.env.example` to `.env.local` and fill in the Firebase web app's public
