@@ -139,14 +139,17 @@ Actions include MOVE_TO, SPEAK, WHISPER, USE_OBJECT, WAIT, SIT, SLEEP, REACT and
 
 ## Operating cost model
 
-Use an event-driven scheduler instead of making all five agents reason continuously. At one total AI decision every 20 seconds, the system generates approximately 4,320 calls per day (129,600 in a 30-day month).
+The local worker schedules one decision per character every 20 seconds,
+staggered approximately four seconds apart. At the maximum rate this is
+21,600 decision calls per day (648,000 in a 30-day month), excluding the
+additional public-reflection calls.
 
 | Hypothetical average cost per decision | Daily LLM cost | Monthly LLM cost |
 | ---: | ---: | ---: |
-| €0.0005 | €2.16 | €64.80 |
-| €0.001 | €4.32 | €129.60 |
-| €0.005 | €21.60 | €648 |
-| €0.01 | €43.20 | €1,296 |
+| €0.0005 | €10.80 | €324 |
+| €0.001 | €21.60 | €648 |
+| €0.005 | €108 | €3,240 |
+| €0.01 | €216 | €6,480 |
 
 These are scenario calculations, not current provider quotes. Actual costs depend on token usage, model selection, caching, director calls, moderation and memory summarization; hosting, database, network and optional voice synthesis are additional expenses. Meter token usage, enforce a daily budget and use fallback behaviors.
 
@@ -341,8 +344,10 @@ fictional test data only.
 Generated dialogue can reveal what that character knows, and public-dialogue
 moderation is not yet implemented; do not use real private information.
 Public reflections make an additional budgeted Gemini request per public
-action when signals are available. This can increase cost and latency, even
-though the configured action interval is unchanged.
+action when signals are available. This can increase cost and delay that
+character's next opportunity. Reflections use the public context captured when
+the decision was prepared, which may not include other actions committed while
+the request was in flight.
 The most recent retained root suggestion is prioritized when fitting an agent
 context, but it can still be forgotten or omitted. Gemini may ignore it, and
 the current actions cannot directly create events such as new visitors or
@@ -381,7 +386,11 @@ the integration uses JSON responses and minimal reasoning. No real model call
 is made until you explicitly configure and start the API. Stop the API with
 Ctrl-C and `unset GEMINI_API_KEY` when done.
 
-Gemini polls at most once every 20 seconds, with a 30-second timeout; invalid
+The worker starts a different character approximately every four seconds:
+each gets an opportunity every 20 seconds, with at most one decision in flight
+per character and a 30-second provider timeout. Slow requests, queued root
+interventions, lease loss or budget limits can reduce the rate. Decisions
+are revalidated against the latest world before ordered commits. Invalid
 responses, timeouts, errors, or budget exhaustion fall back to WAIT and report
 a reason in the API terminal. At startup the terminal identifies the provider
 and, for Gemini, the model; missing configuration stops startup with the
@@ -392,6 +401,10 @@ error code and known field path; invalid actions include the action type and
 the rejected world rule. Repeated identical fallback and HTTP errors are
 suppressed until the state changes. Logs omit credentials, prompts, private
 context, generated dialogue and untrusted field values.
+See [ADR 0014](docs/adr/0014-independent-live-decisions.md).
+Playback is sequential; if the browser falls too far behind it reloads the
+latest snapshot instead of accumulating an unbounded animation queue. Skipped
+animations remain available in the public event history.
 
 The estimated process-local budget resets on
 restart and UTC day, does not coordinate across processes, and depends on

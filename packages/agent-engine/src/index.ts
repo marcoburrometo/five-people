@@ -187,6 +187,48 @@ const worldRuleDetails = new Set([
   'SLEEP requires a bed within one tile',
 ]);
 
+export function validateAgentAction(
+  world: WorldState,
+  agentId: string,
+  action: AgentAction,
+  now: Date,
+): DecisionResult {
+  const fallback = (
+    reason: DecisionReason,
+    detail?: string,
+  ): DecisionResult => ({
+    action: { ...FALLBACK },
+    reason,
+    ...(detail === undefined ? {} : { detail }),
+  });
+  if (action.type === 'SPEAK') {
+    const normalize = (text: string) =>
+      text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+    const speech = normalize(action.text);
+    const memories = world.agents.find((agent) => agent.id === agentId)?.private
+      .memories;
+    if (
+      memories?.some((memory) => {
+        if (!memory.content.startsWith(ROOT_SUGGESTION_PREFIX)) return false;
+        const suggestion = normalize(
+          memory.content.slice(ROOT_SUGGESTION_PREFIX.length),
+        );
+        return suggestion.length > 0 && speech.includes(suggestion);
+      })
+    ) {
+      return fallback('private-suggestion');
+    }
+  }
+  const checked = reduceWorld(world, { agentId, action }, now);
+  if (!checked.ok) {
+    const rule = worldRuleDetails.has(checked.reason)
+      ? checked.reason
+      : 'World validation failed';
+    return fallback('invalid-action', `${action.type}: ${rule}`);
+  }
+  return { action, reason: 'accepted' };
+}
+
 export async function decideAgentAction(
   worldInput: WorldState,
   agentId: string,
@@ -329,32 +371,7 @@ export async function decideAgentAction(
         `Action schema error: ${issue.code}${path ? ` at ${path}` : ''}`,
       );
     }
-    if (action.data.type === 'SPEAK') {
-      const normalize = (text: string) =>
-        text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-      const speech = normalize(action.data.text);
-      const memories = world.agents.find((agent) => agent.id === agentId)
-        ?.private.memories;
-      if (
-        memories?.some((memory) => {
-          if (!memory.content.startsWith(ROOT_SUGGESTION_PREFIX)) return false;
-          const suggestion = normalize(
-            memory.content.slice(ROOT_SUGGESTION_PREFIX.length),
-          );
-          return suggestion.length > 0 && speech.includes(suggestion);
-        })
-      ) {
-        return fallback('private-suggestion');
-      }
-    }
-    const checked = reduceWorld(world, { agentId, action: action.data }, now);
-    if (!checked.ok) {
-      const rule = worldRuleDetails.has(checked.reason)
-        ? checked.reason
-        : 'World validation failed';
-      return fallback('invalid-action', `${action.data.type}: ${rule}`);
-    }
-    return { action: action.data, reason: 'accepted' };
+    return validateAgentAction(world, agentId, action.data, now);
   } catch {
     return fallback(timedOut ? 'timeout' : 'provider-error');
   } finally {

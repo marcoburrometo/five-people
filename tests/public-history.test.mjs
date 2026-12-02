@@ -8,6 +8,7 @@ import {
 } from '../apps/web/src/characters.ts';
 import {
   describePublicEvent,
+  LivePlaybackBacklog,
   PublicEventCursor,
 } from '../apps/web/src/history.ts';
 
@@ -39,6 +40,19 @@ test('history resumes without duplicates and rejects gaps or another episode', (
     /episode/i,
   );
   assert.equal(cursor.accept(event(2)), true);
+});
+
+test('only live events count toward bounded playback and completed events free space', () => {
+  const backlog = new LivePlaybackBacklog();
+  for (let sequence = 1; sequence <= 100; sequence += 1) {
+    assert.equal(backlog.add(sequence, 100), true);
+    backlog.complete(sequence, 100);
+  }
+  for (let sequence = 101; sequence <= 120; sequence += 1)
+    assert.equal(backlog.add(sequence, 100), true);
+  backlog.complete(101, 100);
+  assert.equal(backlog.add(121, 100), true);
+  assert.equal(backlog.add(122, 100), false);
 });
 
 test('history describes public dialogue, movement and hidden actions', () => {

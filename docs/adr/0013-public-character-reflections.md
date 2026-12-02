@@ -25,8 +25,9 @@ recorded values without calling a model. Do not update reflections for hidden
 actions. Legacy episodes and provider failures retain their previous state.
 
 The call shares the existing process-local budget and timeout. It can add
-latency and cost without changing the configured tick interval. The fake
-provider does not make these calls.
+latency and cost. The fake provider does not make these calls. Independent
+decisions and their reflection calls may overlap; see
+[ADR 0014](0014-independent-live-decisions.md).
 
 ## Consequences
 
@@ -34,3 +35,5 @@ The local classifier and limited choices can miss or misinterpret context.
 Reflections update when that character acts, not simultaneously. They cannot
 establish that a story suggestion created a real world event. This feature is
 not content moderation or access to private thoughts.
+Concurrent decisions use the public context captured before the final commit,
+so a reflection may not account for intervening actions.

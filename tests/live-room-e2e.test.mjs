@@ -64,6 +64,25 @@ test(
 );
 
 test(
+  'fake live worker staggers five characters across a 20-second cycle',
+  { skip: !process.env.LIVE_SCHEDULER_E2E, timeout: 35_000 },
+  async () => {
+    const { snapshot } = await (await fetch(new URL('/api/room', api))).json();
+    const events = await receive(snapshot.episodeId, snapshot.sequence, 6);
+    assert.ok(events.every((event) => event.type === 'action.applied'));
+    const agents = events.map((event) => event.payload.agentId);
+    assert.equal(new Set(agents.slice(0, 5)).size, 5);
+    assert.equal(agents[5], agents[0]);
+    const elapsed =
+      Date.parse(events[5].occurredAt) - Date.parse(events[0].occurredAt);
+    assert.ok(
+      elapsed >= 18_000 && elapsed <= 22_000,
+      `cycle took ${elapsed}ms`,
+    );
+  },
+);
+
+test(
   'a verified root can submit JSON while a spectator cannot',
   { skip: !process.env.LIVE_ROOT_E2E, timeout: 20_000 },
   async () => {

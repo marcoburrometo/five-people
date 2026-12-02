@@ -9,7 +9,11 @@ import {
   describeCondition,
   describeReflection,
 } from './characters.js';
-import { describePublicEvent, PublicEventCursor } from './history.js';
+import {
+  describePublicEvent,
+  LivePlaybackBacklog,
+  PublicEventCursor,
+} from './history.js';
 import './live.css';
 
 initializeAccountUi();
@@ -96,7 +100,7 @@ async function run() {
           reflectionHeading,
           document.createTextNode(
             agent.condition?.reflection
-              ? `${describeReflection(agent.condition.reflection)} (public events through #${agent.condition.reflection.basedOnSequence})`
+              ? `${describeReflection(agent.condition.reflection)} (recorded at event #${agent.condition.reflection.basedOnSequence})`
               : 'Not available yet.',
           ),
         );
@@ -179,16 +183,32 @@ async function run() {
         url.searchParams.set('after', String(cursor.sequence));
         const socket = new WebSocket(url);
         let queue = Promise.resolve();
+        const backlog = new LivePlaybackBacklog();
         socket.onopen = () => {
           statusElement.textContent = 'Live';
         };
         socket.onmessage = (message) => {
+          if (reset) return;
+          let event: ReturnType<typeof PublicWorldEventSchema.parse>;
+          try {
+            event = PublicWorldEventSchema.parse(
+              JSON.parse(String(message.data)),
+            );
+          } catch (error) {
+            console.error('Playback interrupted:', error);
+            reset = true;
+            socket.close();
+            return;
+          }
+          if (!backlog.add(event.sequence, snapshot.sequence)) {
+            statusElement.textContent = 'Catching up to live...';
+            reset = true;
+            socket.close();
+            return;
+          }
           queue = queue
             .then(async () => {
               if (reset) return;
-              const event = PublicWorldEventSchema.parse(
-                JSON.parse(String(message.data)),
-              );
               if (!cursor.accept(event)) return;
               const entry = document.createElement('li');
               const timestamp = new Date(event.occurredAt).toISOString();
@@ -203,6 +223,7 @@ async function run() {
                 await scene.applyPublicEvent(event);
               }
             })
+            .finally(() => backlog.complete(event.sequence, snapshot.sequence))
             .catch((error: unknown) => {
               console.error('Playback interrupted:', error);
               reset = true;

@@ -68,7 +68,7 @@ export function createLiveProvider(
         maxOutputTokens: 200,
       }),
       timeoutMs: 2000,
-      tickMs: 3000,
+      tickMs: 4000,
     };
   }
   if (kind !== 'gemini') {
@@ -133,6 +133,6 @@ export function createLiveProvider(
       timeoutMs: 30_000,
     }),
     timeoutMs: 30_000,
-    tickMs: 20_000,
+    tickMs: 4000,
   };
 }

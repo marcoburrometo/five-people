@@ -37,6 +37,9 @@ test('room logs safe fallback details while committing WAIT', async () => {
     async acquireWorkerLease() {
       return { fencingToken: 1 };
     },
+    async renewWorkerLease() {
+      return { fencingToken: 1 };
+    },
     async loadCheckpoint() {},
     async readEventsAfter() {
       return [];
@@ -257,6 +260,9 @@ test('private whispers do not trigger public reflection requests', async () => {
       async acquireWorkerLease() {
         return { fencingToken: 1 };
       },
+      async renewWorkerLease() {
+        return { fencingToken: 1 };
+      },
       async loadCheckpoint() {},
       async readEventsAfter() {
         return [];
@@ -300,6 +306,359 @@ test('private whispers do not trigger public reflection requests', async () => {
   assert.equal(event.type, 'agent.action_hidden');
   assert.doesNotMatch(JSON.stringify(event), /private-whisper|reflection/);
 });
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function concurrentRepository() {
+  const checkpoints = new Map();
+  let intervention;
+  const events = [];
+  return {
+    events,
+    setIntervention(value) {
+      intervention = value;
+    },
+    async acquireWorkerLease() {
+      return { fencingToken: 1 };
+    },
+    async renewWorkerLease() {
+      return { fencingToken: 1 };
+    },
+    async releaseWorkerLease() {},
+    async loadCheckpoint(episodeId) {
+      return checkpoints.get(episodeId);
+    },
+    async readEventsAfter(episodeId, sequence) {
+      return events.filter(
+        (event) => event.episodeId === episodeId && event.sequence > sequence,
+      );
+    },
+    async readPublicEventsAfter(episodeId, sequence, limit) {
+      return events
+        .filter(
+          (event) => event.episodeId === episodeId && event.sequence > sequence,
+        )
+        .slice(0, limit)
+        .map(toPublicWorldEvent);
+    },
+    async saveCheckpoint(value) {
+      checkpoints.set(value.episodeId, structuredClone(value));
+    },
+    async nextRootIntervention() {
+      return intervention;
+    },
+    async commitEvent(
+      event,
+      _state,
+      _snapshot,
+      _token,
+      _options,
+      _now,
+      queued,
+    ) {
+      events.push(structuredClone(event));
+      if (queued) intervention = undefined;
+    },
+  };
+}
+
+test('independent agents overlap and conflicting decisions commit in order', async () => {
+  let milliseconds = Date.parse('2035-05-01T12:00:00.000Z');
+  const clock = { now: () => new Date(milliseconds) };
+  const episode = episodeAt(clock.now());
+  const initial = createOfficeWorld(episode.id, episode.startsAt);
+  const position = { x: 0, y: 0 };
+  assert.ok(
+    initial.agents.every(
+      (agent) =>
+        agent.position.x !== position.x || agent.position.y !== position.y,
+    ),
+  );
+  const repository = concurrentRepository();
+  const started = Array.from({ length: 5 }, deferred);
+  const responses = Array.from({ length: 5 }, deferred);
+  const agents = [];
+  const provider = {
+    async decide(context) {
+      const index = agents.length;
+      agents.push(context.self.id);
+      started[index].resolve();
+      await responses[index].promise;
+      return {
+        output: { action: { type: 'MOVE_TO', position } },
+        usage: { inputTokens: 0, outputTokens: 0 },
+      };
+    },
+  };
+  const room = new LiveRoom(repository, clock, provider, 'worker');
+  const tasks = [];
+  try {
+    for (let index = 0; index < 5; index += 1) {
+      tasks.push(room.tick());
+      await started[index].promise;
+      milliseconds += 4000;
+    }
+    assert.equal(new Set(agents).size, 5);
+    await room.tick();
+    assert.equal(agents.length, 5);
+    responses[0].resolve();
+    await tasks[0];
+    for (let index = 1; index < 5; index += 1) responses[index].resolve();
+    await Promise.all(tasks);
+    assert.deepEqual(
+      repository.events.map((event) => event.sequence),
+      [1, 2, 3, 4, 5],
+    );
+    assert.equal(repository.events[0].payload.action.type, 'MOVE_TO');
+    assert.ok(
+      repository.events
+        .slice(1)
+        .every((event) => event.payload.action.type === 'WAIT'),
+    );
+    assert.equal(replayWorldEvents(initial, repository.events).sequence, 5);
+  } finally {
+    for (const response of responses) response.resolve();
+    await Promise.allSettled(tasks);
+    await room.stop();
+  }
+});
+
+test('a slow reflection does not block another character', async () => {
+  const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+  const repository = concurrentRepository();
+  const reflectionStarted = deferred();
+  const reflectionResponse = deferred();
+  let calls = 0;
+  const room = new LiveRoom(
+    repository,
+    clock,
+    createFakeProvider({ action: { type: 'SPEAK', text: 'Fire!' } }),
+    'worker',
+    {
+      async reflectionProvider() {
+        calls += 1;
+        if (calls === 1) {
+          reflectionStarted.resolve();
+          await reflectionResponse.promise;
+        }
+        return { thought: 'safety', mood: 'tense' };
+      },
+    },
+  );
+  const first = room.tick();
+  try {
+    await reflectionStarted.promise;
+    await room.tick();
+    assert.equal(repository.events.length, 1);
+    reflectionResponse.resolve();
+    await first;
+    assert.equal(repository.events.length, 2);
+    assert.notEqual(
+      repository.events[0].payload.agentId,
+      repository.events[1].payload.agentId,
+    );
+    const episode = episodeAt(clock.now());
+    const replayed = replayWorldEvents(
+      createOfficeWorld(episode.id, episode.startsAt),
+      repository.events,
+    );
+    assert.equal(replayed.sequence, 2);
+  } finally {
+    reflectionResponse.resolve();
+    await Promise.allSettled([first]);
+    await room.stop();
+  }
+});
+
+test('an in-flight decision is discarded after the lease is lost', async () => {
+  const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+  const repository = concurrentRepository();
+  const started = deferred();
+  const response = deferred();
+  const room = new LiveRoom(
+    repository,
+    clock,
+    {
+      async decide() {
+        started.resolve();
+        await response.promise;
+        return {
+          output: { action: { type: 'WAIT', seconds: 20 } },
+          usage: { inputTokens: 0, outputTokens: 0 },
+        };
+      },
+    },
+    'worker',
+  );
+  const task = room.tick();
+  try {
+    await started.promise;
+    repository.renewWorkerLease = async () => undefined;
+    response.resolve();
+    await task;
+    assert.equal(repository.events.length, 0);
+  } finally {
+    response.resolve();
+    await Promise.allSettled([task]);
+    await room.stop();
+  }
+});
+
+test('an in-flight decision is discarded at episode rollover', async () => {
+  let time = Date.parse('2035-05-01T23:59:59.000Z');
+  const clock = { now: () => new Date(time) };
+  const repository = concurrentRepository();
+  const started = deferred();
+  const response = deferred();
+  const room = new LiveRoom(
+    repository,
+    clock,
+    {
+      async decide() {
+        started.resolve();
+        await response.promise;
+        return {
+          output: { action: { type: 'WAIT', seconds: 20 } },
+          usage: { inputTokens: 0, outputTokens: 0 },
+        };
+      },
+    },
+    'worker',
+  );
+  const task = room.tick();
+  try {
+    await started.promise;
+    time += 2000;
+    response.resolve();
+    await task;
+    assert.equal(repository.events.length, 0);
+  } finally {
+    response.resolve();
+    await Promise.allSettled([task]);
+    await room.stop();
+  }
+});
+
+test('an in-flight decision is checked against newly committed root suggestions', async () => {
+  const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+  const repository = concurrentRepository();
+  const started = deferred();
+  const response = deferred();
+  const text = 'A private suggestion arrives.';
+  const room = new LiveRoom(
+    repository,
+    clock,
+    {
+      async decide() {
+        started.resolve();
+        await response.promise;
+        return {
+          output: { action: { type: 'SPEAK', text } },
+          usage: { inputTokens: 0, outputTokens: 0 },
+        };
+      },
+    },
+    'worker',
+    { rootInterventions: true },
+  );
+  const task = room.tick();
+  try {
+    await started.promise;
+    repository.setIntervention({ sequence: 1, text });
+    await room.tick();
+    response.resolve();
+    await task;
+    assert.equal(repository.events[0].type, 'root.intervention');
+    assert.deepEqual(repository.events[1].payload.action, {
+      type: 'WAIT',
+      seconds: 20,
+    });
+  } finally {
+    response.resolve();
+    await Promise.allSettled([task]);
+    await room.stop();
+  }
+});
+
+test(
+  'concurrent decisions commit and replay through Firestore',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-live-concurrent-${Date.now()}` },
+      `live-concurrent-${Date.now()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app));
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const starts = [deferred(), deferred()];
+    const responses = [deferred(), deferred()];
+    let calls = 0;
+    const room = new LiveRoom(
+      repository,
+      clock,
+      {
+        async decide() {
+          const index = calls++;
+          starts[index].resolve();
+          await responses[index].promise;
+          return {
+            output: { action: { type: 'MOVE_TO', position: { x: 0, y: 0 } } },
+            usage: { inputTokens: 0, outputTokens: 0 },
+          };
+        },
+      },
+      'worker',
+    );
+    const tasks = [];
+    try {
+      tasks.push(room.tick());
+      await starts[0].promise;
+      tasks.push(room.tick());
+      await starts[1].promise;
+      responses[0].resolve();
+      await tasks[0];
+      responses[1].resolve();
+      await tasks[1];
+      const { episode, snapshot } = await room.snapshot();
+      const events = await repository.readEventsAfter(episode.id, 0);
+      assert.deepEqual(
+        events.map((event) => event.sequence),
+        [1, 2],
+      );
+      assert.deepEqual(
+        events.map((event) => event.payload.action.type),
+        ['MOVE_TO', 'WAIT'],
+      );
+      assert.equal(snapshot.sequence, 2);
+      assert.equal(
+        replayWorldEvents(
+          createOfficeWorld(episode.id, episode.startsAt),
+          events,
+        ).sequence,
+        snapshot.sequence,
+      );
+    } finally {
+      for (const response of responses) response.resolve();
+      await Promise.allSettled(tasks);
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
 
 test(
   'fenced workers recover a committed event and keep public history ordered',

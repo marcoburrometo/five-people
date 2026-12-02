@@ -41,6 +41,7 @@ test('diagnostics identify providers and suppress repeated safe error messages',
     async () => new Response('private-response test-key', { status: 401 }),
     diagnostics,
   );
+  assert.equal(settings.tickMs * 5, 20_000);
   assert.ok(
     messages.some((message) =>
       /Gemini; model: gemini-3.1-flash-lite/.test(message),
@@ -152,6 +153,7 @@ test('fake remains offline by default and Gemini configuration fails closed', as
     called = true;
     throw new Error('unexpected network call');
   });
+  assert.equal(fake.tickMs * 5, 20_000);
   const world = createOfficeWorld('episode', time);
   const result = await decideAgentAction(world, world.agents[0].id, {
     ...fake,

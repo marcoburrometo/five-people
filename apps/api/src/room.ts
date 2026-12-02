@@ -1,4 +1,8 @@
-import { DailyBudget, stepWithAgent } from '@five-people/agent-engine';
+import {
+  DailyBudget,
+  decideAgentAction,
+  validateAgentAction,
+} from '@five-people/agent-engine';
 import type { DecisionProvider } from '@five-people/ai-provider';
 import {
   type PublicSnapshot,
@@ -16,8 +20,7 @@ import { createOfficeWorld, officeScenario } from '@five-people/scenarios';
 import {
   applyRootIntervention,
   type Clock,
-  createSeededRandom,
-  createSimulationState,
+  reduceWorld,
   replayWorldEvents,
 } from '@five-people/world-engine';
 import type { LiveDiagnostics } from './diagnostics.ts';
@@ -47,7 +50,12 @@ export class LiveRoom {
   private readonly workerId: string;
   private lease: WorkerLease | undefined;
   private episodeId: string | undefined;
-  private busy = false;
+  private operation: Promise<void> = Promise.resolve();
+  private readonly running = new Set<Promise<void>>();
+  private readonly inFlight = new Set<string>();
+  private nextAgent = 0;
+  private preparing = false;
+  private stopping = false;
   private readonly budget: DailyBudget;
   private readonly timeoutMs: number;
   private readonly leaseMs: number;
@@ -112,125 +120,204 @@ export class LiveRoom {
     return this.repository.readPublicEventsAfter(episodeId, after, limit);
   }
 
-  async tick(): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
+  private async exclusive<T>(run: () => Promise<T>): Promise<T> {
+    const previous = this.operation;
+    let unlock = () => {};
+    this.operation = new Promise<void>((resolve) => {
+      unlock = resolve;
+    });
+    await previous;
     try {
-      const now = this.clock.now();
-      const episode = episodeAt(now);
-      if (this.episodeId !== episode.id) {
-        await this.release();
-        this.episodeId = episode.id;
-      }
-      this.lease = this.lease
-        ? await this.repository.renewWorkerLease(
-            episode.id,
-            this.workerId,
-            this.lease.fencingToken,
-            this.leaseMs,
-            now.getTime(),
-          )
-        : await this.repository.acquireWorkerLease(
-            episode.id,
-            this.workerId,
-            this.leaseMs,
-            now.getTime(),
-          );
-      this.diagnostics?.lease(Boolean(this.lease));
-      if (!this.lease) return;
+      return await run();
+    } finally {
+      unlock();
+    }
+  }
 
-      const initial = createOfficeWorld(episode.id, episode.startsAt);
-      const world = await restoreFromRepository<WorldState, WorldEvent>(
-        this.repository,
-        episode.id,
-        initial,
-        replayWorldEvents,
-      );
-      if (world.sequence === 0) {
-        await this.repository.saveCheckpoint(
-          {
-            version: 1,
-            episodeId: episode.id,
-            sequence: 0,
-            capturedAt: initial.updatedAt,
-            state: initial,
-          },
-          this.lease.fencingToken,
-          this.clock.now().getTime(),
-        );
-      }
-      const intervention = this.rootInterventions
-        ? await this.repository.nextRootIntervention()
-        : undefined;
-      if (intervention) {
+  tick(): Promise<void> {
+    if (this.stopping || this.preparing) return Promise.resolve();
+    this.preparing = true;
+    const task = this.runTick();
+    this.running.add(task);
+    void task.then(
+      () => this.running.delete(task),
+      () => this.running.delete(task),
+    );
+    return task;
+  }
+
+  private async runTick(): Promise<void> {
+    let agentId: string | undefined;
+    try {
+      const prepared = await this.exclusive(async () => {
         const now = this.clock.now();
-        if (episodeAt(now).id !== episode.id) return;
-        const event = {
-          version: 1 as const,
-          episodeId: episode.id,
-          eventId: `root-${intervention.sequence}`,
-          sequence: world.sequence + 1,
-          occurredAt: now.toISOString(),
-          type: 'root.intervention' as const,
-          payload: { text: intervention.text },
-        };
-        const state = applyRootIntervention(world, event);
-        await this.repository.commitEvent(
-          event,
-          state,
-          toPublicSnapshot(state),
-          this.lease.fencingToken,
-          {},
-          now.getTime(),
-          intervention,
+        const episode = episodeAt(now);
+        if (this.episodeId !== episode.id) {
+          await this.release();
+          this.episodeId = episode.id;
+          this.nextAgent = 0;
+        }
+        this.lease = this.lease
+          ? await this.repository.renewWorkerLease(
+              episode.id,
+              this.workerId,
+              this.lease.fencingToken,
+              this.leaseMs,
+              now.getTime(),
+            )
+          : await this.repository.acquireWorkerLease(
+              episode.id,
+              this.workerId,
+              this.leaseMs,
+              now.getTime(),
+            );
+        this.diagnostics?.lease(Boolean(this.lease));
+        if (!this.lease) return;
+
+        const initial = createOfficeWorld(episode.id, episode.startsAt);
+        const world = await restoreFromRepository<WorldState, WorldEvent>(
+          this.repository,
+          episode.id,
+          initial,
+          replayWorldEvents,
         );
-        this.rootDiagnostics?.record({
-          kind: 'intervention-committed',
-          queueSequence: intervention.sequence,
-          episodeId: episode.id,
-          worldSequence: event.sequence,
-        });
-        return;
-      }
-      const { step, decision } = await stepWithAgent(
-        createSimulationState(world),
-        {
-          clock: this.clock,
-          random: createSeededRandom(
-            Math.floor(Date.parse(episode.startsAt) / DAY_MS) + world.sequence,
-          ),
-          provider: this.provider,
-          budget: this.budget,
-          timeoutMs: this.timeoutMs,
-          includeRootInterventions: this.rootInterventions,
-          onDecisionTrace: (trace) =>
-            this.rootDiagnostics?.record({
-              ...trace,
+        if (world.sequence === 0) {
+          await this.repository.saveCheckpoint(
+            {
+              version: 1,
               episodeId: episode.id,
-              worldSequence: world.sequence,
-              provider: this.providerKind,
-            }),
-        },
-      );
-      if (decision && decision.reason !== 'accepted') {
-        if (this.diagnostics)
-          this.diagnostics.fallback(decision.reason, decision.detail);
-        else console.error(`Agent decision fallback: ${decision.reason}`);
+              sequence: 0,
+              capturedAt: initial.updatedAt,
+              state: initial,
+            },
+            this.lease.fencingToken,
+            this.clock.now().getTime(),
+          );
+        }
+        const intervention = this.rootInterventions
+          ? await this.repository.nextRootIntervention()
+          : undefined;
+        if (intervention) {
+          const current = this.clock.now();
+          if (episodeAt(current).id !== episode.id) return;
+          const event = {
+            version: 1 as const,
+            episodeId: episode.id,
+            eventId: `root-${intervention.sequence}`,
+            sequence: world.sequence + 1,
+            occurredAt: current.toISOString(),
+            type: 'root.intervention' as const,
+            payload: { text: intervention.text },
+          };
+          const state = applyRootIntervention(world, event);
+          await this.repository.commitEvent(
+            event,
+            state,
+            toPublicSnapshot(state),
+            this.lease.fencingToken,
+            {},
+            current.getTime(),
+            intervention,
+          );
+          this.rootDiagnostics?.record({
+            kind: 'intervention-committed',
+            queueSequence: intervention.sequence,
+            episodeId: episode.id,
+            worldSequence: event.sequence,
+          });
+          return;
+        }
+        const selected = world.agents[this.nextAgent % world.agents.length];
+        this.nextAgent += 1;
+        if (!selected || this.inFlight.has(selected.id)) return;
+        agentId = selected.id;
+        this.inFlight.add(agentId);
+        return {
+          episode,
+          world,
+          agentId,
+          fencingToken: this.lease.fencingToken,
+        };
+      }).finally(() => {
+        this.preparing = false;
+      });
+      if (!prepared) return;
+      const { episode, world, fencingToken } = prepared;
+      const selectedId = prepared.agentId;
+      let decision = await decideAgentAction(world, selectedId, {
+        clock: this.clock,
+        provider: this.provider,
+        budget: this.budget,
+        timeoutMs: this.timeoutMs,
+        includeRootInterventions: this.rootInterventions,
+        onDecisionTrace: (trace) =>
+          this.rootDiagnostics?.record({
+            ...trace,
+            episodeId: episode.id,
+            worldSequence: world.sequence,
+            provider: this.providerKind,
+          }),
+      });
+      let reflection: Awaited<ReturnType<ReflectionProvider>>;
+      if (this.reflectionProvider && decision.action.type !== 'WHISPER') {
+        const candidate = reduceWorld(
+          world,
+          { agentId: selectedId, action: decision.action },
+          this.clock.now(),
+          undefined,
+          true,
+          true,
+        );
+        if (candidate.ok) {
+          const recent = await this.repository.readPublicEventsAfter(
+            episode.id,
+            Math.max(0, candidate.event.sequence - 11),
+            10,
+          );
+          const actor = candidate.state.agents.find(
+            (agent) => agent.id === selectedId,
+          );
+          if (!actor?.dynamics)
+            throw new Error('Decision dynamics are missing');
+          reflection = await this.reflectionProvider(
+            [
+              ...recent.filter((event) => event.sequence <= world.sequence),
+              toPublicWorldEvent(candidate.event),
+            ],
+            {
+              valence: actor.dynamics.mood.valence,
+              arousal: actor.dynamics.mood.arousal,
+              rest: actor.dynamics.needs.rest,
+              connection: actor.dynamics.needs.connection,
+            },
+            (inputTokens, outputTokens) =>
+              this.rootDiagnostics?.record({
+                kind: 'provider-usage',
+                purpose: 'reflection',
+                episodeId: episode.id,
+                worldSequence: world.sequence,
+                agentId: selectedId,
+                provider: this.providerKind,
+                inputTokens,
+                outputTokens,
+                estimatedCost:
+                  inputTokens * this.budget.options.inputCostPerToken +
+                  outputTokens * this.budget.options.outputCostPerToken,
+              }),
+          );
+        }
       }
-      if (!step.result?.ok || episodeAt(this.clock.now()).id !== episode.id) {
-        this.rootDiagnostics?.record({
-          kind: 'decision-unavailable',
-          episodeId: episode.id,
-          worldSequence: world.sequence,
-        });
-        return;
-      }
-      const { event, state } = step.result;
-      if (this.reflectionProvider && event.payload.action.type !== 'WHISPER') {
+      await this.exclusive(async () => {
+        if (
+          this.episodeId !== episode.id ||
+          episodeAt(this.clock.now()).id !== episode.id ||
+          this.lease?.fencingToken !== fencingToken
+        )
+          return;
         const renewed = await this.repository.renewWorkerLease(
           episode.id,
           this.workerId,
-          this.lease.fencingToken,
+          fencingToken,
           this.leaseMs,
           this.clock.now().getTime(),
         );
@@ -240,45 +327,54 @@ export class LiveRoom {
           return;
         }
         this.lease = renewed;
-        const recent = await this.repository.readPublicEventsAfter(
+        const current = await restoreFromRepository<WorldState, WorldEvent>(
+          this.repository,
           episode.id,
-          Math.max(0, event.sequence - 11),
-          10,
+          createOfficeWorld(episode.id, episode.startsAt),
+          replayWorldEvents,
         );
-        const actor = state.agents.find(
-          (agent) => agent.id === event.payload.agentId,
+        const now = this.clock.now();
+        if (episodeAt(now).id !== episode.id) return;
+        if (decision.reason === 'accepted') {
+          decision = validateAgentAction(
+            current,
+            selectedId,
+            decision.action,
+            now,
+          );
+          if (decision.reason !== 'accepted') reflection = undefined;
+        }
+        this.rootDiagnostics?.record({
+          kind: 'decision-finished',
+          episodeId: episode.id,
+          worldSequence: current.sequence,
+          agentId: selectedId,
+          provider: this.providerKind,
+          reason: decision.reason,
+          ...(decision.detail ? { detail: decision.detail } : {}),
+          actionType: decision.action.type,
+        });
+        if (decision.reason !== 'accepted') {
+          if (this.diagnostics)
+            this.diagnostics.fallback(decision.reason, decision.detail);
+          else console.error(`Agent decision fallback: ${decision.reason}`);
+        }
+        const result = reduceWorld(
+          current,
+          { agentId: selectedId, action: decision.action },
+          now,
+          undefined,
+          true,
+          true,
         );
-        if (!actor) throw new Error('Decision actor is missing');
-        if (!actor.dynamics) throw new Error('Decision dynamics are missing');
-        const reflection = await this.reflectionProvider(
-          [...recent, toPublicWorldEvent(event)],
-          {
-            valence: actor.dynamics.mood.valence,
-            arousal: actor.dynamics.mood.arousal,
-            rest: actor.dynamics.needs.rest,
-            connection: actor.dynamics.needs.connection,
-          },
-          (inputTokens, outputTokens) =>
-            this.rootDiagnostics?.record({
-              kind: 'provider-usage',
-              purpose: 'reflection',
-              episodeId: episode.id,
-              worldSequence: event.sequence,
-              agentId: actor.id,
-              provider: this.providerKind,
-              inputTokens,
-              outputTokens,
-              estimatedCost:
-                inputTokens * this.budget.options.inputCostPerToken +
-                outputTokens * this.budget.options.outputCostPerToken,
-            }),
-        );
-        if (episodeAt(this.clock.now()).id !== episode.id) return;
+        if (!result.ok) throw new Error('Unable to apply agent decision');
+        const { event, state } = result;
         if (reflection) {
           const update = event.payload.characterUpdates?.find(
-            (item) => item.agentId === actor.id,
+            (item) => item.agentId === selectedId,
           );
-          if (!update || !actor.dynamics)
+          const actor = state.agents.find((agent) => agent.id === selectedId);
+          if (!update || !actor?.dynamics)
             throw new Error('Decision dynamics are missing');
           const moods = {
             calm: { valence: 0, arousal: 20 },
@@ -294,45 +390,45 @@ export class LiveRoom {
           update.dynamics.mood = { ...moods[reflection.mood] };
           actor.dynamics = structuredClone(update.dynamics);
         }
-      }
-      await this.repository.commitEvent(
-        event,
-        state,
-        toPublicSnapshot(state),
-        this.lease.fencingToken,
-        {},
-        this.clock.now().getTime(),
-      );
-      this.rootDiagnostics?.record({
-        kind: 'action-committed',
-        episodeId: episode.id,
-        worldSequence: event.sequence,
-        agentId: event.payload.agentId,
-        actionType: event.payload.action.type,
-      });
-      if (decision?.reason === 'accepted') {
-        this.diagnostics?.accepted(
-          this.providerKind,
-          episode.id,
-          event.sequence,
-        );
-      }
-      await this.repository.saveCheckpoint(
-        {
-          version: 1,
-          episodeId: episode.id,
-          sequence: state.sequence,
-          capturedAt: state.updatedAt,
+        await this.repository.commitEvent(
+          event,
           state,
-        },
-        this.lease.fencingToken,
-        this.clock.now().getTime(),
-      );
+          toPublicSnapshot(state),
+          this.lease.fencingToken,
+          {},
+          this.clock.now().getTime(),
+        );
+        this.rootDiagnostics?.record({
+          kind: 'action-committed',
+          episodeId: episode.id,
+          worldSequence: event.sequence,
+          agentId: event.payload.agentId,
+          actionType: event.payload.action.type,
+        });
+        if (decision.reason === 'accepted') {
+          this.diagnostics?.accepted(
+            this.providerKind,
+            episode.id,
+            event.sequence,
+          );
+        }
+        await this.repository.saveCheckpoint(
+          {
+            version: 1,
+            episodeId: episode.id,
+            sequence: state.sequence,
+            capturedAt: state.updatedAt,
+            state,
+          },
+          this.lease.fencingToken,
+          this.clock.now().getTime(),
+        );
+      });
     } catch (error) {
       this.rootDiagnostics?.record({ kind: 'worker-error' });
       throw error;
     } finally {
-      this.busy = false;
+      if (agentId) this.inFlight.delete(agentId);
     }
   }
 
@@ -349,7 +445,8 @@ export class LiveRoom {
   }
 
   async stop() {
-    while (this.busy) await new Promise((resolve) => setTimeout(resolve, 10));
-    await this.release();
+    this.stopping = true;
+    await Promise.allSettled([...this.running]);
+    await this.exclusive(() => this.release());
   }
 }

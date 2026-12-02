@@ -18,6 +18,21 @@ export class PublicEventCursor {
   }
 }
 
+export class LivePlaybackBacklog {
+  private pending = 0;
+  private readonly limit = 20;
+
+  add(sequence: number, snapshotSequence: number): boolean {
+    if (sequence <= snapshotSequence) return true;
+    this.pending += 1;
+    return this.pending <= this.limit;
+  }
+
+  complete(sequence: number, snapshotSequence: number): void {
+    if (sequence > snapshotSequence) this.pending -= 1;
+  }
+}
+
 export function describePublicEvent(
   event: PublicWorldEvent,
   names: ReadonlyMap<string, string>,
