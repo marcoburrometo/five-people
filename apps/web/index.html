@@ -11,6 +11,7 @@
         <h1>Five People</h1>
         <p id="episode">Connecting to the local room...</p>
         <p id="status" role="status">Connecting</p>
+        <p id="simulation-state">Simulation status unavailable.</p>
         <section class="account" aria-labelledby="account-heading">
           <h2 id="account-heading">Spectator account</h2>
           <div id="account-guest">
@@ -43,9 +44,16 @@
             <button id="sign-out" type="button">Sign out</button>
           </div>
           <div id="root-controls" hidden>
+            <section class="simulation-control" aria-labelledby="simulation-control-heading">
+              <h3 id="simulation-control-heading">Simulation control</h3>
+              <p>Pause decisions and queued suggestions without resetting the story.</p>
+              <button id="simulation-toggle" type="button" disabled>Loading simulation status...</button>
+              <p id="simulation-control-status" role="status"></p>
+            </section>
             <form id="root-form">
               <label for="root-text">Local root story suggestion</label>
               <textarea id="root-text" name="text" maxlength="500" required></textarea>
+              <a class="scene-catalog-link" href="#supported-scene">See what can appear in the scene</a>
               <button type="submit">Add to queue</button>
             </form>
             <p>Queued text is visible to everyone and is not moderated. Local testing only; use fictional test data. If Gemini is enabled, suggestions are sent to Google and generated dialogue may reveal details. The offline provider reacts without interpreting the text.</p>
@@ -66,11 +74,44 @@
         </section>
       </header>
       <div class="room-layout">
-        <div id="room"></div>
+        <div class="room-stage">
+          <div id="room"></div>
+          <section class="scene-context" aria-labelledby="scene-context-heading">
+            <div class="scene-context-heading">
+              <h2 id="scene-context-heading">In the room</h2>
+              <span>Public scene</span>
+            </div>
+            <ul id="scene-conditions" aria-label="Current scene conditions">
+              <li>Loading scene...</li>
+            </ul>
+            <div class="scene-context-details">
+              <div>
+                <h3 class="scene-detail-label">Last public dialogue</h3>
+                <p id="scene-dialogue">Loading public events...</p>
+              </div>
+              <div>
+                <h3 class="scene-detail-label">Last visible action</h3>
+                <p id="scene-action">Loading public events...</p>
+              </div>
+            </div>
+          </section>
+        </div>
         <section class="history" aria-labelledby="history-heading">
           <h2 id="history-heading">Episode history</h2>
           <p id="history-status" role="status">Waiting for the room...</p>
           <ol id="history-list" aria-label="Public episode events"></ol>
+          <section class="recap" aria-labelledby="recap-heading">
+            <h3 id="recap-heading">Episode recap</h3>
+            <p id="recap-status">Waiting for the room...</p>
+            <div class="recap-group">
+              <h4>Scene developments</h4>
+              <ul id="recap-developments"></ul>
+            </div>
+            <div class="recap-group">
+              <h4>Recent interactions</h4>
+              <ul id="recap-interactions"></ul>
+            </div>
+          </section>
         </section>
       </div>
       <section class="suggestions" aria-labelledby="suggestions-heading">
@@ -78,6 +119,28 @@
         <p>Root suggestions are applied in order, at least 30 seconds apart. Characters may react in their own way.</p>
         <p id="suggestions-status" role="status">Loading queue...</p>
         <ol id="suggestions-list" aria-label="Pending suggestions"></ol>
+        <section id="supported-scene" class="scene-catalog" aria-labelledby="supported-scene-heading">
+          <h3 id="supported-scene-heading">What can appear in the scene</h3>
+          <dl>
+            <div>
+              <dt>Passive figures</dt>
+              <dd>Dogs and puppies, cats and kittens, visitors</dd>
+            </div>
+            <div>
+              <dt>Furniture</dt>
+              <dd>Chairs, tables, doors, beds, desks</dd>
+            </div>
+            <div>
+              <dt>Objects</dt>
+              <dd>Phones, plants, boxes, books, computers, cups, lamps, balls</dd>
+            </div>
+            <div>
+              <dt>Conditions</dt>
+              <dd>Fire, smoke, normal or outage lighting, clear skies, rain, storms and snow</dd>
+            </div>
+          </dl>
+          <p>Animals and visitors are passive, not autonomous agents. A suggestion may produce at most one supported scene change; other developments may not appear visually.</p>
+        </section>
       </section>
       <section class="cast" aria-labelledby="cast-heading">
         <h2 id="cast-heading">Meet the characters</h2>
@@ -94,6 +157,22 @@
         <ol id="root-diagnostics-list" aria-label="Recent root diagnostics"></ol>
       </section>
     </main>
+    <aside class="room-stats" aria-label="Live room statistics">
+      <dl>
+        <div>
+          <dt>Simulation uptime</dt>
+          <dd id="stat-uptime" title="Time since the local simulation worker started">Unavailable</dd>
+        </div>
+        <div>
+          <dt>Viewing now</dt>
+          <dd id="stat-viewers" title="Active room connections; multiple tabs count separately">Unavailable</dd>
+        </div>
+        <div>
+          <dt>Contributors</dt>
+          <dd id="stat-contributors" title="Distinct people who submitted a local suggestion">Unavailable</dd>
+        </div>
+      </dl>
+    </aside>
     <script type="module" src="/src/live.ts"></script>
   </body>
 </html>

@@ -39,8 +39,32 @@ const QueuedInterventionSchema = RootInterventionRequestSchema.extend({
 export type QueuedIntervention = z.infer<typeof QueuedInterventionSchema>;
 type PublicEpisode = z.infer<typeof PublicEpisodeSchema>;
 const SUGGESTION_INTERVAL_MS = 30_000;
+const DirectorQueueSchema = z
+  .object({
+    lastEnqueued: z.number().int().nonnegative(),
+    lastApplied: z.number().int().nonnegative(),
+    lastSignalAt: z.number().int().nonnegative().optional(),
+  })
+  .strict()
+  .refine((value) => value.lastApplied <= value.lastEnqueued);
+const DirectorJobSchema = z
+  .object({
+    sequence: z.number().int().positive(),
+    source: z.enum(['root', 'speech']),
+    text: z.string().min(1).max(500),
+  })
+  .strict();
+export type DirectorJob = z.infer<typeof DirectorJobSchema>;
 
 const ActiveEpisodeSchema = z.object({ episode: PublicEpisodeSchema }).strict();
+const SimulationControlStateSchema = z
+  .object({ running: z.boolean(), revision: z.number().int().nonnegative() })
+  .strict();
+function simulationControlState(value: unknown) {
+  return value === undefined
+    ? { running: true, revision: 0 }
+    : SimulationControlStateSchema.parse(value);
+}
 const RestartOperationSchema = RootEpisodeRestartRequestSchema.extend({
   userId: z.string().min(1).max(128),
   episodeId: z.string().min(1).max(128),
@@ -88,6 +112,7 @@ export interface WorkerLease {
   workerId: string | null;
   fencingToken: number;
   expiresAt: number;
+  controlRevision?: number;
 }
 
 export interface FencedSimulationRepository
@@ -182,12 +207,15 @@ function assertLease(
   lease: WorkerLease | undefined,
   fencingToken: number,
   now: number,
+  control?: { running: boolean; revision: number },
 ): void {
   if (
     !lease ||
     lease.fencingToken !== fencingToken ||
     lease.workerId === null ||
-    lease.expiresAt <= now
+    lease.expiresAt <= now ||
+    (control !== undefined &&
+      (!control.running || (lease.controlRevision ?? 0) !== control.revision))
   ) {
     throw new Error('Worker lease is expired or has been fenced');
   }
@@ -242,6 +270,27 @@ export class FirestoreSimulationRepository
     const data = snapshot.data();
     if (liveEpisodeId(data, now) === defaultEpisode.id) return defaultEpisode;
     return ActiveEpisodeSchema.parse(data).episode;
+  }
+
+  async simulationControl(): Promise<{ running: boolean }> {
+    const snapshot = await this.firestore
+      .collection('liveRoom')
+      .doc('control')
+      .get();
+    return { running: simulationControlState(snapshot.data()).running };
+  }
+
+  async setSimulationRunning(running: boolean): Promise<{ running: boolean }> {
+    if (typeof running !== 'boolean')
+      throw new TypeError('Invalid simulation state');
+    const ref = this.firestore.collection('liveRoom').doc('control');
+    return this.firestore.runTransaction(async (transaction) => {
+      const state = simulationControlState((await transaction.get(ref)).data());
+      if (state.running !== running) {
+        transaction.set(ref, { running, revision: state.revision + 1 });
+      }
+      return { running };
+    });
   }
 
   async restartLiveEpisode(
@@ -361,6 +410,18 @@ export class FirestoreSimulationRepository
         },
       );
       if (event) {
+        if (event.type !== 'root.intervention')
+          throw new TypeError('Invalid restart intervention');
+        const directorRef = episodeRef.collection('director').doc('state');
+        transaction.create(directorRef, { lastEnqueued: 1, lastApplied: 0 });
+        transaction.create(
+          directorRef.collection('jobs').doc(checkpointId(1)),
+          {
+            sequence: 1,
+            source: 'root',
+            text: event.payload.text,
+          },
+        );
         transaction.create(
           episodeRef
             .collection('events')
@@ -415,6 +476,7 @@ export class FirestoreSimulationRepository
     privateAgentStates: Readonly<Record<string, unknown>> = {},
     now = Date.now(),
     intervention?: QueuedIntervention,
+    director?: { job?: DirectorJob; signal?: string },
   ): Promise<boolean> {
     const validEvent = WorldEventSchema.parse(event);
     const validState = WorldStateSchema.parse(state);
@@ -504,6 +566,10 @@ export class FirestoreSimulationRepository
             .collection('entries')
             .doc(checkpointId(intervention.sequence))
         : undefined;
+      const directorRef = episode.collection('director').doc('state');
+      const needsDirector = Boolean(
+        intervention || director?.job || director?.signal,
+      );
       const [
         episodeSnapshot,
         eventSnapshot,
@@ -511,6 +577,9 @@ export class FirestoreSimulationRepository
         queueSnapshot,
         entrySnapshot,
         activeSnapshot,
+        directorSnapshot,
+        directorJobSnapshot,
+        controlSnapshot,
       ] = await Promise.all([
         transaction.get(episode),
         transaction.get(eventRef),
@@ -520,6 +589,21 @@ export class FirestoreSimulationRepository
         this.enforceCurrentEpisode
           ? transaction.get(
               this.firestore.collection('liveRoom').doc('current'),
+            )
+          : Promise.resolve(undefined),
+        needsDirector
+          ? transaction.get(directorRef)
+          : Promise.resolve(undefined),
+        director?.job
+          ? transaction.get(
+              directorRef
+                .collection('jobs')
+                .doc(checkpointId(director.job.sequence)),
+            )
+          : Promise.resolve(undefined),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('control'),
             )
           : Promise.resolve(undefined),
       ]);
@@ -532,6 +616,9 @@ export class FirestoreSimulationRepository
         leaseSnapshot.data() as WorkerLease | undefined,
         fencingToken,
         now,
+        this.enforceCurrentEpisode
+          ? simulationControlState(controlSnapshot?.data())
+          : undefined,
       );
       if (eventSnapshot.exists) {
         const storedEvent = WorldEventSchema.parse(eventSnapshot.data());
@@ -555,6 +642,52 @@ export class FirestoreSimulationRepository
           lastApplied: intervention.sequence,
           lastAppliedAt: now,
         });
+      }
+      if (needsDirector) {
+        const queue = directorSnapshot?.exists
+          ? DirectorQueueSchema.parse(directorSnapshot.data())
+          : { lastEnqueued: 0, lastApplied: 0 };
+        if (director?.job) {
+          const job = DirectorJobSchema.parse(directorJobSnapshot?.data());
+          if (
+            queue.lastApplied + 1 !== job.sequence ||
+            !structurallyEqual(job, director.job) ||
+            validEvent.type !== 'world.context_changed'
+          )
+            throw new Error('Director job changed');
+          transaction.set(directorRef, {
+            ...queue,
+            lastApplied: job.sequence,
+          });
+          transaction.create(
+            directorRef.collection('outcomes').doc(checkpointId(job.sequence)),
+            { outcome: 'applied', at: now },
+          );
+        } else {
+          const text = intervention?.text ?? director?.signal;
+          if (!text) throw new Error('Director trigger is missing');
+          const isSignal = intervention === undefined;
+          if (
+            !isSignal ||
+            queue.lastSignalAt === undefined ||
+            now >= queue.lastSignalAt + 30_000
+          ) {
+            const job = DirectorJobSchema.parse({
+              sequence: queue.lastEnqueued + 1,
+              source: isSignal ? 'speech' : 'root',
+              text,
+            });
+            transaction.set(directorRef, {
+              ...queue,
+              lastEnqueued: job.sequence,
+              ...(isSignal ? { lastSignalAt: now } : {}),
+            });
+            transaction.create(
+              directorRef.collection('jobs').doc(checkpointId(job.sequence)),
+              job,
+            );
+          }
+        }
       }
 
       const latestSequence = episodeSnapshot.data()?.latestSequence ?? 0;
@@ -644,6 +777,89 @@ export class FirestoreSimulationRepository
     });
   }
 
+  async nextDirectorJob(episodeId: string): Promise<DirectorJob | undefined> {
+    const ref = this.episodeRef(episodeId).collection('director').doc('state');
+    const snapshot = await ref.get();
+    if (!snapshot.exists) return undefined;
+    const queue = DirectorQueueSchema.parse(snapshot.data());
+    if (queue.lastApplied === queue.lastEnqueued) return undefined;
+    return DirectorJobSchema.parse(
+      (
+        await ref
+          .collection('jobs')
+          .doc(checkpointId(queue.lastApplied + 1))
+          .get()
+      ).data(),
+    );
+  }
+
+  async finishDirectorJob(
+    episodeId: string,
+    jobValue: DirectorJob,
+    fencingToken: number,
+    now: number,
+    outcome:
+      | 'none'
+      | 'unsupported'
+      | 'budget'
+      | 'timeout'
+      | 'provider-error'
+      | 'invalid-output'
+      | 'invalid-usage'
+      | 'invalid-action',
+  ): Promise<void> {
+    const job = DirectorJobSchema.parse(jobValue);
+    const episode = this.episodeRef(episodeId);
+    const ref = episode.collection('director').doc('state');
+    await this.firestore.runTransaction(async (transaction) => {
+      const [
+        queueSnapshot,
+        jobSnapshot,
+        leaseSnapshot,
+        activeSnapshot,
+        controlSnapshot,
+      ] = await Promise.all([
+        transaction.get(ref),
+        transaction.get(ref.collection('jobs').doc(checkpointId(job.sequence))),
+        transaction.get(episode.collection('leases').doc('simulation')),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('current'),
+            )
+          : Promise.resolve(undefined),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('control'),
+            )
+          : Promise.resolve(undefined),
+      ]);
+      if (
+        this.enforceCurrentEpisode &&
+        liveEpisodeId(activeSnapshot?.data(), now) !== episodeId
+      )
+        throw new Error('Episode is no longer active');
+      assertLease(
+        leaseSnapshot.data() as WorkerLease | undefined,
+        fencingToken,
+        now,
+        this.enforceCurrentEpisode
+          ? simulationControlState(controlSnapshot?.data())
+          : undefined,
+      );
+      const queue = DirectorQueueSchema.parse(queueSnapshot.data());
+      if (
+        queue.lastApplied + 1 !== job.sequence ||
+        !structurallyEqual(DirectorJobSchema.parse(jobSnapshot.data()), job)
+      )
+        throw new Error('Director job changed');
+      transaction.update(ref, { lastApplied: job.sequence });
+      transaction.create(
+        ref.collection('outcomes').doc(checkpointId(job.sequence)),
+        { outcome, at: now },
+      );
+    });
+  }
+
   async nextRootIntervention(
     now = Date.now(),
   ): Promise<QueuedIntervention | undefined> {
@@ -707,6 +923,37 @@ export class FirestoreSimulationRepository
               ).toISOString(),
       });
     });
+  }
+
+  async countSuggestionContributors(): Promise<number> {
+    const [operations, restarts] = await Promise.all([
+      this.firestore
+        .collection('rootInterventionQueue')
+        .doc('state')
+        .collection('operations')
+        .select('userId')
+        .get(),
+      this.firestore
+        .collection('liveRoom')
+        .doc('current')
+        .collection('restarts')
+        .select('userId', 'text')
+        .get(),
+    ]);
+    const contributor = z.object({ userId: z.string().min(1).max(128) });
+    const restart = contributor.extend({
+      text: RootInterventionRequestSchema.shape.text.optional(),
+    });
+    const users = new Set(
+      operations.docs.map(
+        (document) => contributor.parse(document.data()).userId,
+      ),
+    );
+    for (const document of restarts.docs) {
+      const operation = restart.parse(document.data());
+      if (operation.text !== undefined) users.add(operation.userId);
+    }
+    return users.size;
   }
 
   async readEventsAfter(
@@ -810,6 +1057,7 @@ export class FirestoreSimulationRepository
         checkpointSnapshot,
         leaseSnapshot,
         activeSnapshot,
+        controlSnapshot,
       ] = await Promise.all([
         transaction.get(episode),
         transaction.get(checkpointRef),
@@ -817,6 +1065,11 @@ export class FirestoreSimulationRepository
         this.enforceCurrentEpisode
           ? transaction.get(
               this.firestore.collection('liveRoom').doc('current'),
+            )
+          : Promise.resolve(undefined),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('control'),
             )
           : Promise.resolve(undefined),
       ]);
@@ -829,6 +1082,9 @@ export class FirestoreSimulationRepository
         leaseSnapshot.data() as WorkerLease | undefined,
         fencingToken,
         now,
+        this.enforceCurrentEpisode
+          ? simulationControlState(controlSnapshot?.data())
+          : undefined,
       );
       const episodeData = episodeSnapshot.data();
       const latestSequence = episodeData?.latestSequence ?? 0;
@@ -905,11 +1161,16 @@ export class FirestoreSimulationRepository
       .doc('simulation');
 
     return this.firestore.runTransaction(async (transaction) => {
-      const [snapshot, activeSnapshot] = await Promise.all([
+      const [snapshot, activeSnapshot, controlSnapshot] = await Promise.all([
         transaction.get(leaseRef),
         this.enforceCurrentEpisode
           ? transaction.get(
               this.firestore.collection('liveRoom').doc('current'),
+            )
+          : Promise.resolve(undefined),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('control'),
             )
           : Promise.resolve(undefined),
       ]);
@@ -919,13 +1180,23 @@ export class FirestoreSimulationRepository
       )
         return undefined;
       const current = snapshot.data() as WorkerLease | undefined;
-      if (current && current.workerId !== null && current.expiresAt > now) {
+      const control = this.enforceCurrentEpisode
+        ? simulationControlState(controlSnapshot?.data())
+        : undefined;
+      if (control && !control.running) return undefined;
+      if (
+        current &&
+        current.workerId !== null &&
+        current.expiresAt > now &&
+        (!control || (current.controlRevision ?? 0) === control.revision)
+      ) {
         return undefined;
       }
       const lease: WorkerLease = {
         workerId,
         fencingToken: (current?.fencingToken ?? 0) + 1,
         expiresAt: now + durationMs,
+        ...(control ? { controlRevision: control.revision } : {}),
       };
       transaction.set(leaseRef, lease);
       return lease;
@@ -945,11 +1216,16 @@ export class FirestoreSimulationRepository
       .doc('simulation');
 
     return this.firestore.runTransaction(async (transaction) => {
-      const [snapshot, activeSnapshot] = await Promise.all([
+      const [snapshot, activeSnapshot, controlSnapshot] = await Promise.all([
         transaction.get(leaseRef),
         this.enforceCurrentEpisode
           ? transaction.get(
               this.firestore.collection('liveRoom').doc('current'),
+            )
+          : Promise.resolve(undefined),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('control'),
             )
           : Promise.resolve(undefined),
       ]);
@@ -959,11 +1235,17 @@ export class FirestoreSimulationRepository
       )
         return undefined;
       const current = snapshot.data() as WorkerLease | undefined;
+      const control = this.enforceCurrentEpisode
+        ? simulationControlState(controlSnapshot?.data())
+        : undefined;
       if (
         !current ||
         current.workerId !== workerId ||
         current.fencingToken !== fencingToken ||
-        current.expiresAt <= now
+        current.expiresAt <= now ||
+        (control !== undefined &&
+          (!control.running ||
+            (current.controlRevision ?? 0) !== control.revision))
       ) {
         return undefined;
       }

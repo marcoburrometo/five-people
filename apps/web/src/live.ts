@@ -1,8 +1,14 @@
 import {
   PublicRoomSchema,
+  PublicRoomStatsSchema,
   PublicSuggestionQueueSchema,
   PublicWorldEventSchema,
 } from '@five-people/contracts';
+import {
+  ROOM_TILE_SIZE,
+  SCENE_HORIZONTAL_PADDING,
+  SCENE_VERTICAL_PADDING,
+} from '@five-people/game-engine';
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
 import { initializeAccountUi } from './account.js';
 import {
@@ -12,12 +18,59 @@ import {
 } from './characters.js';
 import {
   describePublicEvent,
+  EpisodeRecap,
   LivePlaybackBacklog,
+  LiveSceneContext,
   PublicEventCursor,
+  showInHistory,
 } from './history.js';
+import { formatWorkerUptime } from './stats.js';
 import './live.css';
 
 initializeAccountUi();
+const uptimeStat = document.querySelector<HTMLElement>('#stat-uptime');
+const viewersStat = document.querySelector<HTMLElement>('#stat-viewers');
+const contributorsStat =
+  document.querySelector<HTMLElement>('#stat-contributors');
+if (!uptimeStat || !viewersStat || !contributorsStat)
+  throw new Error('Room statistics elements are missing');
+const statsElements = {
+  uptime: uptimeStat,
+  viewers: viewersStat,
+  contributors: contributorsStat,
+};
+let workerStartedAt: string | undefined;
+let statsLoading = false;
+const renderUptime = () => {
+  statsElements.uptime.textContent = workerStartedAt
+    ? formatWorkerUptime(workerStartedAt, Date.now())
+    : 'Unavailable';
+};
+async function refreshStats() {
+  if (statsLoading) return;
+  statsLoading = true;
+  try {
+    const response = await fetch('/api/stats', { cache: 'no-store' });
+    if (!response.ok)
+      throw new Error(`Room statistics HTTP ${response.status}`);
+    const stats = PublicRoomStatsSchema.parse(await response.json());
+    workerStartedAt = stats.workerStartedAt;
+    statsElements.viewers.textContent = stats.viewers.toLocaleString();
+    statsElements.contributors.textContent =
+      stats.contributors.toLocaleString();
+  } catch (error) {
+    console.error('Room statistics unavailable:', error);
+    workerStartedAt = undefined;
+    statsElements.viewers.textContent = 'Unavailable';
+    statsElements.contributors.textContent = 'Unavailable';
+  } finally {
+    renderUptime();
+    statsLoading = false;
+  }
+}
+void refreshStats();
+setInterval(() => void refreshStats(), 5000);
+setInterval(renderUptime, 1000);
 const suggestionList =
   document.querySelector<HTMLOListElement>('#suggestions-list');
 const suggestionStatus = document.querySelector<HTMLElement>(
@@ -74,17 +127,34 @@ const episodeLabel = document.querySelector<HTMLElement>('#episode');
 const status = document.querySelector<HTMLElement>('#status');
 const historyList = document.querySelector<HTMLOListElement>('#history-list');
 const historyStatus = document.querySelector<HTMLElement>('#history-status');
+const recapStatus = document.querySelector<HTMLElement>('#recap-status');
+const recapDevelopments = document.querySelector<HTMLUListElement>(
+  '#recap-developments',
+);
+const recapInteractions = document.querySelector<HTMLUListElement>(
+  '#recap-interactions',
+);
 const castList = document.querySelector<HTMLElement>('#cast-list');
 const characterDetails =
   document.querySelector<HTMLElement>('#character-details');
+const sceneConditions =
+  document.querySelector<HTMLUListElement>('#scene-conditions');
+const sceneDialogue = document.querySelector<HTMLElement>('#scene-dialogue');
+const sceneAction = document.querySelector<HTMLElement>('#scene-action');
 if (
   !parent ||
   !episodeLabel ||
   !status ||
   !historyList ||
   !historyStatus ||
+  !recapStatus ||
+  !recapDevelopments ||
+  !recapInteractions ||
   !castList ||
-  !characterDetails
+  !characterDetails ||
+  !sceneConditions ||
+  !sceneDialogue ||
+  !sceneAction
 )
   throw new Error('Room elements are missing');
 const roomElement = parent;
@@ -92,8 +162,14 @@ const episodeElement = episodeLabel;
 const statusElement = status;
 const historyElement = historyList;
 const historyStatusElement = historyStatus;
+const recapStatusElement = recapStatus;
+const recapDevelopmentsElement = recapDevelopments;
+const recapInteractionsElement = recapInteractions;
 const castElement = castList;
 const detailsElement = characterDetails;
+const conditionsElement = sceneConditions;
+const dialogueElement = sceneDialogue;
+const actionElement = sceneAction;
 const delay = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -108,9 +184,13 @@ async function run() {
       const { snapshot, episode } = PublicRoomSchema.parse(
         await response.json(),
       );
+      roomElement.style.aspectRatio = `${snapshot.map.width * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING} / ${snapshot.map.height * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING}`;
       episodeElement.dataset.episodeId = episode.id;
       episodeElement.textContent = `${episode.scenario} · ${snapshot.episodeId} · ends ${episode.endsAt}`;
       historyElement.replaceChildren();
+      recapDevelopmentsElement.replaceChildren();
+      recapInteractionsElement.replaceChildren();
+      recapStatusElement.textContent = 'Loading public events...';
       historyStatusElement.textContent =
         snapshot.sequence === 0
           ? 'No events yet.'
@@ -209,6 +289,31 @@ async function run() {
         scene = game.scene.getScene('FivePeopleRoom') as RoomScene | undefined;
       }
       const cursor = new PublicEventCursor(snapshot.episodeId);
+      const recap = new EpisodeRecap();
+      const sceneContext = new LiveSceneContext(snapshot);
+      const renderSceneContext = () => {
+        const view = sceneContext.view();
+        conditionsElement.replaceChildren(
+          ...view.conditions.map((condition) => {
+            const item = document.createElement('li');
+            item.textContent = condition;
+            return item;
+          }),
+        );
+        const loading = cursor.sequence < snapshot.sequence;
+        dialogueElement.textContent = view.dialogue
+          ? `#${view.dialogue.sequence} · ${describePublicEvent(view.dialogue, names)}`
+          : loading
+            ? 'Loading public events...'
+            : 'No public dialogue yet.';
+        actionElement.textContent = view.action
+          ? `#${view.action.sequence} · ${describePublicEvent(view.action, names)}`
+          : loading
+            ? 'Loading public events...'
+            : 'No visible action yet.';
+      };
+      renderSceneContext();
+      let visibleEvents = 0;
       let pending: HTMLLIElement[] = [];
       const flushHistory = () => {
         historyTimer = undefined;
@@ -225,8 +330,42 @@ async function run() {
         historyStatusElement.textContent =
           cursor.sequence < snapshot.sequence
             ? `Loading earlier events (${cursor.sequence} of ${snapshot.sequence})...`
-            : `${cursor.sequence} public events`;
+            : `${visibleEvents} shown · ${cursor.sequence} public events processed`;
+        const loading = cursor.sequence < snapshot.sequence;
+        recapStatusElement.textContent = loading
+          ? 'Loading earlier events; recap may be incomplete.'
+          : 'Latest public highlights, updated live.';
+        const highlights = recap.highlights();
+        renderSceneContext();
+        const renderHighlights = (
+          list: HTMLUListElement,
+          events: typeof highlights.developments,
+          emptyText: string,
+        ) => {
+          const entries = events.map((event) => {
+            const item = document.createElement('li');
+            item.textContent = `#${event.sequence} · ${describePublicEvent(event, names)}`;
+            return item;
+          });
+          if (entries.length === 0) {
+            const empty = document.createElement('li');
+            empty.textContent = loading ? 'Loading...' : emptyText;
+            entries.push(empty);
+          }
+          list.replaceChildren(...entries);
+        };
+        renderHighlights(
+          recapDevelopmentsElement,
+          highlights.developments,
+          'No scene developments recorded yet.',
+        );
+        renderHighlights(
+          recapInteractionsElement,
+          highlights.interactions,
+          'No public interactions recorded yet.',
+        );
       };
+      if (snapshot.sequence === 0) flushHistory();
       let reset = false;
       while (!reset) {
         statusElement.textContent = 'Connecting...';
@@ -263,10 +402,15 @@ async function run() {
             .then(async () => {
               if (reset) return;
               if (!cursor.accept(event)) return;
-              const entry = document.createElement('li');
-              const timestamp = new Date(event.occurredAt).toISOString();
-              entry.textContent = `#${event.sequence} · ${timestamp} · ${describePublicEvent(event, names)}`;
-              pending.push(entry);
+              recap.add(event);
+              sceneContext.add(event, event.sequence > snapshot.sequence);
+              if (showInHistory(event)) {
+                const entry = document.createElement('li');
+                const timestamp = new Date(event.occurredAt).toISOString();
+                entry.textContent = `#${event.sequence} · ${timestamp} · ${describePublicEvent(event, names)}`;
+                pending.push(entry);
+                visibleEvents += 1;
+              }
               if (historyTimer === undefined)
                 historyTimer = setTimeout(flushHistory, 50);
               if (event.sequence > snapshot.sequence) {
@@ -299,6 +443,7 @@ async function run() {
     } catch (error) {
       console.error('Room unavailable:', error);
       statusElement.textContent = 'Room unavailable; retrying...';
+      recapStatusElement.textContent = 'Room unavailable; retrying...';
       await delay(1000);
     } finally {
       if (historyTimer !== undefined) clearTimeout(historyTimer);

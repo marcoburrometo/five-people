@@ -21,6 +21,7 @@ export const RootDiagnosticSchema = z
       'action-committed',
       'decision-unavailable',
       'worker-error',
+      'director-finished',
     ]),
     queueSequence: z.number().int().positive().optional(),
     queueError: z
@@ -30,7 +31,7 @@ export const RootDiagnosticSchema = z
     worldSequence: z.number().int().nonnegative().optional(),
     agentId: AgentIdSchema.optional(),
     provider: z.enum(['fake', 'gemini']).optional(),
-    purpose: z.enum(['reflection']).optional(),
+    purpose: z.enum(['reflection', 'director']).optional(),
     suggestionsInContext: z.number().int().min(0).max(100).optional(),
     reason: z
       .enum([
@@ -43,6 +44,7 @@ export const RootDiagnosticSchema = z
         'invalid-output',
         'invalid-action',
         'private-suggestion',
+        'unsupported',
       ])
       .optional(),
     detail: z.string().max(200).optional(),
@@ -118,18 +120,39 @@ export const PublicThoughtSchema = z.enum([
   'positive',
   'calm',
 ]);
+const PublicReflectionTextSchema = z
+  .string()
+  .refine(
+    (text) =>
+      [...text].every((char) => {
+        const code = char.charCodeAt(0);
+        return code >= 32 && (code < 127 || code > 159);
+      }),
+    'Control characters are not allowed',
+  )
+  .trim()
+  .min(1)
+  .max(240);
 export const PublicReflectionDecisionSchema = z
   .object({
-    thought: PublicThoughtSchema,
+    text: PublicReflectionTextSchema,
     mood: z.enum(['calm', 'alert', 'tense', 'low', 'positive']),
   })
   .strict();
-export const PublicReflectionSchema = z
-  .object({
-    thought: PublicThoughtSchema,
-    basedOnSequence: z.number().int().positive(),
-  })
-  .strict();
+export const PublicReflectionSchema = z.union([
+  z
+    .object({
+      thought: PublicThoughtSchema,
+      basedOnSequence: z.number().int().positive(),
+    })
+    .strict(),
+  z
+    .object({
+      text: PublicReflectionTextSchema,
+      basedOnSequence: z.number().int().positive(),
+    })
+    .strict(),
+]);
 
 export const CharacterConditionSchema = z
   .object({
@@ -235,8 +258,23 @@ export const MapObjectKindSchema = z.enum([
   'desk',
   'phone',
   'plant',
+  'dog',
+  'cat',
+  'person',
+  'box',
+  'book',
+  'computer',
+  'cup',
+  'lamp',
+  'ball',
   'other',
 ]);
+
+export function isSceneCharacterKind(
+  kind: z.infer<typeof MapObjectKindSchema>,
+): boolean {
+  return kind === 'dog' || kind === 'cat' || kind === 'person';
+}
 
 export const MapObjectSchema = z
   .object({
@@ -245,6 +283,51 @@ export const MapObjectSchema = z
     position: PositionSchema,
   })
   .strict();
+
+export const EnvironmentSchema = z
+  .object({
+    weather: z.enum(['clear', 'rain', 'storm', 'snow']),
+    lighting: z.enum(['normal', 'outage']),
+    fire: PositionSchema.nullable(),
+    smoke: z.boolean(),
+  })
+  .strict();
+
+export const SceneChangeSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('fire'),
+      position: PositionSchema.nullable(),
+      smoke: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('lighting'),
+      lighting: EnvironmentSchema.shape.lighting,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('weather'),
+      weather: EnvironmentSchema.shape.weather,
+    })
+    .strict(),
+  z.object({ type: z.literal('add-object'), object: MapObjectSchema }).strict(),
+  z
+    .object({ type: z.literal('remove-object'), objectId: ObjectIdSchema })
+    .strict(),
+]);
+export type Environment = z.infer<typeof EnvironmentSchema>;
+export type SceneChange = z.infer<typeof SceneChangeSchema>;
+export const DirectorOutputSchema = z.discriminatedUnion('outcome', [
+  z
+    .object({ outcome: z.literal('change'), change: SceneChangeSchema })
+    .strict(),
+  z.object({ outcome: z.literal('unsupported') }).strict(),
+  z.object({ outcome: z.literal('none') }).strict(),
+]);
+export type DirectorOutput = z.infer<typeof DirectorOutputSchema>;
 
 function isWithinMap(
   position: z.infer<typeof PositionSchema>,
@@ -262,6 +345,7 @@ export const WorldStateSchema = z
     map: MapSchema,
     agents: z.array(AgentStateSchema).length(5),
     objects: z.array(MapObjectSchema),
+    environment: EnvironmentSchema.optional(),
   })
   .strict()
   .superRefine((world, context) => {
@@ -310,6 +394,16 @@ export const WorldStateSchema = z
           message: 'Object position must be within the map',
           path: ['objects', index, 'position'],
         });
+        if (
+          world.environment?.fire &&
+          !isWithinMap(world.environment.fire, world.map)
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Fire must be within the map',
+            path: ['environment', 'fire'],
+          });
+        }
       }
     });
   });
@@ -334,6 +428,7 @@ export const PublicSnapshotSchema = z
     map: MapSchema,
     agents: z.array(PublicAgentSnapshotSchema).length(5),
     objects: z.array(MapObjectSchema),
+    environment: EnvironmentSchema.optional(),
   })
   .strict()
   .superRefine((snapshot, context) => {
@@ -372,6 +467,16 @@ export const PublicSnapshotSchema = z
           message: 'Object position must be within the map',
           path: ['objects', index, 'position'],
         });
+        if (
+          snapshot.environment?.fire &&
+          !isWithinMap(snapshot.environment.fire, snapshot.map)
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Fire must be within the map',
+            path: ['environment', 'fire'],
+          });
+        }
       }
     });
   });
@@ -396,6 +501,18 @@ export const PublicRoomSchema = z
   .refine((room) => room.episode.id === room.snapshot.episodeId, {
     message: 'Snapshot must belong to the episode',
   });
+
+export const PublicRoomStatsSchema = z
+  .object({
+    workerStartedAt: z.string().datetime(),
+    viewers: z.number().int().nonnegative(),
+    contributors: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const SimulationControlSchema = z
+  .object({ running: z.boolean() })
+  .strict();
 
 export const PrivateSnapshotSchema = z
   .object({
@@ -489,6 +606,22 @@ export function createActionCommandSchema(world: WorldState) {
     }
 
     if (
+      action.type === 'MOVE_TO' &&
+      world.objects.some(
+        (object) =>
+          isSceneCharacterKind(object.kind) &&
+          object.position.x === action.position.x &&
+          object.position.y === action.position.y,
+      )
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Target position is occupied by a scene character',
+        path: ['action', 'position'],
+      });
+    }
+
+    if (
       action.type === 'WHISPER' &&
       (!world.agents.some((agent) => agent.id === action.targetAgentId) ||
         command.agentId === action.targetAgentId)
@@ -522,6 +655,20 @@ export function createActionCommandSchema(world: WorldState) {
       context.addIssue({
         code: 'custom',
         message: 'SIT requires a chair or bed target',
+        path: ['action', 'objectId'],
+      });
+    }
+
+    if (
+      action.type === 'USE_OBJECT' &&
+      world.objects.some(
+        (object) =>
+          object.id === action.objectId && isSceneCharacterKind(object.kind),
+      )
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Scene characters cannot be used as objects',
         path: ['action', 'objectId'],
       });
     }
@@ -593,6 +740,15 @@ export const WorldEventSchema = z.discriminatedUnion('type', [
     type: z.literal('root.intervention'),
     payload: z
       .object({ text: RootInterventionRequestSchema.shape.text })
+      .strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('world.context_changed'),
+    payload: z
+      .object({
+        change: SceneChangeSchema,
+        characterUpdates: characterUpdates(CharacterUpdateSchema),
+      })
       .strict(),
   }),
   EventMetadataSchema.extend({
@@ -677,6 +833,15 @@ export const PublicWorldEventSchema = z.discriminatedUnion('type', [
   EventMetadataSchema.extend({
     type: z.literal('root.intervention'),
     payload: z.object({}).strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('world.context_changed'),
+    payload: z
+      .object({
+        change: SceneChangeSchema,
+        characterUpdates: characterUpdates(PublicCharacterUpdateSchema),
+      })
+      .strict(),
   }),
   EventMetadataSchema.extend({
     type: z.literal('action.applied'),
@@ -792,6 +957,9 @@ export function toPublicSnapshot(
       }),
     ),
     objects: validatedWorld.objects,
+    ...(validatedWorld.environment
+      ? { environment: validatedWorld.environment }
+      : {}),
   });
 }
 
@@ -821,6 +989,20 @@ export function toPublicWorldEvent(event: WorldEvent): PublicWorldEvent {
   const validatedEvent = WorldEventSchema.parse(event);
   if (validatedEvent.type === 'root.intervention') {
     return PublicWorldEventSchema.parse({ ...validatedEvent, payload: {} });
+  }
+  if (validatedEvent.type === 'world.context_changed') {
+    return PublicWorldEventSchema.parse({
+      ...validatedEvent,
+      payload: {
+        change: validatedEvent.payload.change,
+        characterUpdates: validatedEvent.payload.characterUpdates.map(
+          ({ agentId, dynamics }) => ({
+            agentId,
+            condition: toCharacterCondition(dynamics),
+          }),
+        ),
+      },
+    });
   }
   if (
     validatedEvent.type === 'action.applied' &&

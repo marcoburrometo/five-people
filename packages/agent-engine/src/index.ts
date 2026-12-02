@@ -6,6 +6,7 @@ import type {
 import type { AgentAction, WorldState } from '@five-people/contracts';
 import {
   AgentActionSchema,
+  isSceneCharacterKind,
   toPrivateSnapshot,
   toPublicSnapshot,
   WorldStateSchema,
@@ -17,6 +18,7 @@ import type {
   SimulationStepResult,
 } from '@five-people/world-engine';
 import {
+  INTERACTION_RANGE,
   ROOT_SUGGESTION_PREFIX,
   reduceWorld,
   stepSimulationAsync,
@@ -69,6 +71,9 @@ export function buildAgentContext(
         status,
       })),
     objects: publicWorld.objects.filter((object) => nearby(object.position)),
+    ...(publicWorld.environment
+      ? { environment: publicWorld.environment }
+      : {}),
   };
 }
 
@@ -145,6 +150,13 @@ export interface DecisionResult {
   action: AgentAction;
   reason: DecisionReason;
   detail?: string;
+  sceneSignal?: true;
+  /**
+   * Truncated raw provider output, present only on invalid-output fallbacks.
+   * For local server logs only; never expose in snapshots or diagnostics
+   * records, as it may echo private agent context.
+   */
+  invalidOutput?: string;
 }
 
 export type DecisionTrace =
@@ -176,16 +188,165 @@ const actionFields = new Set([
   'reaction',
 ]);
 
+// Serializes rejected provider output for local server logs, bounded so a
+// runaway response cannot flood them.
+function describeProviderOutput(value: unknown): string {
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(value) ?? String(value);
+  } catch {
+    serialized = String(value);
+  }
+  return serialized.length > 2000
+    ? `${serialized.slice(0, 2000)}… [truncated]`
+    : serialized;
+}
+
 const worldRuleDetails = new Set([
   'Target position must be within the map',
   'Target position is occupied by another agent',
+  'Target position is occupied by a scene character',
   'WHISPER requires another agent and text between 1 and 500 characters',
   'Object target does not exist in this world',
+  'Scene characters cannot be used as objects',
   'SIT requires a chair or bed target',
-  'Object must be within one tile to interact',
+  'Object must be within three tiles to interact',
   'Seat is occupied by another agent',
-  'SLEEP requires a bed within one tile',
+  'SLEEP requires a bed within three tiles',
 ]);
+
+interface TilePosition {
+  x: number;
+  y: number;
+}
+
+function manhattan(left: TilePosition, right: TilePosition): number {
+  return Math.abs(left.x - right.x) + Math.abs(left.y - right.y);
+}
+
+function isTileBlocked(
+  world: WorldState,
+  agentId: string,
+  tile: TilePosition,
+): boolean {
+  return (
+    world.agents.some(
+      (agent) =>
+        agent.id !== agentId &&
+        agent.position.x === tile.x &&
+        agent.position.y === tile.y,
+    ) ||
+    world.objects.some(
+      (object) =>
+        isSceneCharacterKind(object.kind) &&
+        object.position.x === tile.x &&
+        object.position.y === tile.y,
+    )
+  );
+}
+
+function nearestFreeTile(
+  world: WorldState,
+  agentId: string,
+  closestTo: TilePosition,
+  within?: { center: TilePosition; range: number },
+): TilePosition | undefined {
+  const actor = world.agents.find((agent) => agent.id === agentId);
+  let best: TilePosition | undefined;
+  for (let y = 0; y < world.map.height; y += 1) {
+    for (let x = 0; x < world.map.width; x += 1) {
+      if (actor && actor.position.x === x && actor.position.y === y) continue;
+      if (within && manhattan({ x, y }, within.center) > within.range) continue;
+      if (isTileBlocked(world, agentId, { x, y })) continue;
+      if (!best || manhattan({ x, y }, closestTo) < manhattan(best, closestTo))
+        best = { x, y };
+    }
+  }
+  return best;
+}
+
+// Repairs near-miss intents into valid actions instead of rejecting them:
+// out-of-map or blocked MOVE_TO targets snap to the nearest free tile, and
+// out-of-reach object interactions become a walk toward the target.
+function repairAgentAction(
+  world: WorldState,
+  agentId: string,
+  action: AgentAction,
+): { action: AgentAction; repaired?: string } {
+  const actor = world.agents.find((agent) => agent.id === agentId);
+  if (!actor) return { action };
+  switch (action.type) {
+    case 'MOVE_TO': {
+      const clamped = {
+        x: Math.min(action.position.x, world.map.width - 1),
+        y: Math.min(action.position.y, world.map.height - 1),
+      };
+      const target = isTileBlocked(world, agentId, clamped)
+        ? nearestFreeTile(world, agentId, clamped)
+        : clamped;
+      if (
+        !target ||
+        (target.x === action.position.x && target.y === action.position.y)
+      )
+        return { action };
+      return {
+        action: { type: 'MOVE_TO', position: target },
+        repaired: 'moved to the nearest free tile',
+      };
+    }
+    case 'USE_OBJECT':
+    case 'SIT': {
+      const object = world.objects.find(
+        (candidate) => candidate.id === action.objectId,
+      );
+      if (
+        !object ||
+        (action.type === 'USE_OBJECT' && isSceneCharacterKind(object.kind)) ||
+        (action.type === 'SIT' &&
+          object.kind !== 'chair' &&
+          object.kind !== 'bed') ||
+        manhattan(actor.position, object.position) <= INTERACTION_RANGE
+      )
+        return { action };
+      const approach = nearestFreeTile(world, agentId, actor.position, {
+        center: object.position,
+        range: INTERACTION_RANGE,
+      });
+      if (!approach) return { action };
+      return {
+        action: { type: 'MOVE_TO', position: approach },
+        repaired: `${action.type} target out of reach, moving closer`,
+      };
+    }
+    case 'SLEEP': {
+      const beds = world.objects.filter((object) => object.kind === 'bed');
+      if (
+        beds.length === 0 ||
+        beds.some(
+          (bed) => manhattan(actor.position, bed.position) <= INTERACTION_RANGE,
+        )
+      )
+        return { action };
+      const bed = beds.reduce((closest, candidate) =>
+        manhattan(actor.position, candidate.position) <
+        manhattan(actor.position, closest.position)
+          ? candidate
+          : closest,
+      );
+      const approach = nearestFreeTile(world, agentId, actor.position, {
+        center: bed.position,
+        range: INTERACTION_RANGE,
+      });
+      if (!approach) return { action };
+      return {
+        action: { type: 'MOVE_TO', position: approach },
+        repaired: 'no bed in reach, moving toward one',
+      };
+    }
+    default:
+      return { action };
+  }
+}
 
 export function validateAgentAction(
   world: WorldState,
@@ -219,14 +380,21 @@ export function validateAgentAction(
       return fallback('private-suggestion');
     }
   }
-  const checked = reduceWorld(world, { agentId, action }, now);
+  const repair = repairAgentAction(world, agentId, action);
+  const checked = reduceWorld(world, { agentId, action: repair.action }, now);
   if (!checked.ok) {
     const rule = worldRuleDetails.has(checked.reason)
       ? checked.reason
       : 'World validation failed';
     return fallback('invalid-action', `${action.type}: ${rule}`);
   }
-  return { action, reason: 'accepted' };
+  return {
+    action: repair.action,
+    reason: 'accepted',
+    ...(repair.repaired === undefined
+      ? {}
+      : { detail: `repaired: ${repair.repaired}` }),
+  };
 }
 
 export async function decideAgentAction(
@@ -262,10 +430,14 @@ export async function decideAgentAction(
   const fallback = (
     reason: DecisionReason,
     detail?: string,
+    rawOutput?: unknown,
   ): DecisionResult => ({
     action: { ...FALLBACK },
     reason,
     ...(detail === undefined ? {} : { detail }),
+    ...(rawOutput === undefined
+      ? {}
+      : { invalidOutput: describeProviderOutput(rawOutput) }),
   });
   // Reserve space for the request envelope and instruction text as well as context.
   const contextSize = () =>
@@ -347,19 +519,34 @@ export async function decideAgentAction(
       result.output === null ||
       Array.isArray(result.output)
     ) {
-      return fallback('invalid-output', 'Response must be a JSON object');
-    }
-    const output = result.output as Record<string, unknown>;
-    if (Object.keys(output).length !== 1 || !('action' in output))
       return fallback(
         'invalid-output',
-        'Response must contain only an action field',
+        'Response must be a JSON object',
+        result.output,
+      );
+    }
+    const output = result.output as Record<string, unknown>;
+    if (
+      !('action' in output) ||
+      Object.keys(output).some(
+        (key) => key !== 'action' && key !== 'sceneSignal',
+      ) ||
+      (output.sceneSignal !== undefined && output.sceneSignal !== true)
+    )
+      return fallback(
+        'invalid-output',
+        'Response must contain an action and optional scene signal',
+        output,
       );
     const action = AgentActionSchema.safeParse(output.action);
     if (!action.success) {
       const issue = action.error.issues[0];
       if (!issue)
-        return fallback('invalid-output', 'Action schema validation failed');
+        return fallback(
+          'invalid-output',
+          'Action schema validation failed',
+          output,
+        );
       const path = issue.path
         .filter(
           (part): part is string =>
@@ -369,9 +556,17 @@ export async function decideAgentAction(
       return fallback(
         'invalid-output',
         `Action schema error: ${issue.code}${path ? ` at ${path}` : ''}`,
+        output,
       );
     }
-    return validateAgentAction(world, agentId, action.data, now);
+    const decision = validateAgentAction(world, agentId, action.data, now);
+    if (
+      decision.reason === 'accepted' &&
+      action.data.type === 'SPEAK' &&
+      output.sceneSignal === true
+    )
+      return { ...decision, sceneSignal: true };
+    return decision;
   } catch {
     return fallback(timedOut ? 'timeout' : 'provider-error');
   } finally {

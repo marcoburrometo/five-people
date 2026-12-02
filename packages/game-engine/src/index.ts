@@ -1,4 +1,5 @@
 import {
+  type CharacterCondition,
   type Position,
   type PublicSnapshot,
   PublicSnapshotSchema,
@@ -7,6 +8,23 @@ import {
 } from '@five-people/contracts';
 
 export const ROOM_TILE_SIZE = 32;
+export const SCENE_HORIZONTAL_PADDING = 40;
+export const SCENE_VERTICAL_PADDING = 96;
+
+export type CharacterMood = 'calm' | 'positive' | 'tense' | 'low' | 'alert';
+
+export function getCharacterMood(condition: CharacterCondition): CharacterMood {
+  const { valence, arousal } = condition.mood;
+  return valence >= 20
+    ? 'positive'
+    : valence <= -20
+      ? arousal >= 40
+        ? 'tense'
+        : 'low'
+      : arousal >= 45
+        ? 'alert'
+        : 'calm';
+}
 
 const DIRECTIONS: readonly Position[] = [
   { x: 0, y: -1 },
@@ -114,6 +132,19 @@ export function getResponsiveCameraZoom(
     viewportHeight / (mapHeight * tileSize),
   );
   return fit >= 1 ? Math.min(4, Math.floor(fit)) : fit;
+}
+
+export function getSceneCameraZoom(
+  viewportWidth: number,
+  viewportHeight: number,
+  mapWidth: number,
+  mapHeight: number,
+) {
+  return Math.min(
+    getResponsiveCameraZoom(viewportWidth, viewportHeight, mapWidth, mapHeight),
+    viewportWidth / (mapWidth * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING),
+    viewportHeight / (mapHeight * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING),
+  );
 }
 
 export function validatePublicReplay(

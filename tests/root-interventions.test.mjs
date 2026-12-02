@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
+import {
+  createDirector,
+  createFakeDirector,
+} from '../apps/api/src/director.ts';
 import { createLiveProvider } from '../apps/api/src/provider.ts';
 import { LiveRoom } from '../apps/api/src/room.ts';
 import {
@@ -11,7 +15,10 @@ import {
   localEmulatorHost,
 } from '../apps/api/src/root-api.ts';
 import { createRootDiagnostics } from '../apps/api/src/root-diagnostics.ts';
-import { buildAgentContext } from '../packages/agent-engine/src/index.ts';
+import {
+  buildAgentContext,
+  DailyBudget,
+} from '../packages/agent-engine/src/index.ts';
 import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
 import {
   PublicSuggestionQueueSchema,
@@ -39,6 +46,157 @@ const request = {
   idempotencyKey: 'ad3276d2-8e27-47e0-8d3c-6e15de6c1f19',
   text: 'A new colleague arrives.',
 };
+
+test('director rejects unsupported, hypothetical and invalid model output without fabricating events', async () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('director-test', '2035-05-01T00:00:00.000Z'),
+  );
+  const fake = createFakeDirector();
+  assert.equal(
+    (
+      await fake(
+        { sequence: 1, source: 'root', text: 'Imagine a fire.' },
+        snapshot,
+      )
+    ).outcome,
+    'none',
+  );
+  assert.equal(
+    (
+      await fake(
+        { sequence: 2, source: 'root', text: 'A dragon lands.' },
+        snapshot,
+      )
+    ).outcome,
+    'unsupported',
+  );
+  const fire = await fake(
+    { sequence: 3, source: 'root', text: 'A fire starts.' },
+    snapshot,
+  );
+  assert.equal(fire.change.type, 'fire');
+  assert.ok(
+    [...snapshot.agents, ...snapshot.objects].every(
+      ({ position }) =>
+        position.x !== fire.change.position.x ||
+        position.y !== fire.change.position.y,
+    ),
+  );
+  const budget = new DailyBudget({
+    dailyLimit: 1,
+    inputCostPerToken: 0,
+    outputCostPerToken: 0,
+    maxInputTokens: 10000,
+    maxOutputTokens: 100,
+  });
+  const director = createDirector({
+    budget,
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+    timeoutMs: 100,
+    async request() {
+      return {
+        output: {
+          outcome: 'change',
+          change: { type: 'run-code', code: 'bad' },
+        },
+        usage: { inputTokens: 1, outputTokens: 1 },
+      };
+    },
+  });
+  assert.deepEqual(
+    await director({ sequence: 1, source: 'root', text: 'Test' }, snapshot),
+    { outcome: 'error', reason: 'invalid-output' },
+  );
+});
+
+test('fake director adds and removes recognizable scene entities from suggestions', async () => {
+  const fake = createFakeDirector();
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('director-test', '2035-05-01T00:00:00.000Z'),
+  );
+  for (const [text, kind] of [
+    ['Un cucciolo entra nella stanza', 'dog'],
+    ['A kitten arrives', 'cat'],
+    ['A visitor enters', 'person'],
+    ['Aggiungi una scatola', 'box'],
+  ]) {
+    const result = await fake({ sequence: 1, source: 'root', text }, snapshot);
+    assert.equal(result.outcome, 'change');
+    assert.equal(result.change.object.kind, kind);
+    assert.ok(
+      [...snapshot.agents, ...snapshot.objects].every(
+        ({ position }) =>
+          position.x !== result.change.object.position.x ||
+          position.y !== result.change.object.position.y,
+      ),
+    );
+  }
+  const withDog = {
+    ...snapshot,
+    objects: [
+      ...snapshot.objects,
+      { id: 'puppy', kind: 'dog', position: { x: 8, y: 5 } },
+    ],
+  };
+  assert.deepEqual(
+    await fake(
+      { sequence: 2, source: 'root', text: 'Il cucciolo esce' },
+      withDog,
+    ),
+    {
+      outcome: 'change',
+      change: { type: 'remove-object', objectId: 'puppy' },
+    },
+  );
+  assert.deepEqual(
+    await fake({ sequence: 3, source: 'speech', text: 'A puppy!' }, snapshot),
+    { outcome: 'none' },
+  );
+});
+
+test('director accepts recognizable entities but rejects generic objects', async () => {
+  let kind = 'dog';
+  const director = createDirector({
+    budget: new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 10000,
+      maxOutputTokens: 100,
+    }),
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+    timeoutMs: 100,
+    async request() {
+      return {
+        output: {
+          outcome: 'change',
+          change: {
+            type: 'add-object',
+            object: { id: 'proposed', kind, position: { x: 5, y: 5 } },
+          },
+        },
+        usage: { inputTokens: 1, outputTokens: 1 },
+      };
+    },
+  });
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('director-test', '2035-05-01T00:00:00.000Z'),
+  );
+  const puppy = await director(
+    { sequence: 1, source: 'root', text: 'A puppy arrives.' },
+    snapshot,
+  );
+  assert.equal(puppy.outcome, 'change');
+  assert.equal(puppy.change.object.kind, 'dog');
+  kind = 'other';
+  assert.deepEqual(
+    await director(
+      { sequence: 2, source: 'root', text: 'A dragon arrives.' },
+      snapshot,
+    ),
+    { outcome: 'unsupported' },
+  );
+});
 
 async function dispatch(
   handler,
@@ -142,6 +300,53 @@ test('public queue endpoint returns only the repository projection without authe
     ).status,
     503,
   );
+});
+
+test('simulation status is public but only root can pause and resume', async () => {
+  let running = true;
+  const handler = createRootApi(
+    {
+      async verifyIdToken(token) {
+        if (token === 'invalid') throw new Error('Invalid token');
+        return { uid: 'user', root: token === 'root' };
+      },
+    },
+    {
+      async enqueueRootIntervention() {},
+      async publicSuggestionQueue() {},
+    },
+    settings,
+    undefined,
+    {
+      async restartEpisode() {},
+      async simulationControl() {
+        return { running };
+      },
+      async setSimulationRunning(value) {
+        running = value;
+        return { running };
+      },
+    },
+  );
+  const status = await dispatch(
+    handler,
+    undefined,
+    {},
+    '/api/simulation',
+    'GET',
+  );
+  assert.deepEqual(status.result, { running: true });
+  assert.equal(status.headers['Cache-Control'], 'no-store');
+  const change = (token, body = { running: false }) =>
+    dispatch(handler, token, body, '/api/root/simulation', 'POST');
+  assert.equal((await change()).status, 401);
+  assert.equal((await change('invalid')).status, 401);
+  assert.equal((await change('spectator')).status, 403);
+  assert.equal((await change('root', { running: 'no' })).status, 400);
+  assert.deepEqual((await change('root')).result, { running: false });
+  assert.deepEqual((await change('root', { running: true })).result, {
+    running: true,
+  });
 });
 
 test('diagnostic history is bounded, local and requires a verified root claim', async () => {
@@ -661,6 +866,7 @@ test(
     );
     let room = new LiveRoom(repo, clock, gemini.provider, 'mock-worker', {
       ...gemini,
+      directorProvider: undefined,
       rootInterventions: true,
       rootDiagnostics: trace,
     });
@@ -695,6 +901,7 @@ test(
       milliseconds += 16_000;
       room = new LiveRoom(repo, clock, gemini.provider, 'replacement-worker', {
         ...gemini,
+        directorProvider: undefined,
         rootInterventions: true,
         rootDiagnostics: trace,
       });
@@ -804,6 +1011,282 @@ test(
       await room.stop();
       await auth.deleteUser(registered.localId);
       await deleteApp(databaseApp);
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'pausing fences an in-flight director without consuming its job',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST, timeout: 15000 },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-director-pause-${Date.now()}` },
+      `director-pause-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    let started;
+    let release;
+    const didStart = new Promise((resolve) => {
+      started = resolve;
+    });
+    const response = new Promise((resolve) => {
+      release = resolve;
+    });
+    const room = new LiveRoom(repository, clock, settings.provider, 'worker', {
+      ...settings,
+      rootInterventions: true,
+      simulationControls: true,
+      async directorProvider() {
+        started();
+        return response;
+      },
+    });
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'A fire starts.',
+      });
+      await room.tick();
+      await didStart;
+      const episode = await room.currentEpisode();
+      await room.setSimulationRunning(false);
+      await room.setSimulationRunning(true);
+      release({
+        outcome: 'change',
+        change: { type: 'fire', position: { x: 1, y: 1 }, smoke: true },
+      });
+      await room.stop();
+      assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 1);
+      assert.equal((await repository.nextDirectorJob(episode.id)).sequence, 1);
+    } finally {
+      release({ outcome: 'none' });
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'an in-flight director cannot change an archived episode after restart',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-director-reset-${Date.now()}` },
+      `director-reset-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const time = Date.parse('2035-05-01T12:00:00.000Z');
+    const clock = { now: () => new Date(time) };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    let started;
+    let release;
+    const didStart = new Promise((resolve) => {
+      started = resolve;
+    });
+    const response = new Promise((resolve) => {
+      release = resolve;
+    });
+    const room = new LiveRoom(
+      repository,
+      clock,
+      settings.provider,
+      'director-reset-worker',
+      {
+        ...settings,
+        rootInterventions: true,
+        episodeRestarts: true,
+        async directorProvider() {
+          started();
+          return response;
+        },
+      },
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'A fire starts.',
+      });
+      await room.tick();
+      await didStart;
+      const old = await room.currentEpisode();
+      const result = await room.restartEpisode('root', {
+        idempotencyKey: randomUUID(),
+        expectedEpisodeId: old.id,
+      });
+      release({
+        outcome: 'change',
+        change: { type: 'fire', position: { x: 1, y: 1 }, smoke: true },
+      });
+      await room.stop();
+      assert.equal((await room.snapshot()).episode.id, result.episodeId);
+      assert.equal((await room.snapshot()).snapshot.environment, undefined);
+      assert.equal(
+        (await repository.readEventsAfter(old.id, 0)).filter(
+          (event) => event.type === 'world.context_changed',
+        ).length,
+        0,
+      );
+    } finally {
+      release({ outcome: 'none' });
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'a queued puppy suggestion persists as a recognizable public scene entity',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-puppy-${Date.now()}` },
+      `puppy-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app));
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const room = new LiveRoom(
+      repository,
+      clock,
+      settings.provider,
+      'puppy-worker',
+      {
+        ...settings,
+        rootInterventions: true,
+      },
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'Un cucciolo entra nella stanza.',
+      });
+      await room.tick();
+      await room.stop();
+      const { episode, snapshot } = await room.snapshot();
+      assert.equal(snapshot.agents.length, 5);
+      assert.equal(
+        snapshot.objects.filter((object) => object.kind === 'dog').length,
+        1,
+      );
+      const events = await repository.readEventsAfter(episode.id, 0);
+      assert.equal(events.at(-1).payload.change.object.kind, 'dog');
+      assert.deepEqual(
+        replayWorldEvents(
+          createOfficeWorld(episode.id, episode.startsAt),
+          events,
+        ),
+        await repository.loadCurrentState(episode.id),
+      );
+      assert.equal(await repository.nextDirectorJob(episode.id), undefined);
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'director persists a suggestion consequence once and replay restores it',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-director-${Date.now()}` },
+      `director-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app));
+    const time = Date.parse('2035-05-01T12:00:00.000Z');
+    const clock = { now: () => new Date(time) };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const room = new LiveRoom(
+      repository,
+      clock,
+      settings.provider,
+      'director-first',
+      { ...settings, rootInterventions: true },
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'A fire starts.',
+      });
+      await room.tick();
+      await room.stop();
+      const { episode, snapshot } = await room.snapshot();
+      assert.ok(snapshot.environment.fire);
+      assert.equal(snapshot.environment.smoke, true);
+      const events = await repository.readEventsAfter(episode.id, 0);
+      assert.deepEqual(
+        events.map((event) => event.type),
+        ['root.intervention', 'world.context_changed'],
+      );
+      assert.deepEqual(
+        replayWorldEvents(
+          createOfficeWorld(episode.id, episode.startsAt),
+          events,
+        ),
+        await repository.loadCurrentState(episode.id),
+      );
+      assert.doesNotMatch(
+        JSON.stringify(await room.events(episode.id, 0)),
+        /A fire starts/,
+      );
+      assert.equal(await repository.nextDirectorJob(episode.id), undefined);
+      const second = new LiveRoom(
+        repository,
+        clock,
+        settings.provider,
+        'director-second',
+        { ...settings, rootInterventions: true },
+      );
+      await second.tick();
+      await second.stop();
+      assert.equal(
+        (await repository.readEventsAfter(episode.id, 0)).filter(
+          (event) => event.type === 'world.context_changed',
+        ).length,
+        1,
+      );
+    } finally {
+      await room.stop();
       await deleteApp(app);
     }
   },

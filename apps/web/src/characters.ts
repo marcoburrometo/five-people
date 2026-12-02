@@ -4,8 +4,9 @@ import type {
   PublicSnapshot,
   PublicWorldEvent,
 } from '@five-people/contracts';
+import { getCharacterMood } from '@five-people/game-engine';
 
-const reflections: Record<PublicReflection['thought'], string> = {
+const reflections = {
   safety: 'I should find a safe way out.',
   help: 'I should check whether everyone needs help.',
   danger: 'Something may be dangerous; I need to pay attention.',
@@ -14,24 +15,16 @@ const reflections: Record<PublicReflection['thought'], string> = {
   uncertain: "I'm not sure what to do next.",
   positive: 'Maybe things are starting to look up.',
   calm: 'I need to stay calm and think clearly.',
-};
+} as const;
 
 export function describeReflection(reflection: PublicReflection): string {
-  return reflections[reflection.thought];
+  return 'text' in reflection
+    ? reflection.text
+    : reflections[reflection.thought];
 }
 
 export function describeCondition(condition: CharacterCondition): string {
-  const { valence, arousal } = condition.mood;
-  const mood =
-    valence >= 20
-      ? 'positive'
-      : valence <= -20
-        ? arousal >= 40
-          ? 'tense'
-          : 'low'
-        : arousal >= 45
-          ? 'alert'
-          : 'calm';
+  const mood = getCharacterMood(condition);
   return `Mood: ${mood} · Rest need: ${Math.round(condition.needs.rest)}/100 · Connection need: ${Math.round(condition.needs.connection)}/100`;
 }
 
@@ -39,7 +32,11 @@ export function applyCharacterUpdates(
   agents: PublicSnapshot['agents'],
   event: PublicWorldEvent,
 ): void {
-  if (event.type !== 'action.applied' && event.type !== 'agent.action_hidden')
+  if (
+    event.type !== 'action.applied' &&
+    event.type !== 'agent.action_hidden' &&
+    event.type !== 'world.context_changed'
+  )
     return;
   const updates = event.payload.characterUpdates;
   if (!updates) return;

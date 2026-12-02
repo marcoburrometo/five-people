@@ -2,11 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   findPresentationPath,
+  getCharacterMood,
   getResponsiveCameraZoom,
+  getSceneCameraZoom,
   validatePublicReplay,
 } from '../packages/game-engine/src/index.ts';
 
 const timestamp = '2026-01-01T00:00:00.000Z';
+
+test('rendered moods use the same public condition thresholds as character details', () => {
+  const mood = (valence, arousal) =>
+    getCharacterMood({ mood: { valence, arousal } });
+  assert.equal(mood(20, 50), 'positive');
+  assert.equal(mood(-20, 40), 'tense');
+  assert.equal(mood(-20, 39), 'low');
+  assert.equal(mood(0, 45), 'alert');
+  assert.equal(mood(0, 44), 'calm');
+});
 
 function makeSnapshot() {
   return {
@@ -71,6 +83,17 @@ test('responsive camera fits large rooms and scales down for narrow viewports', 
   assert.equal(getResponsiveCameraZoom(1920, 1080, 18, 10), 3);
   assert.ok(getResponsiveCameraZoom(240, 640, 18, 10) < 1);
   assert.throws(() => getResponsiveCameraZoom(0, 640, 18, 10), RangeError);
+});
+
+test('scene camera leaves room around edge characters and labels', () => {
+  for (const [width, height] of [
+    [1200, 650],
+    [320, 400],
+  ]) {
+    const zoom = getSceneCameraZoom(width, height, 18, 10);
+    assert.ok(width / zoom >= 18 * 32 + 40);
+    assert.ok(height / zoom >= 10 * 32 + 96);
+  }
 });
 
 test('public replay validates contiguous movement, dialogue, and hidden events', () => {

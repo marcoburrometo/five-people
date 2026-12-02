@@ -3,6 +3,7 @@ import {
   CreditBalanceSchema,
   RootDiagnosticsSchema,
   RootEpisodeRestartRequestSchema,
+  SimulationControlSchema,
 } from '@five-people/contracts';
 import {
   auth,
@@ -28,6 +29,12 @@ export function initializeAccountUi() {
   const balance = requiredElement<HTMLElement>('credit-balance');
   const signOutButton = requiredElement<HTMLButtonElement>('sign-out');
   const rootControls = requiredElement<HTMLElement>('root-controls');
+  const simulationState = requiredElement<HTMLElement>('simulation-state');
+  const simulationToggle =
+    requiredElement<HTMLButtonElement>('simulation-toggle');
+  const simulationControlStatus = requiredElement<HTMLElement>(
+    'simulation-control-status',
+  );
   const rootForm = requiredElement<HTMLFormElement>('root-form');
   const rootText = requiredElement<HTMLTextAreaElement>('root-text');
   const rootStatus = requiredElement<HTMLElement>('root-status');
@@ -61,6 +68,93 @@ export function initializeAccountUi() {
     | undefined;
   let diagnosticsTimer: ReturnType<typeof setTimeout> | undefined;
   let diagnosticsAbort: AbortController | undefined;
+  let running: boolean | undefined;
+  let controlBusy = false;
+  let controlRevision = 0;
+  let controlLoading = false;
+  const renderControl = () => {
+    simulationState.textContent =
+      running === undefined
+        ? 'Simulation status unavailable.'
+        : running
+          ? 'Simulation: running'
+          : 'Simulation: paused';
+    simulationToggle.textContent =
+      running === undefined
+        ? 'Simulation status unavailable'
+        : running
+          ? 'Pause simulation'
+          : 'Resume simulation';
+    simulationToggle.disabled =
+      running === undefined || controlBusy || rootControls.hidden;
+  };
+  const refreshControl = async () => {
+    if (controlLoading) return;
+    controlLoading = true;
+    const currentControlRevision = controlRevision;
+    try {
+      const response = await fetch('/api/simulation', { cache: 'no-store' });
+      if (!response.ok)
+        throw new Error(`Simulation status HTTP ${response.status}`);
+      const state = SimulationControlSchema.parse(await response.json());
+      if (currentControlRevision !== controlRevision) return;
+      running = state.running;
+    } catch (error) {
+      if (currentControlRevision !== controlRevision) return;
+      console.error('Simulation status unavailable:', error);
+      running = undefined;
+    } finally {
+      controlLoading = false;
+      renderControl();
+    }
+  };
+  void refreshControl();
+  setInterval(() => void refreshControl(), 3000);
+  simulationToggle.addEventListener('click', () => {
+    const user = auth.currentUser;
+    if (!user || rootControls.hidden || running === undefined || controlBusy)
+      return;
+    const desired = !running;
+    const currentRevision = revision;
+    controlRevision += 1;
+    controlBusy = true;
+    simulationControlStatus.textContent = desired
+      ? 'Resuming...'
+      : 'Pausing...';
+    renderControl();
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch('/api/root/simulation', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ running: desired }),
+        });
+        if (!response.ok)
+          throw new Error(`Simulation control HTTP ${response.status}`);
+        const state = SimulationControlSchema.parse(await response.json());
+        if (revision !== currentRevision) return;
+        running = state.running;
+        simulationControlStatus.textContent = state.running
+          ? 'Simulation resumed.'
+          : 'Simulation paused. In-flight model requests may still incur costs.';
+      } catch (error) {
+        if (revision !== currentRevision) return;
+        console.error('Simulation control failed:', error);
+        running = undefined;
+        simulationControlStatus.textContent =
+          'Could not change simulation state; retry.';
+      } finally {
+        controlRevision += 1;
+        controlBusy = false;
+        renderControl();
+        void refreshControl();
+      }
+    })();
+  });
 
   const stopDiagnostics = () => {
     if (diagnosticsTimer !== undefined) clearTimeout(diagnosticsTimer);
@@ -166,6 +260,7 @@ export function initializeAccountUi() {
       if (currentRevision !== revision) return;
       rootControls.hidden = payload.isRoot !== true;
       rootDiagnostics.hidden = payload.isRoot !== true;
+      renderControl();
       if (payload.isRoot === true) void loadDiagnostics(user, currentRevision);
       balance.textContent = `${accountBalance.availableCredits} available · ${accountBalance.reservedCredits} reserved`;
       status.textContent = 'Free, non-transferable credits';
@@ -183,6 +278,8 @@ export function initializeAccountUi() {
     rootDiagnostics.hidden = true;
     rootStatus.textContent = '';
     restartStatus.textContent = '';
+    simulationControlStatus.textContent = '';
+    renderControl();
     restartForm.reset();
     pending = undefined;
     pendingRestart = undefined;

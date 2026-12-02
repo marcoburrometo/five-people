@@ -8,8 +8,11 @@ import {
 } from '../apps/web/src/characters.ts';
 import {
   describePublicEvent,
+  EpisodeRecap,
   LivePlaybackBacklog,
+  LiveSceneContext,
   PublicEventCursor,
+  showInHistory,
 } from '../apps/web/src/history.ts';
 
 const event = (
@@ -42,6 +45,29 @@ test('history resumes without duplicates and rejects gaps or another episode', (
   assert.equal(cursor.accept(event(2)), true);
 });
 
+test('history hides waits while preserving event sequence and other actions', () => {
+  const cursor = new PublicEventCursor('episode-one');
+  const events = [
+    event(1),
+    event(2, 'action.applied', {
+      agentId: 'mara',
+      action: { type: 'WAIT', seconds: 20 },
+    }),
+    event(3, 'agent.action_hidden', {}),
+    event(4, 'action.applied', {
+      agentId: 'mara',
+      action: { type: 'MOVE_TO', position: { x: 1, y: 1 } },
+    }),
+  ];
+  assert.deepEqual(
+    events
+      .filter((entry) => cursor.accept(entry) && showInHistory(entry))
+      .map((entry) => entry.sequence),
+    [1, 3, 4],
+  );
+  assert.equal(cursor.sequence, 4);
+});
+
 test('only live events count toward bounded playback and completed events free space', () => {
   const backlog = new LivePlaybackBacklog();
   for (let sequence = 1; sequence <= 100; sequence += 1) {
@@ -72,6 +98,131 @@ test('history describes public dialogue, movement and hidden actions', () => {
     describePublicEvent(event(3, 'agent.action_hidden', {}), names),
     'A private action occurred.',
   );
+});
+
+test('recap keeps recent public developments and interactions, excluding routine and private events', () => {
+  const recap = new EpisodeRecap();
+  assert.deepEqual(recap.highlights(), {
+    developments: [],
+    interactions: [],
+  });
+  recap.add(event(1, 'root.intervention', {}));
+  recap.add(event(2, 'agent.action_hidden', {}));
+  recap.add(
+    event(3, 'action.applied', {
+      agentId: 'mara',
+      action: { type: 'WAIT', seconds: 20 },
+    }),
+  );
+  recap.add(
+    event(4, 'action.applied', {
+      agentId: 'mara',
+      action: { type: 'MOVE_TO', position: { x: 1, y: 1 } },
+    }),
+  );
+  for (let sequence = 5; sequence <= 8; sequence++) recap.add(event(sequence));
+  recap.add(event(9, 'world.weather_changed', { weather: 'rain' }));
+  const highlights = recap.highlights();
+  assert.deepEqual(
+    highlights.interactions.map((entry) => entry.sequence),
+    [6, 7, 8],
+  );
+  assert.deepEqual(
+    highlights.developments.map((entry) => entry.sequence),
+    [9],
+  );
+  recap.add(
+    event(10, 'world.context_changed', {
+      change: { type: 'fire', position: { x: 3, y: 2 }, smoke: true },
+      characterUpdates: [],
+    }),
+  );
+  assert.deepEqual(
+    recap.highlights().developments.map((entry) => entry.sequence),
+    [9, 10],
+  );
+});
+
+test('scene context restores conditions from the snapshot and follows public events', () => {
+  const scene = new LiveSceneContext({
+    objects: [],
+    environment: {
+      fire: { x: 2, y: 1 },
+      smoke: true,
+      lighting: 'outage',
+      weather: 'storm',
+    },
+  });
+  scene.add(
+    event(1, 'world.context_changed', {
+      change: { type: 'fire', position: null, smoke: false },
+      characterUpdates: [],
+    }),
+    false,
+  );
+  scene.add(event(2), false);
+  scene.add(event(3, 'agent.action_hidden', {}), false);
+  scene.add(
+    event(4, 'action.applied', {
+      agentId: 'mara',
+      action: { type: 'WAIT', seconds: 20 },
+    }),
+    false,
+  );
+  assert.deepEqual(scene.view().conditions, [
+    'Fire in the room',
+    'Smoke',
+    'Power outage',
+    'Weather: storm',
+  ]);
+  assert.equal(scene.view().dialogue.sequence, 2);
+  assert.equal(scene.view().action, null);
+  scene.add(
+    event(5, 'action.applied', {
+      agentId: 'mara',
+      action: { type: 'USE_OBJECT', objectId: 'phone' },
+    }),
+    true,
+  );
+  scene.add(
+    event(6, 'world.context_changed', {
+      change: { type: 'fire', position: null, smoke: false },
+      characterUpdates: [],
+    }),
+    true,
+  );
+  scene.add(event(7, 'world.weather_changed', { weather: 'clear' }), true);
+  assert.deepEqual(scene.view().conditions, ['Power outage']);
+  assert.equal(scene.view().action.sequence, 5);
+  assert.equal(scene.view().dialogue.sequence, 2);
+  scene.add(
+    event(8, 'world.context_changed', {
+      change: { type: 'lighting', lighting: 'normal' },
+      characterUpdates: [],
+    }),
+    true,
+  );
+  assert.deepEqual(scene.view().conditions, ['No active scene effects']);
+  scene.add(
+    event(9, 'world.context_changed', {
+      change: {
+        type: 'add-object',
+        object: { id: 'puppy', kind: 'dog', position: { x: 1, y: 1 } },
+      },
+      characterUpdates: [],
+    }),
+    true,
+  );
+  assert.deepEqual(scene.view().conditions, ['Dog present']);
+  scene.add(
+    event(10, 'world.context_changed', {
+      change: { type: 'remove-object', objectId: 'puppy' },
+      characterUpdates: [],
+    }),
+    true,
+  );
+  assert.deepEqual(scene.view().conditions, ['No active scene effects']);
+  assert.equal(new LiveSceneContext({ objects: [] }).view().dialogue, null);
 });
 
 test('cast conditions update from ordered public actions and hidden events', () => {
@@ -113,6 +264,13 @@ test('cast conditions update from ordered public actions and hidden events', () 
   assert.equal(
     describeReflection(agents[0].condition.reflection),
     'I should find a safe way out.',
+  );
+  assert.equal(
+    describeReflection({
+      text: 'The hallway is smoky; I should check on Mara.',
+      basedOnSequence: 3,
+    }),
+    'The hallway is smoky; I should check on Mara.',
   );
   altered[1].agentId = altered[0].agentId;
   assert.throws(

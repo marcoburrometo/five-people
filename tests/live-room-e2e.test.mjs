@@ -176,7 +176,9 @@ test(
       const restartBody = {
         idempotencyKey: randomUUID(),
         expectedEpisodeId: previous.episode.id,
-        text: 'A new fictional starting suggestion.',
+        text: process.env.LIVE_DIRECTOR_E2E
+          ? 'A fictional fire starts.'
+          : 'A new fictional starting suggestion.',
       };
       const restart = (token) =>
         fetch(new URL('/api/root/restart', api), {
@@ -202,13 +204,42 @@ test(
       assert.equal(afterRestart.entries.length, 0);
       assert.doesNotMatch(
         JSON.stringify(current),
-        /new fictional starting suggestion/,
+        /fictional fire starts|new fictional starting suggestion/i,
       );
       const publicEvents = await receive(current.episode.id, 0, 1);
       assert.doesNotMatch(
         JSON.stringify(publicEvents),
-        /new fictional starting suggestion/,
+        /fictional fire starts|new fictional starting suggestion/i,
       );
+      if (process.env.LIVE_DIRECTOR_E2E) {
+        let firstScene;
+        for (let attempt = 0; attempt < 30; attempt += 1) {
+          firstScene = await (await fetch(new URL('/api/room', api))).json();
+          if (firstScene.snapshot.environment?.fire) break;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        assert.ok(firstScene.snapshot.environment?.fire);
+        assert.equal(firstScene.snapshot.environment.smoke, true);
+        const secondScene = await (
+          await fetch(new URL('/api/room', api))
+        ).json();
+        assert.deepEqual(
+          secondScene.snapshot.environment,
+          firstScene.snapshot.environment,
+        );
+        const sceneEvents = await receive(
+          current.episode.id,
+          0,
+          firstScene.snapshot.sequence,
+        );
+        assert.ok(
+          sceneEvents.some((event) => event.type === 'world.context_changed'),
+        );
+        assert.doesNotMatch(
+          JSON.stringify(sceneEvents),
+          /fictional fire starts/i,
+        );
+      }
       const repeated = await restart(root.idToken);
       assert.equal(repeated.status, 200);
       assert.equal((await repeated.json()).duplicate, true);

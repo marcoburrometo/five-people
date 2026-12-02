@@ -1,12 +1,19 @@
 import { DailyBudget } from '@five-people/agent-engine';
 import {
+  type AgentContext,
   createOpenAICompatibleProvider,
   createOpenAIJsonProvider,
   createScriptedFakeProvider,
   type DecisionProvider,
 } from '@five-people/ai-provider';
+import type { AgentAction } from '@five-people/contracts';
 import { ROOT_SUGGESTION_PREFIX } from '@five-people/world-engine';
 import { createLiveDiagnostics, type LiveDiagnostics } from './diagnostics.ts';
+import {
+  createDirector,
+  createFakeDirector,
+  type DirectorProvider,
+} from './director.ts';
 import {
   createPublicReflectionProvider,
   type ReflectionProvider,
@@ -15,10 +22,51 @@ import {
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 
+function fakeFireAction(context: AgentContext): AgentAction {
+  const fire = context.environment?.fire;
+  if (!fire) throw new Error('Fire context is missing');
+  const { position } = context.self;
+  const distance = (point: { x: number; y: number }) =>
+    Math.abs(point.x - fire.x) + Math.abs(point.y - fire.y);
+  if (distance(position) <= 3) {
+    const destinations = [
+      { x: position.x - 1, y: position.y },
+      { x: position.x + 1, y: position.y },
+      { x: position.x, y: position.y - 1 },
+      { x: position.x, y: position.y + 1 },
+    ];
+    const safe = destinations.find(
+      (point) =>
+        point.x >= 0 &&
+        point.y >= 0 &&
+        point.x < context.map.width &&
+        point.y < context.map.height &&
+        distance(point) > distance(position) &&
+        !context.agents.some(
+          (agent) =>
+            agent.position.x === point.x && agent.position.y === point.y,
+        ) &&
+        !context.objects.some(
+          (object) =>
+            object.position.x === point.x && object.position.y === point.y,
+        ),
+    );
+    if (safe) return { type: 'MOVE_TO', position: safe };
+    return { type: 'REACT', reaction: 'surprised' };
+  }
+  return context.sequence % 2 === 0
+    ? { type: 'SPEAK', text: 'We should move away from the fire.' }
+    : { type: 'REACT', reaction: 'surprised' };
+}
+
 export function createLiveProvider(
   env: NodeJS.ProcessEnv,
   send: typeof fetch = fetch,
-  diagnostics = createLiveDiagnostics(),
+  diagnostics = createLiveDiagnostics(console, {
+    logInvalidOutput: ['1', 'true'].includes(
+      env.LIVE_AI_LOG_INVALID_OUTPUT?.trim().toLowerCase() ?? '',
+    ),
+  }),
   clock = { now: () => new Date() },
 ): {
   kind: 'fake' | 'gemini';
@@ -28,6 +76,7 @@ export function createLiveProvider(
   timeoutMs: number;
   tickMs: number;
   reflectionProvider?: ReflectionProvider;
+  directorProvider: DirectorProvider;
 } {
   const kind = env.LIVE_AI_PROVIDER ?? 'fake';
   if (kind === 'fake') {
@@ -44,19 +93,29 @@ export function createLiveProvider(
       diagnostics,
       provider: createScriptedFakeProvider((context) => ({
         output: {
-          action: context.self.private.memories
-            .at(-1)
-            ?.content.startsWith(ROOT_SUGGESTION_PREFIX)
-            ? { type: 'REACT', reaction: 'surprised' }
-            : context.sequence % 3 === 0
+          action: context.environment?.fire
+            ? fakeFireAction(context)
+            : context.environment?.lighting === 'outage'
               ? {
-                  type: 'MOVE_TO',
-                  position: {
-                    x: context.self.position.x,
-                    y: context.self.position.y === 1 ? 2 : 1,
-                  },
+                  type: 'SPEAK',
+                  text: 'The lights are out. Let us stay together.',
                 }
-              : { type: 'SPEAK', text: lines[context.sequence % lines.length] },
+              : context.self.private.memories
+                    .at(-1)
+                    ?.content.startsWith(ROOT_SUGGESTION_PREFIX)
+                ? { type: 'REACT', reaction: 'surprised' }
+                : context.sequence % 3 === 0
+                  ? {
+                      type: 'MOVE_TO',
+                      position: {
+                        x: context.self.position.x,
+                        y: context.self.position.y === 1 ? 2 : 1,
+                      },
+                    }
+                  : {
+                      type: 'SPEAK',
+                      text: lines[context.sequence % lines.length],
+                    },
         },
         usage: { inputTokens: 0, outputTokens: 0 },
       })),
@@ -69,6 +128,7 @@ export function createLiveProvider(
       }),
       timeoutMs: 2000,
       tickMs: 4000,
+      directorProvider: createFakeDirector(),
     };
   }
   if (kind !== 'gemini') {
@@ -125,12 +185,19 @@ export function createLiveProvider(
     kind,
     diagnostics,
     provider: createOpenAICompatibleProvider(providerOptions),
+    directorProvider: createDirector({
+      request: reflectionClient.request,
+      budget,
+      clock,
+      timeoutMs: 30_000,
+    }),
     budget,
     reflectionProvider: createPublicReflectionProvider({
       request: reflectionClient.request,
       budget,
       clock,
       timeoutMs: 30_000,
+      apiKey,
     }),
     timeoutMs: 30_000,
     tickMs: 4000,

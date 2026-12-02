@@ -4,6 +4,9 @@
 
 Accepted for local emulator testing
 
+The director and supported physical developments are extended by
+[ADR 0017](0017-authoritative-scene-context.md).
+
 ## Context
 
 Root suggestions are recorded as private observations. The context budget

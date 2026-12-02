@@ -22,8 +22,15 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - A live event feed and episode timeline help viewers catch up.
 - Anonymous visitors can watch and see the local suggestion queue.
 - Only a verified local root can submit suggestions; there are no payments or auctions.
+- A verified local root can pause and resume the simulation without resetting
+  the story or losing queued suggestions. In-flight model calls may finish and
+  incur costs, but their results cannot commit after a pause.
 - Every browser renders the same ordered event stream locally rather than receiving a separate generated video.
-- The room displays the current episode, setting, cast and viewer count.
+- A fixed bar shows simulation process uptime, active viewer connections and
+  distinct local suggestion contributors. Multiple tabs count separately;
+  uptime and viewers reset on API restart. Contributors include accepted
+  suggestions in local history, even if later discarded. See
+  [ADR 0020](docs/adr/0020-local-room-stats.md).
 
 The Phaser rendering foundation lives in `@five-people/game-engine`. Mount
 `createRoomGame(parent, publicSnapshot)` from its `./scene` entry point, then
@@ -93,6 +100,26 @@ Characters may react rather than blindly executing a suggestion. The outcome
 remains unpredictable. The existing free-credit ledger is separate and is not
 used by the queue. Audience submissions and payments are not implemented. See
 [audience interaction](docs/AUCTIONS.md).
+
+The local director can turn supported developments into recorded physical
+changes: fire and smoke, lighting, weather, and supported objects. These
+changes are visible in the room and available to characters; expressions also
+follow their public mood. Unsupported developments are reported in root
+diagnostics. The director does not interpret arbitrary text as executable
+commands, and an uncertain model can still misunderstand a situation.
+Suggestions can also introduce recognizable dogs, cats, passive visitors, and
+common props such as boxes, books, computers, cups, lamps and balls. These
+figures occupy the scene but are not autonomous characters: the cast remains
+five agents. The suggestion queue lists the supported scene catalog, with a
+link from the root suggestion form. The catalog is finite; unsupported suggestions cannot be
+rendered faithfully. Existing generic objects cannot be safely identified
+retroactively; submit a new suggestion to add a recognizable figure. See
+[ADR 0019](docs/adr/0019-visible-scene-entities.md).
+The scene panel shows current confirmed effects alongside the latest public
+dialogue and visible action, labelled with their event sequences. Dialogue is
+what a character said, not proof that its contents happened. Object-use and
+reaction cues appear in the room itself. These visuals are generated locally
+from recorded public state and events, not from model-generated UI code.
 
 ## Technical architecture
 
@@ -261,24 +288,32 @@ Create an account in the spectator panel to receive 1,000 free, non-transferable
 credits. Registration and sign-in use the local Firebase Auth emulator; the
 account API verifies emulator ID tokens before returning balances or accepting
 credit reservation commands.
-The episode history below the room includes all public events, including those
-recorded before the page opened. Private actions are shown without their contents.
+The episode history below the room includes public events recorded before the
+page opened and live updates, except WAIT actions, which are hidden from the
+list but still processed. Private actions are shown without their contents.
+Its live recap selects the latest public scene developments and interactions,
+omitting routine waits and movement; it is not an AI-generated summary.
+Character expressions and the mood labels above them reflect their current
+public conditions and update with the live event stream. A character without
+recorded conditions has no mood label until conditions are available.
 Hover or select a character in the room, or use the keyboard-accessible cast
 list, to inspect their current mood, rest and connection needs, evolving
 personality scores, authored traits, long-term needs and background. Need
 scores range from 0 (satisfied) to 100 (urgent). With Gemini, a separate
-request selects a controlled fictional reflection and mood for the acting
-character from signals classified locally from recent public actions and
-dialogue. The request never receives the dialogue, private memories, whispers
-or root suggestions; no free-form model output is published. Signals and
-interpretations can be inaccurate and are not the character's actual
-reasoning. They update only when that character performs a public action.
-Without Gemini or after a provider failure, the last reflection remains
-unchanged. Other condition changes are simple narrative heuristics.
+request generates a short fictional interpretation and mood from bounded recent
+public dialogue, public action signals, confirmed environment and condition.
+It receives no private memories, whispers or private root suggestions.
+Recognizable credentials are filtered, but checks do not guarantee moderation
+or accuracy. Interpretations are not the character's actual reasoning and may
+be incorrect. Only public actions trigger updates, and results prepared before
+an intervening event are discarded. Routine waits and movement alone do not
+provide enough context for a new thought. Without Gemini, usable public
+context, or after a provider failure, the last reflection remains unchanged.
+Other condition changes are simple narrative heuristics.
 Older saved episodes without profiles show an unavailable message until a new
 episode starts; current conditions initialize on their next committed action.
 See [ADR 0012](docs/adr/0012-character-dynamics.md) and
-[ADR 0013](docs/adr/0013-public-character-reflections.md).
+[ADR 0018](docs/adr/0018-contextual-public-reflections.md).
 With the room running, `pnpm test:live:e2e` checks two concurrent streams and
 cursor-based reconnection.
 
@@ -308,12 +343,15 @@ suggestions, including those already queued before this change, are visible
 to every local viewer. They are processed FIFO at least 30 seconds apart.
 The first is eligible immediately; processing can take longer if the worker
 is busy. The offline fake
-characters react generically rather than interpreting the text. With Gemini,
+director recognizes a small set of simple fire, blackout and weather phrases;
+other requests are reported as unsupported. With Gemini,
 the selected agent's private context, including its recent suggestions, is
 sent to Google as untrusted story data. Public snapshots and intervention events
 omit the suggestion text, and exact repeats of retained suggestions in public
 speech are rejected. The model may nevertheless reveal fragments or paraphrase
-suggestions in dialogue: this is not a privacy or moderation guarantee. Use
+suggestions in dialogue: this is not a privacy or moderation guarantee. A
+visible environmental consequence can also reveal a private initial restart
+suggestion indirectly. Use
 only fictional test data. Suggestions are replayable; no moderation is
 implemented. See [ADR 0016](docs/adr/0016-public-local-suggestion-queue.md),
 [ADR 0008](docs/adr/0008-local-root-interventions.md) and
@@ -351,14 +389,18 @@ Generated dialogue can reveal what that character knows, and public-dialogue
 moderation is not yet implemented; do not use real private information.
 Public reflections make an additional budgeted Gemini request per public
 action when signals are available. This can increase cost and delay that
-character's next opportunity. Reflections use the public context captured when
-the decision was prepared, which may not include other actions committed while
-the request was in flight.
+character's next opportunity. Reflections use already committed public context;
+results are discarded if the world changes after the decision was prepared.
+Sending dialogue and generating longer text can increase token costs.
 The most recent retained root suggestion is prioritized when fitting an agent
 context, but it can still be forgotten or omitted. Gemini may ignore it, and
-the current actions cannot directly create events such as new visitors or
-power outages. The offline provider remains scripted. See
-[ADR 0011](docs/adr/0011-local-suggestion-context.md).
+the current actions cannot directly create visitors. The event-driven director
+can propose supported environmental changes, subject to validation; it makes
+additional budgeted Gemini requests for root suggestions and occasional
+signalled public developments, so cost and latency can increase. It never
+receives private agent memories or whispers. See
+[ADR 0011](docs/adr/0011-local-suggestion-context.md) and
+[ADR 0017](docs/adr/0017-authoritative-scene-context.md).
 
 Start `pnpm live:emulator` and `pnpm live:web` as above. In the API terminal,
 enter the key privately and set the variables before running the API:
@@ -380,6 +422,11 @@ take precedence over the file. All five `LIVE_AI_*` / `GEMINI_*` variables
 above are required when `LIVE_AI_PROVIDER=gemini`; a missing one stops startup
 with its name. Firebase emulator hosts from `.env.local` are still ignored by
 the live room.
+
+To debug `invalid-output` fallbacks, set `LIVE_AI_LOG_INVALID_OUTPUT=1` to
+additionally log the rejected provider output (truncated) to the API console.
+Local debugging only: the rejected output can echo private agent context, so
+leave it unset otherwise.
 
 The two token prices above are **illustrative, not quotes**. Replace them with
 the current applicable USD-per-million-token rates from

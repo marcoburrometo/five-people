@@ -12,11 +12,16 @@ import {
 } from '../packages/ai-provider/src/index.ts';
 import {
   PublicSnapshotSchema,
+  toPublicSnapshot,
   toPublicWorldEvent,
   WorldEventSchema,
 } from '../packages/contracts/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
-import { replayWorldEvents } from '../packages/world-engine/src/index.ts';
+import {
+  applySceneChange,
+  reduceWorld,
+  replayWorldEvents,
+} from '../packages/world-engine/src/index.ts';
 
 test('episodes switch at UTC midnight and last exactly 24 hours', () => {
   const first = episodeAt(new Date('2035-05-01T23:59:59.999Z'));
@@ -114,8 +119,22 @@ test('worker failures are visible without exposing error contents', async () => 
   assert.doesNotMatch(JSON.stringify(trace.snapshot()), /private-error/);
 });
 
-test('public reflections use only classified signals and replay with the action', async () => {
+test('public reflections use committed public context and replay with the action', async () => {
   const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+  const episode = episodeAt(clock.now());
+  const initial = createOfficeWorld(episode.id, episode.startsAt);
+  const prior = reduceWorld(
+    initial,
+    {
+      agentId: initial.agents[1].id,
+      action: { type: 'SPEAK', text: 'Fire! Leave now.' },
+    },
+    clock.now(),
+    undefined,
+    true,
+    true,
+  );
+  assert.equal(prior.ok, true);
   const budget = new DailyBudget({
     dailyLimit: 1,
     inputCostPerToken: 0.000001,
@@ -131,7 +150,7 @@ test('public reflections use only classified signals and replay with the action'
     async request(messages) {
       prompt = messages;
       return {
-        output: { thought: 'safety', mood: 'tense' },
+        output: { text: 'The fire may block our way out.', mood: 'tense' },
         usage: { inputTokens: 100, outputTokens: 10 },
       };
     },
@@ -147,11 +166,11 @@ test('public reflections use only classified signals and replay with the action'
       return { fencingToken: 1 };
     },
     async loadCheckpoint() {},
-    async readEventsAfter() {
-      return [];
+    async readEventsAfter(_episodeId, sequence) {
+      return prior.event.sequence > sequence ? [prior.event] : [];
     },
     async readPublicEventsAfter() {
-      return [];
+      return [toPublicWorldEvent(prior.event)];
     },
     async saveCheckpoint() {},
     async commitEvent(event, state, snapshot) {
@@ -166,7 +185,7 @@ test('public reflections use only classified signals and replay with the action'
     repository,
     clock,
     createFakeProvider({
-      action: { type: 'SPEAK', text: 'Fire! Leave now. private-token' },
+      action: { type: 'SPEAK', text: 'This is not committed yet.' },
     }),
     'worker',
     {
@@ -181,15 +200,16 @@ test('public reflections use only classified signals and replay with the action'
 
   assert.match(JSON.stringify(prompt), /possible-fire/);
   assert.match(JSON.stringify(prompt), /possible-evacuation/);
-  assert.doesNotMatch(JSON.stringify(prompt), /private-token|Fire!|mara-chen/);
+  assert.match(JSON.stringify(prompt), /Fire! Leave now/);
+  assert.doesNotMatch(JSON.stringify(prompt), /This is not committed yet/);
   WorldEventSchema.parse(committed);
   PublicSnapshotSchema.parse(publicSnapshot);
   const actor = publicSnapshot.agents.find(
     (agent) => agent.id === committed.payload.agentId,
   );
   assert.deepEqual(actor.condition.reflection, {
-    thought: 'safety',
-    basedOnSequence: 1,
+    text: 'The fire may block our way out.',
+    basedOnSequence: 2,
   });
   assert.deepEqual(actor.condition.mood, { valence: -30, arousal: 55 });
   const publicEvent = toPublicWorldEvent(committed);
@@ -199,11 +219,8 @@ test('public reflections use only classified signals and replay with the action'
     ).condition.reflection,
     actor.condition.reflection,
   );
-  const episode = episodeAt(clock.now());
   assert.deepEqual(
-    replayWorldEvents(createOfficeWorld(episode.id, episode.startsAt), [
-      committed,
-    ]),
+    replayWorldEvents(initial, [prior.event, committed]),
     savedState,
   );
   assert.ok(
@@ -230,7 +247,7 @@ test('invalid reflection output is rejected without publishing provider content'
     timeoutMs: 2000,
     async request() {
       return {
-        output: { thought: 'secret-provider-text', mood: 'tense' },
+        output: { text: 'secret-provider-text', mood: 'invalid' },
         usage: { inputTokens: 100, outputTokens: 10 },
       };
     },
@@ -250,6 +267,111 @@ test('invalid reflection output is rejected without publishing provider content'
     ),
     undefined,
   );
+});
+
+test('reflection input and output reject recognizable credentials and invalid text', async () => {
+  const budget = new DailyBudget({
+    dailyLimit: 1,
+    inputCostPerToken: 0,
+    outputCostPerToken: 0,
+    maxInputTokens: 10000,
+    maxOutputTokens: 1000,
+  });
+  let prompt;
+  let output = { text: 'The room is smoky.', mood: 'alert' };
+  const provider = createPublicReflectionProvider({
+    budget,
+    clock: { now: () => new Date('2035-05-01T12:00:00.000Z') },
+    timeoutMs: 2000,
+    apiKey: 'configured-private-key',
+    async request(messages) {
+      prompt = messages;
+      return { output, usage: { inputTokens: 100, outputTokens: 10 } };
+    },
+  });
+  const events = [
+    'password=some-sensitive-password',
+    'The hallway is smoky.',
+    ...Array.from(
+      { length: 5 },
+      (_, i) => `Public dialogue ${i} ${'x'.repeat(220)}`,
+    ),
+    'configured-private-key',
+  ].map((text) => ({
+    type: 'action.applied',
+    payload: { agentId: 'mara-chen', action: { type: 'SPEAK', text } },
+  }));
+  const condition = { valence: 0, arousal: 20, rest: 25, connection: 35 };
+  assert.deepEqual(await provider(events, condition), output);
+  const context = JSON.parse(prompt[1].content);
+  assert.equal(context.dialogue.length, 4);
+  assert.ok(context.dialogue.every((entry) => entry.text.length <= 200));
+  assert.doesNotMatch(
+    JSON.stringify(prompt),
+    /sensitive-password|configured-private-key/,
+  );
+  for (const text of [
+    '',
+    'x'.repeat(241),
+    'A thought\nwith another line',
+    'configured-private-key',
+    'token=an-obvious-long-token',
+  ]) {
+    output = { text, mood: 'alert' };
+    assert.equal(await provider(events, condition), undefined);
+  }
+  assert.equal(
+    await provider(
+      [{ type: 'action.applied', payload: { action: { type: 'WAIT' } } }],
+      condition,
+    ),
+    undefined,
+  );
+});
+
+test('a failed reflection preserves the acting character’s last thought', async () => {
+  const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+  const episode = episodeAt(clock.now());
+  const initial = createOfficeWorld(episode.id, episode.startsAt);
+  const previous = reduceWorld(
+    initial,
+    { agentId: initial.agents[1].id, action: { type: 'SPEAK', text: 'Fire!' } },
+    clock.now(),
+    undefined,
+    true,
+    true,
+  );
+  assert.equal(previous.ok, true);
+  const remembered = { text: 'The hallway is smoky.', basedOnSequence: 1 };
+  previous.state.agents[0].dynamics.reflection = remembered;
+  const repository = concurrentRepository();
+  await repository.saveCheckpoint({
+    episodeId: episode.id,
+    sequence: 1,
+    state: previous.state,
+  });
+  const room = new LiveRoom(
+    repository,
+    clock,
+    createFakeProvider({
+      action: { type: 'SPEAK', text: 'Is everyone safe?' },
+    }),
+    'worker',
+    {
+      async reflectionProvider() {
+        return undefined;
+      },
+    },
+  );
+  try {
+    await room.tick();
+    const update = repository.events[0].payload.characterUpdates.find(
+      (item) => item.agentId === initial.agents[0].id,
+    );
+    assert.deepEqual(update.dynamics.reflection, remembered);
+  } finally {
+    await room.stop();
+  }
 });
 
 test('private whispers do not trigger public reflection requests', async () => {
@@ -415,11 +537,20 @@ test('independent agents overlap and conflicting decisions commit in order', asy
       repository.events.map((event) => event.sequence),
       [1, 2, 3, 4, 5],
     );
-    assert.equal(repository.events[0].payload.action.type, 'MOVE_TO');
     assert.ok(
-      repository.events
-        .slice(1)
-        .every((event) => event.payload.action.type === 'WAIT'),
+      repository.events.every(
+        (event) => event.payload.action.type === 'MOVE_TO',
+      ),
+    );
+    // Colliding intents are repaired onto distinct free tiles.
+    assert.equal(
+      new Set(
+        repository.events.map(
+          (event) =>
+            `${event.payload.action.position.x},${event.payload.action.position.y}`,
+        ),
+      ).size,
+      5,
     );
     assert.equal(replayWorldEvents(initial, repository.events).sequence, 5);
   } finally {
@@ -447,7 +578,7 @@ test('a slow reflection does not block another character', async () => {
           reflectionStarted.resolve();
           await reflectionResponse.promise;
         }
-        return { thought: 'safety', mood: 'tense' };
+        return { text: 'The fire may block our way out.', mood: 'tense' };
       },
     },
   );
@@ -463,6 +594,11 @@ test('a slow reflection does not block another character', async () => {
       repository.events[0].payload.agentId,
       repository.events[1].payload.agentId,
     );
+    const laterActor = repository.events[1].payload.agentId;
+    const staleUpdate = repository.events[1].payload.characterUpdates.find(
+      (item) => item.agentId === laterActor,
+    );
+    assert.equal(staleUpdate.dynamics.reflection, undefined);
     const episode = episodeAt(clock.now());
     const replayed = replayWorldEvents(
       createOfficeWorld(episode.id, episode.startsAt),
@@ -472,6 +608,50 @@ test('a slow reflection does not block another character', async () => {
   } finally {
     reflectionResponse.resolve();
     await Promise.allSettled([first]);
+    await room.stop();
+  }
+});
+
+test('a reflection prepared before a scene change cannot overwrite the new mood', async () => {
+  const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+  const episode = episodeAt(clock.now());
+  const repository = concurrentRepository();
+  const started = deferred();
+  const response = deferred();
+  const room = new LiveRoom(
+    repository,
+    clock,
+    createFakeProvider({ action: { type: 'SPEAK', text: 'Hello.' } }),
+    'worker',
+    {
+      async reflectionProvider() {
+        started.resolve();
+        await response.promise;
+        return { text: 'Everything is fine.', mood: 'positive' };
+      },
+    },
+  );
+  const task = room.tick();
+  try {
+    await started.promise;
+    const scene = applySceneChange(
+      createOfficeWorld(episode.id, episode.startsAt),
+      { type: 'fire', position: { x: 8, y: 4 }, smoke: true },
+      clock.now(),
+      'scene',
+    );
+    repository.events.push(scene.event);
+    response.resolve();
+    await task;
+    const action = repository.events[1];
+    const update = action.payload.characterUpdates.find(
+      (item) => item.agentId === action.payload.agentId,
+    );
+    assert.notEqual(update.dynamics.reflection?.text, 'Everything is fine.');
+    assert.notEqual(update.dynamics.mood.valence, 30);
+  } finally {
+    response.resolve();
+    await Promise.allSettled([task]);
     await room.stop();
   }
 });
@@ -509,6 +689,146 @@ test('an in-flight decision is discarded after the lease is lost', async () => {
     await room.stop();
   }
 });
+
+test(
+  'paused worker survives restart, preserves the queue and fences old decisions',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST, timeout: 15000 },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { randomUUID } = await import('node:crypto');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-pause-${Date.now()}` },
+      `pause-${randomUUID()}`,
+    );
+    const firestore = getFirestore(app);
+    const repository = new FirestoreSimulationRepository(firestore, {
+      enforceCurrentEpisode: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const episode = episodeAt(clock.now());
+    const started = deferred();
+    const response = deferred();
+    let calls = 0;
+    const provider = {
+      async decide() {
+        calls += 1;
+        if (calls === 1) {
+          started.resolve();
+          await response.promise;
+        }
+        return {
+          output: { action: { type: 'WAIT', seconds: 20 } },
+          usage: { inputTokens: 0, outputTokens: 0 },
+        };
+      },
+    };
+    const options = { rootInterventions: true, simulationControls: true };
+    const room = new LiveRoom(repository, clock, provider, 'worker', options);
+    const task = room.tick();
+    try {
+      await started.promise;
+      const lease = (
+        await firestore
+          .collection('episodes')
+          .doc(episode.id)
+          .collection('leases')
+          .doc('simulation')
+          .get()
+      ).data();
+      await room.setSimulationRunning(false);
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'A visitor arrives.',
+      });
+      await room.tick();
+      assert.equal(calls, 1);
+      assert.equal(
+        await repository.acquireWorkerLease(
+          episode.id,
+          'other-worker',
+          15000,
+          clock.now().getTime(),
+        ),
+        undefined,
+      );
+      const restarted = new LiveRoom(
+        repository,
+        clock,
+        provider,
+        'restart',
+        options,
+      );
+      await restarted.tick();
+      await restarted.stop();
+      assert.deepEqual(await restarted.simulationControl(), { running: false });
+      assert.equal(
+        (await repository.publicSuggestionQueue()).entries.length,
+        1,
+      );
+      await room.setSimulationRunning(true);
+      assert.equal(
+        await repository.renewWorkerLease(
+          episode.id,
+          'worker',
+          lease.fencingToken,
+          15000,
+          clock.now().getTime(),
+        ),
+        undefined,
+      );
+      const initial = createOfficeWorld(episode.id, episode.startsAt);
+      const old = reduceWorld(
+        initial,
+        {
+          agentId: initial.agents[0].id,
+          action: { type: 'WAIT', seconds: 20 },
+        },
+        clock.now(),
+        undefined,
+        true,
+        true,
+      );
+      assert.equal(old.ok, true);
+      await assert.rejects(
+        repository.commitEvent(
+          old.event,
+          old.state,
+          toPublicSnapshot(old.state),
+          lease.fencingToken,
+          {},
+          clock.now().getTime(),
+        ),
+        /fenced/,
+      );
+      response.resolve();
+      await task;
+      assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 0);
+      await room.tick();
+      assert.equal(
+        (await repository.publicSuggestionQueue()).entries.length,
+        0,
+      );
+      await room.tick();
+      const events = await repository.readEventsAfter(episode.id, 0);
+      assert.deepEqual(
+        events.map((event) => event.type),
+        ['root.intervention', 'action.applied'],
+      );
+    } finally {
+      response.resolve();
+      await Promise.allSettled([task]);
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
 
 test('an in-flight decision is discarded at episode rollover', async () => {
   let time = Date.parse('2035-05-01T23:59:59.000Z');
@@ -641,7 +961,7 @@ test(
       );
       assert.deepEqual(
         events.map((event) => event.payload.action.type),
-        ['MOVE_TO', 'WAIT'],
+        ['MOVE_TO', 'MOVE_TO'],
       );
       assert.equal(snapshot.sequence, 2);
       assert.equal(

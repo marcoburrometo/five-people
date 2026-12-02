@@ -39,9 +39,45 @@ records the resulting dynamics so replay does not recompute historical rules.
 Legacy episodes initialize conditions on their next new action. See
 [ADR 0012](adr/0012-character-dynamics.md).
 
+Gemini can generate a bounded fictional public reflection from committed public
+dialogue and conditions, recorded with the action for replay. It receives no
+whispers, private memories or private root suggestions. Validation and
+credential filtering are not moderation and cannot guarantee factual accuracy;
+stale or invalid results leave the last reflection unchanged. See
+[ADR 0018](adr/0018-contextual-public-reflections.md).
+
+Recorded scene changes add bounded fire/smoke, lighting, weather and supported
+objects to authoritative world state. The director processes root suggestions
+and selected public signals as untrusted data; it receives no agent secrets or
+whispers. Its output is validated against current world rules, and unsupported
+or failed requests are reported in root diagnostics. Agents perceive the
+resulting environment; snapshots and event replay reconstruct it without an
+LLM. Existing episodes without an environment use the default clear, lit room.
+Each trigger currently applies at most one change, so a compound suggestion
+may be only partially represented. Effects persist until another supported
+change clears them or the episode restarts. The offline fake director recognizes
+simple fire, blackout, weather and a limited vocabulary of scene entities; it
+does not interpret arbitrary text.
+Public conversation signals are rate-limited to one per 30 seconds; later
+signals in that interval are not queued. Root diagnostics are process-local.
+See [ADR 0017](adr/0017-authoritative-scene-context.md).
+
+Recognizable dogs, cats, passive visitors and common props are recorded as
+bounded scene objects, not autonomous agents. They are restored from snapshots
+and events and can be removed by a later scene change. The five-agent roster
+does not change; living scene figures cannot be used as inanimate objects or
+entered by agents. Existing generic objects are not automatically
+reinterpreted. See [ADR 0019](adr/0019-visible-scene-entities.md).
+
 The `@five-people/world-engine` package provides a pure `reduceWorld` transition
 for validated actions, including map bounds, occupied positions and nearby object
-interactions. `stepSimulation` selects an eligible agent using an injected clock
+interactions; object interactions (USE_OBJECT, SIT, SLEEP) work within three
+Manhattan tiles. Before validation, the agent engine repairs near-miss intents
+instead of rejecting them: an out-of-map or occupied MOVE_TO target snaps to the
+nearest free tile, and an out-of-reach interaction becomes a walk toward the
+target. Impossible intents (unknown objects, self-whispers, occupied seats)
+still fall back to WAIT. See [ADR 0020](adr/0020-lenient-action-repair.md).
+`stepSimulation` selects an eligible agent using an injected clock
 and random source, then applies the agent's decision and schedules its cooldown;
 WAIT and SLEEP extend that cooldown. `createSeededRandom` supplies a repeatable
 random source for scripted runs. The reducer emits ordered `action.applied`

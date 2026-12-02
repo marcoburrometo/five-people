@@ -139,12 +139,53 @@ test('fake provider decisions are checked against schemas and world rules', asyn
     'agent-0',
     deps(
       createFakeProvider({
-        action: { type: 'MOVE_TO', position: { x: 1, y: 0 } },
+        action: { type: 'WHISPER', targetAgentId: 'agent-0', text: 'hello' },
       }),
     ),
   );
   assert.equal(invalid.reason, 'invalid-action');
   assert.deepEqual(invalid.action, { type: 'WAIT', seconds: 20 });
+});
+
+test('only public speech can signal a possible scene development', async () => {
+  const scene = world();
+  scene.environment = {
+    weather: 'storm',
+    lighting: 'outage',
+    fire: null,
+    smoke: false,
+  };
+  assert.equal(
+    buildAgentContext(scene, 'agent-0').environment.weather,
+    'storm',
+  );
+  const publicDecision = await decideAgentAction(
+    scene,
+    'agent-0',
+    deps(
+      createFakeProvider({
+        action: { type: 'SPEAK', text: 'The lights are out.' },
+        sceneSignal: true,
+      }),
+    ),
+  );
+  assert.equal(publicDecision.sceneSignal, true);
+  const privateDecision = await decideAgentAction(
+    scene,
+    'agent-0',
+    deps(
+      createFakeProvider({
+        action: {
+          type: 'WHISPER',
+          targetAgentId: 'agent-1',
+          text: 'A secret.',
+        },
+        sceneSignal: true,
+      }),
+    ),
+  );
+  assert.equal(privateDecision.reason, 'accepted');
+  assert.equal(privateDecision.sceneSignal, undefined);
 });
 
 test('fallback details identify schema and world rule failures without exposing output', async () => {
@@ -165,14 +206,15 @@ test('fallback details identify schema and world rule failures without exposing 
       /Action schema error: invalid_union at type/,
     ],
     [
-      { action: { type: 'MOVE_TO', position: { x: 1, y: 0 } } },
+      {
+        action: {
+          type: 'WHISPER',
+          targetAgentId: 'agent-0',
+          text: 'secretive whisper',
+        },
+      },
       'invalid-action',
-      /MOVE_TO: Target position is occupied by another agent/,
-    ],
-    [
-      { action: { type: 'SIT', objectId: 'far' } },
-      'invalid-action',
-      /SIT: Object must be within one tile to interact/,
+      /WHISPER: WHISPER requires another agent and text between 1 and 500 characters/,
     ],
     [
       { action: { type: 'USE_OBJECT', objectId: 'private-object-id' } },
@@ -182,7 +224,7 @@ test('fallback details identify schema and world rule failures without exposing 
     [
       { action: wait.action, 'secret-field': 'private-text' },
       'invalid-output',
-      /Response must contain only an action field/,
+      /Response must contain an action and optional scene signal/,
     ],
   ];
   for (const [output, reason, detail] of cases) {
@@ -195,6 +237,47 @@ test('fallback details identify schema and world rule failures without exposing 
     assert.match(result.detail, detail);
     assert.doesNotMatch(result.detail, /private|secret/);
     assert.deepEqual(result.action, { type: 'WAIT', seconds: 20 });
+    // The raw output is surfaced separately for local server logs only.
+    if (reason === 'invalid-output') {
+      assert.equal(result.invalidOutput, JSON.stringify(output));
+    } else {
+      assert.equal(result.invalidOutput, undefined);
+    }
+  }
+});
+
+test('near-miss intents are repaired into valid actions instead of waiting', async () => {
+  const cases = [
+    // Occupied target snaps to the nearest free tile.
+    [
+      { type: 'MOVE_TO', position: { x: 1, y: 0 } },
+      { type: 'MOVE_TO', position: { x: 1, y: 1 } },
+    ],
+    // Out-of-map target is clamped, then re-targeted off the occupied tile.
+    [
+      { type: 'MOVE_TO', position: { x: 25, y: 0 } },
+      { type: 'MOVE_TO', position: { x: 18, y: 0 } },
+    ],
+    // Out-of-reach interactions become a walk toward the target.
+    [
+      { type: 'SIT', objectId: 'far' },
+      { type: 'MOVE_TO', position: { x: 19, y: 16 } },
+    ],
+    [
+      { type: 'USE_OBJECT', objectId: 'far' },
+      { type: 'MOVE_TO', position: { x: 19, y: 16 } },
+    ],
+    [{ type: 'SLEEP' }, { type: 'MOVE_TO', position: { x: 19, y: 16 } }],
+  ];
+  for (const [proposed, expected] of cases) {
+    const result = await decideAgentAction(
+      world(),
+      'agent-0',
+      deps(createFakeProvider({ action: proposed })),
+    );
+    assert.equal(result.reason, 'accepted');
+    assert.match(result.detail, /^repaired: /);
+    assert.deepEqual(result.action, expected);
   }
 });
 

@@ -1,6 +1,7 @@
 import {
   RootEpisodeRestartRequestSchema,
   RootInterventionRequestSchema,
+  SimulationControlSchema,
 } from '@five-people/contracts';
 import {
   EpisodeRestartConflictError,
@@ -59,6 +60,8 @@ export function createRootApi(
       userId: string,
       value: unknown,
     ): Promise<{ episodeId: string; duplicate: boolean }>;
+    simulationControl?(): Promise<{ running: boolean }>;
+    setSimulationRunning?(running: boolean): Promise<{ running: boolean }>;
   },
 ) {
   assertLocalRootEnvironment(settings);
@@ -78,6 +81,22 @@ export function createRootApi(
   ) => {
     const path = new URL(request.originalUrl ?? '/', 'http://localhost')
       .pathname;
+    if (path === '/api/simulation') {
+      if (request.method?.toUpperCase() !== 'GET')
+        return response.status(405).json({ error: 'Method not allowed' });
+      response.setHeader?.('Cache-Control', 'no-store');
+      try {
+        if (!restart?.simulationControl) throw new Error('Control unavailable');
+        return response.json(
+          SimulationControlSchema.parse(await restart.simulationControl()),
+        );
+      } catch {
+        console.error('Simulation status unavailable.');
+        return response
+          .status(503)
+          .json({ error: 'Simulation status unavailable' });
+      }
+    }
     if (path === '/api/suggestions/queue') {
       if (request.method?.toUpperCase() !== 'GET')
         return response.status(405).json({ error: 'Method not allowed' });
@@ -94,7 +113,8 @@ export function createRootApi(
     if (
       path !== '/api/root/interventions' &&
       path !== '/api/root/diagnostics' &&
-      path !== '/api/root/restart'
+      path !== '/api/root/restart' &&
+      path !== '/api/root/simulation'
     ) {
       next();
       return;
@@ -126,6 +146,27 @@ export function createRootApi(
       if (!diagnostics)
         return response.status(503).json({ error: 'Diagnostics unavailable' });
       return response.json(diagnostics.snapshot());
+    }
+    if (path === '/api/root/simulation') {
+      const parsed = SimulationControlSchema.safeParse(request.body);
+      if (!parsed.success)
+        return response.status(400).json({ error: 'Invalid simulation state' });
+      if (!restart?.setSimulationRunning)
+        return response
+          .status(503)
+          .json({ error: 'Simulation control unavailable' });
+      try {
+        return response.json(
+          SimulationControlSchema.parse(
+            await restart.setSimulationRunning(parsed.data.running),
+          ),
+        );
+      } catch {
+        console.error('Simulation control failed.');
+        return response
+          .status(503)
+          .json({ error: 'Simulation control unavailable' });
+      }
     }
     if (path === '/api/root/restart') {
       const parsed = RootEpisodeRestartRequestSchema.safeParse(request.body);

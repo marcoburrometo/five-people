@@ -28,6 +28,28 @@ function reply(action) {
   );
 }
 
+test('fake characters move away from a nearby fire when a safe tile is available', async () => {
+  const settings = createLiveProvider({});
+  const world = createOfficeWorld('fire-test', time);
+  const agent = world.agents[0];
+  world.environment = {
+    fire: { x: agent.position.x, y: agent.position.y + 1 },
+    smoke: true,
+    lighting: 'normal',
+    weather: 'clear',
+  };
+  const result = await decideAgentAction(world, agent.id, {
+    ...settings,
+    clock,
+  });
+  assert.equal(result.reason, 'accepted');
+  assert.equal(result.action.type, 'MOVE_TO');
+  const distance = (point) =>
+    Math.abs(point.x - world.environment.fire.x) +
+    Math.abs(point.y - world.environment.fire.y);
+  assert.ok(distance(result.action.position) > distance(agent.position));
+});
+
 test('diagnostics identify providers and suppress repeated safe error messages', async () => {
   const messages = [];
   const diagnostics = createLiveDiagnostics({
@@ -129,21 +151,60 @@ test('diagnostics distinguish fallback details and suppress identical failures',
   );
   diagnostics.fallback(
     'invalid-action',
-    'SIT: Object must be within one tile to interact',
+    'SIT: Object must be within three tiles to interact',
   );
   diagnostics.accepted('gemini', 'episode', 1);
   diagnostics.fallback(
     'invalid-action',
-    'SIT: Object must be within one tile to interact',
+    'SIT: Object must be within three tiles to interact',
   );
   assert.equal(
     messages.filter((message) => /fallback to WAIT/.test(message)).length,
     3,
   );
   assert.match(messages[0], /MOVE_TO: Target position is occupied/);
-  assert.match(messages[1], /SIT: Object must be within one tile/);
+  assert.match(messages[1], /SIT: Object must be within three tiles/);
   assert.ok(
     messages.some((message) => /recovered from fallback/.test(message)),
+  );
+  // Rejected provider output stays out of logs unless explicitly enabled.
+  diagnostics.fallback(
+    'invalid-output',
+    'Response must contain an action and optional scene signal',
+    '{"wrong":"envelope"}',
+  );
+  assert.ok(
+    !messages.some((message) => /Rejected provider output/.test(message)),
+  );
+  const debugMessages = [];
+  const debugDiagnostics = createLiveDiagnostics(
+    {
+      info: (message) => debugMessages.push(message),
+      error: (message) => debugMessages.push(message),
+    },
+    { logInvalidOutput: true },
+  );
+  debugDiagnostics.fallback(
+    'invalid-output',
+    'Response must contain an action and optional scene signal',
+    '{"wrong":"envelope"}',
+  );
+  debugDiagnostics.fallback(
+    'invalid-output',
+    'Response must contain an action and optional scene signal',
+    '{"wrong":"envelope"}',
+  );
+  debugDiagnostics.fallback(
+    'invalid-output',
+    'Response must contain an action and optional scene signal',
+    '{"other":"payload"}',
+  );
+  assert.deepEqual(
+    debugMessages.filter((message) => /Rejected provider output/.test(message)),
+    [
+      'Rejected provider output (local log): {"wrong":"envelope"}',
+      'Rejected provider output (local log): {"other":"payload"}',
+    ],
   );
 });
 
@@ -242,7 +303,7 @@ test('Gemini sends only selected context and uses recent memories in successive 
   assert.ok(settings.budget.total('2035-05-01') > 0);
 });
 
-test('Gemini reflection requests contain classified public signals only', async () => {
+test('Gemini reflection requests use bounded public dialogue and omit credentials', async () => {
   let request;
   const settings = createLiveProvider(
     env,
@@ -253,7 +314,10 @@ test('Gemini reflection requests contain classified public signals only', async 
           choices: [
             {
               message: {
-                content: JSON.stringify({ thought: 'safety', mood: 'tense' }),
+                content: JSON.stringify({
+                  text: 'The smoke may make it harder to leave.',
+                  mood: 'tense',
+                }),
               },
             },
           ],
@@ -269,20 +333,28 @@ test('Gemini reflection requests contain classified public signals only', async 
       {
         type: 'action.applied',
         payload: {
-          agentId: 'private-id',
-          action: { type: 'SPEAK', text: 'Fire! secret-context' },
+          agentId: 'mara-chen',
+          action: { type: 'SPEAK', text: 'Fire! test-key' },
+        },
+      },
+      {
+        type: 'action.applied',
+        payload: {
+          agentId: 'inez-ortega',
+          action: { type: 'SPEAK', text: 'The hallway is full of smoke.' },
         },
       },
       { type: 'agent.action_hidden', payload: {} },
     ],
     { valence: 0, arousal: 20, rest: 25, connection: 35 },
   );
-  assert.deepEqual(result, { thought: 'safety', mood: 'tense' });
+  assert.deepEqual(result, {
+    text: 'The smoke may make it harder to leave.',
+    mood: 'tense',
+  });
   assert.match(request.messages[1].content, /possible-fire/);
-  assert.doesNotMatch(
-    JSON.stringify(request),
-    /private-id|secret-context|Fire!/,
-  );
+  assert.match(request.messages[1].content, /The hallway is full of smoke/);
+  assert.doesNotMatch(JSON.stringify(request), /test-key|Fire!/);
   assert.equal(request.max_tokens, 256);
   assert.ok(settings.budget.total('2035-05-01') > 0);
 });
@@ -318,7 +390,12 @@ test('Gemini errors, invalid actions, timeouts and budget exhaustion use WAIT fa
   for (const [send, reason] of [
     [async () => new Response('', { status: 401 }), 'provider-error'],
     [
-      async () => reply({ type: 'MOVE_TO', position: { x: 999, y: 999 } }),
+      async () =>
+        reply({
+          type: 'WHISPER',
+          targetAgentId: world.agents[0].id,
+          text: 'hello',
+        }),
       'invalid-action',
     ],
     [async () => new Promise(() => {}), 'timeout'],
@@ -389,7 +466,10 @@ test(
               choices: [
                 {
                   message: {
-                    content: JSON.stringify({ thought: 'work', mood: 'calm' }),
+                    content: JSON.stringify({
+                      text: 'We need to review the budget.',
+                      mood: 'calm',
+                    }),
                   },
                 },
               ],
@@ -419,10 +499,12 @@ test(
       assert.equal(snapshot.sequence, 2);
       assert.equal(events.length, 2);
       assert.equal(contexts.length, 2);
-      assert.equal(reflectionSignals.length, 2);
+      assert.equal(reflectionSignals.length, 1);
       assert.ok(
         snapshot.agents.some(
-          (agent) => agent.condition.reflection?.thought === 'work',
+          (agent) =>
+            agent.condition.reflection?.text ===
+            'We need to review the budget.',
         ),
       );
       assert.match(JSON.stringify(events), /Can we review the budget/);

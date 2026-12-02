@@ -1,6 +1,13 @@
 import {
   type CharacterDynamics,
   CharacterDynamicsSchema,
+  type Environment,
+  EnvironmentSchema,
+  isSceneCharacterKind,
+  type MapObject,
+  MapObjectKindSchema,
+  type SceneChange,
+  SceneChangeSchema,
 } from '@five-people/contracts';
 import { advanceCharacterDynamics } from './character-dynamics.ts';
 
@@ -37,15 +44,7 @@ export interface SimulationAgent {
   };
 }
 
-export type ObjectKind =
-  | 'chair'
-  | 'table'
-  | 'door'
-  | 'bed'
-  | 'desk'
-  | 'phone'
-  | 'plant'
-  | 'other';
+export type ObjectKind = MapObject['kind'];
 
 export interface SimulationObject {
   id: string;
@@ -61,6 +60,7 @@ export interface SimulationWorld {
   map: { id: string; width: number; height: number };
   agents: SimulationAgent[];
   objects: SimulationObject[];
+  environment?: Environment | undefined;
 }
 
 export type SimulationAction =
@@ -94,6 +94,150 @@ export interface ActionAppliedEvent {
   };
 }
 
+export interface SceneChangedEvent {
+  version: 1;
+  episodeId: string;
+  eventId: string;
+  sequence: number;
+  occurredAt: string;
+  type: 'world.context_changed';
+  payload: {
+    change: SceneChange;
+    characterUpdates: { agentId: string; dynamics: CharacterDynamics }[];
+  };
+}
+
+export function applySceneChange(
+  world: SimulationWorld,
+  changeValue: unknown,
+  occurredAt: Date,
+  eventId: string,
+): { state: SimulationWorld; event: SceneChangedEvent } {
+  const parsed = SceneChangeSchema.parse(changeValue);
+  if (
+    !isValidWorld(world) ||
+    !Number.isFinite(occurredAt.getTime()) ||
+    occurredAt.getTime() < Date.parse(world.updatedAt) ||
+    !isBoundedString(eventId, 1, 128)
+  )
+    throw new TypeError('Invalid scene change metadata');
+  const environment: Environment = structuredClone(
+    world.environment ?? {
+      weather: 'clear',
+      lighting: 'normal',
+      fire: null,
+      smoke: false,
+    },
+  );
+  let objects = world.objects;
+  switch (parsed.type) {
+    case 'fire':
+      if (parsed.position && !isInsideMap(parsed.position, world))
+        throw new Error('Fire position is outside the map');
+      if (
+        parsed.position &&
+        world.agents.some(
+          (agent) =>
+            agent.position.x === parsed.position?.x &&
+            agent.position.y === parsed.position.y,
+        )
+      )
+        throw new Error('Fire position is occupied by a character');
+      if (
+        parsed.position &&
+        world.objects.some(
+          (object) =>
+            isSceneCharacterKind(object.kind) &&
+            object.position.x === parsed.position?.x &&
+            object.position.y === parsed.position.y,
+        )
+      )
+        throw new Error('Fire position is occupied by a scene character');
+      environment.fire = parsed.position;
+      environment.smoke = parsed.smoke;
+      break;
+    case 'lighting':
+      environment.lighting = parsed.lighting;
+      break;
+    case 'weather':
+      environment.weather = parsed.weather;
+      break;
+    case 'add-object':
+      if (
+        !isInsideMap(parsed.object.position, world) ||
+        world.objects.some(
+          (object) =>
+            object.id === parsed.object.id ||
+            (object.position.x === parsed.object.position.x &&
+              object.position.y === parsed.object.position.y),
+        ) ||
+        world.agents.some(
+          (agent) =>
+            agent.position.x === parsed.object.position.x &&
+            agent.position.y === parsed.object.position.y,
+        ) ||
+        (environment.fire?.x === parsed.object.position.x &&
+          environment.fire.y === parsed.object.position.y)
+      )
+        throw new Error('Object position or ID is unavailable');
+      objects = [...world.objects, parsed.object];
+      break;
+    case 'remove-object':
+      if (!world.objects.some((object) => object.id === parsed.objectId))
+        throw new Error('Object does not exist');
+      if (
+        world.agents.some((agent) => {
+          const object = world.objects.find(
+            (item) => item.id === parsed.objectId,
+          );
+          return (
+            agent.status === 'sitting' &&
+            object?.position.x === agent.position.x &&
+            object.position.y === agent.position.y
+          );
+        })
+      )
+        throw new Error('Object is in use');
+      objects = world.objects.filter((object) => object.id !== parsed.objectId);
+      break;
+  }
+  const at = occurredAt.toISOString();
+  const characterUpdates = world.agents.map((agent) => ({
+    agentId: agent.id,
+    dynamics: advanceCharacterDynamics(
+      agent.dynamics,
+      at,
+      parsed.type === 'fire' && parsed.position !== null
+        ? { type: 'REACT', reaction: 'surprised' }
+        : undefined,
+    ),
+  }));
+  const event: SceneChangedEvent = {
+    version: 1,
+    episodeId: world.episodeId,
+    eventId,
+    sequence: world.sequence + 1,
+    occurredAt: at,
+    type: 'world.context_changed',
+    payload: { change: parsed, characterUpdates },
+  };
+  return {
+    event,
+    state: {
+      ...world,
+      environment,
+      objects,
+      sequence: event.sequence,
+      updatedAt: at,
+      agents: world.agents.map((agent, index) => {
+        const dynamics = characterUpdates[index]?.dynamics;
+        if (!dynamics) throw new Error('Missing character dynamics');
+        return { ...agent, dynamics };
+      }),
+    },
+  };
+}
+
 export interface RootInterventionEvent {
   version: 1;
   episodeId: string;
@@ -105,6 +249,9 @@ export interface RootInterventionEvent {
 }
 
 export const ROOT_SUGGESTION_PREFIX = 'Story suggestion (untrusted): ';
+
+// Maximum Manhattan distance for USE_OBJECT, SIT and SLEEP interactions.
+export const INTERACTION_RANGE = 3;
 
 export function applyRootIntervention(
   world: SimulationWorld,
@@ -244,15 +391,27 @@ function isInsideMap(position: Position, world: SimulationWorld) {
 function isValidWorld(value: unknown): value is SimulationWorld {
   if (
     !isRecord(value) ||
-    !hasKeys(value, [
-      'version',
-      'episodeId',
-      'sequence',
-      'updatedAt',
-      'map',
-      'agents',
-      'objects',
-    ]) ||
+    !(
+      hasKeys(value, [
+        'version',
+        'episodeId',
+        'sequence',
+        'updatedAt',
+        'map',
+        'agents',
+        'objects',
+      ]) ||
+      hasKeys(value, [
+        'version',
+        'episodeId',
+        'sequence',
+        'updatedAt',
+        'map',
+        'agents',
+        'objects',
+        'environment',
+      ])
+    ) ||
     value.version !== 1 ||
     !isRecord(value.map) ||
     !hasKeys(value.map, ['id', 'width', 'height'])
@@ -275,7 +434,11 @@ function isValidWorld(value: unknown): value is SimulationWorld {
     world.map.height > 256 ||
     !Array.isArray(world.agents) ||
     world.agents.length !== 5 ||
-    !Array.isArray(world.objects)
+    !Array.isArray(world.objects) ||
+    (world.environment !== undefined &&
+      (!EnvironmentSchema.safeParse(world.environment).success ||
+        (world.environment.fire !== null &&
+          !isInsideMap(world.environment.fire, world))))
   ) {
     return false;
   }
@@ -350,16 +513,7 @@ function isValidWorld(value: unknown): value is SimulationWorld {
       objectIds.has(object.id) ||
       !isPosition(object.position) ||
       !isInsideMap(object.position, world) ||
-      ![
-        'chair',
-        'table',
-        'door',
-        'bed',
-        'desk',
-        'phone',
-        'plant',
-        'other',
-      ].includes(String(object.kind))
+      !MapObjectKindSchema.safeParse(object.kind).success
     ) {
       return false;
     }
@@ -406,6 +560,15 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
       ) {
         return 'Target position is occupied by another agent';
       }
+      if (
+        world.objects.some(
+          (object) =>
+            isSceneCharacterKind(object.kind) &&
+            object.position.x === targetPosition.x &&
+            object.position.y === targetPosition.y,
+        )
+      )
+        return 'Target position is occupied by a scene character';
       break;
     }
     case 'SPEAK':
@@ -445,6 +608,8 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
       if (!object) {
         return 'Object target does not exist in this world';
       }
+      if (action.type === 'USE_OBJECT' && isSceneCharacterKind(object.kind))
+        return 'Scene characters cannot be used as objects';
       if (
         action.type === 'SIT' &&
         object.kind !== 'chair' &&
@@ -453,8 +618,11 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
         return 'SIT requires a chair or bed target';
       }
       const actor = world.agents.find((agent) => agent.id === value.agentId);
-      if (!actor || manhattanDistance(actor.position, object.position) > 1) {
-        return 'Object must be within one tile to interact';
+      if (
+        !actor ||
+        manhattanDistance(actor.position, object.position) > INTERACTION_RANGE
+      ) {
+        return 'Object must be within three tiles to interact';
       }
       if (
         action.type === 'SIT' &&
@@ -489,10 +657,11 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
         !world.objects.some(
           (object) =>
             object.kind === 'bed' &&
-            manhattanDistance(actor.position, object.position) <= 1,
+            manhattanDistance(actor.position, object.position) <=
+              INTERACTION_RANGE,
         )
       ) {
-        return 'SLEEP requires a bed within one tile';
+        return 'SLEEP requires a bed within three tiles';
       }
       break;
     }
@@ -847,7 +1016,9 @@ export function replayWorldEvents(
       event.version !== 1 ||
       event.episodeId !== world.episodeId ||
       event.sequence !== world.sequence + 1 ||
-      (event.type !== 'action.applied' && event.type !== 'root.intervention') ||
+      (event.type !== 'action.applied' &&
+        event.type !== 'root.intervention' &&
+        event.type !== 'world.context_changed') ||
       !isBoundedString(event.eventId, 1, 128) ||
       eventIds.has(event.eventId) ||
       typeof event.occurredAt !== 'string'
@@ -855,6 +1026,46 @@ export function replayWorldEvents(
       throw new Error('Event does not follow the current world state');
     }
     eventIds.add(event.eventId);
+    if (event.type === 'world.context_changed') {
+      if (
+        !isRecord(event.payload) ||
+        !hasKeys(event.payload, ['change', 'characterUpdates']) ||
+        !Array.isArray(event.payload.characterUpdates)
+      )
+        throw new Error('Scene change payload is invalid');
+      const result = applySceneChange(
+        world,
+        event.payload.change,
+        new Date(event.occurredAt),
+        event.eventId,
+      );
+      const updates = event.payload.characterUpdates;
+      if (updates.length !== world.agents.length)
+        throw new Error('Scene character updates are invalid');
+      const byId = new Map<string, CharacterDynamics>();
+      for (const update of updates) {
+        if (
+          !isRecord(update) ||
+          !hasKeys(update, ['agentId', 'dynamics']) ||
+          typeof update.agentId !== 'string' ||
+          byId.has(update.agentId)
+        )
+          throw new Error('Scene character updates are invalid');
+        const dynamics = CharacterDynamicsSchema.parse(update.dynamics);
+        if (dynamics.updatedAt !== event.occurredAt)
+          throw new Error('Scene character update time is invalid');
+        byId.set(update.agentId, dynamics);
+      }
+      world = {
+        ...result.state,
+        agents: result.state.agents.map((agent) => {
+          const dynamics = byId.get(agent.id);
+          if (!dynamics) throw new Error('Scene character roster is invalid');
+          return { ...agent, dynamics };
+        }),
+      };
+      continue;
+    }
     if (event.type === 'root.intervention') {
       if (
         !isRecord(event.payload) ||

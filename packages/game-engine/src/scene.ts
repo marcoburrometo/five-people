@@ -1,22 +1,37 @@
 import {
+  type Environment,
   type MapObject,
   type Position,
   type PublicSnapshot,
   PublicSnapshotSchema,
   type PublicWorldEvent,
   PublicWorldEventSchema,
+  type SceneChange,
 } from '@five-people/contracts';
 import Phaser from 'phaser';
 import {
+  type CharacterMood,
   findPresentationPath,
-  getResponsiveCameraZoom,
+  getCharacterMood,
+  getSceneCameraZoom,
   ROOM_TILE_SIZE,
   validatePublicReplay,
 } from './index.js';
 
 type AgentStatus = PublicSnapshot['agents'][number]['status'];
+const MOODS: CharacterMood[] = ['calm', 'positive', 'tense', 'low', 'alert'];
+const MOOD_COLORS: Record<CharacterMood, string> = {
+  calm: '#d8e6e1',
+  positive: '#b7efb2',
+  tense: '#ffb2a1',
+  low: '#b9d1ff',
+  alert: '#ffe49a',
+};
 
 const FLOOR_TEXTURE = 'five-people-floor';
+const ENVIRONMENT_DEPTH = 10_000;
+const LABEL_DEPTH = 10_100;
+const UI_DEPTH = 10_200;
 const ROOM_COLORS = {
   floor: 0xc5b99d,
   wall: 0x51483e,
@@ -38,9 +53,14 @@ export class RoomScene extends Phaser.Scene {
   private readonly initialSnapshot: PublicSnapshot;
   private readonly agentPositions = new Map<string, Position>();
   private readonly agentStatuses = new Map<string, AgentStatus>();
+  private readonly agentMoods = new Map<string, CharacterMood>();
   private readonly agents = new Map<
     string,
-    { sprite: Phaser.GameObjects.Sprite; name: Phaser.GameObjects.Text }
+    {
+      sprite: Phaser.GameObjects.Sprite;
+      name: Phaser.GameObjects.Text;
+      mood: Phaser.GameObjects.Text;
+    }
   >();
   private readonly objects = new Map<string, MapObject>();
   private readonly objectSprites = new Map<
@@ -51,7 +71,10 @@ export class RoomScene extends Phaser.Scene {
   private subtitlePanel?: Phaser.GameObjects.Rectangle;
   private subtitleText?: Phaser.GameObjects.Text;
   private speechBubble: Phaser.GameObjects.Container | undefined;
+  private actionCue: Phaser.GameObjects.Container | undefined;
   private weatherOverlay: Phaser.GameObjects.Rectangle | undefined;
+  private sceneOverlay: Phaser.GameObjects.Graphics | undefined;
+  private environment: Environment;
   private readonly onInspectAgent: ((agentId: string) => void) | undefined;
 
   constructor(
@@ -62,9 +85,19 @@ export class RoomScene extends Phaser.Scene {
     this.initialSnapshot = PublicSnapshotSchema.parse(snapshot);
     this.onInspectAgent = onInspectAgent;
     this.sequence = this.initialSnapshot.sequence;
+    this.environment = structuredClone(
+      this.initialSnapshot.environment ?? {
+        weather: 'clear',
+        lighting: 'normal',
+        fire: null,
+        smoke: false,
+      },
+    );
     for (const agent of this.initialSnapshot.agents) {
       this.agentPositions.set(agent.id, { ...agent.position });
       this.agentStatuses.set(agent.id, agent.status);
+      if (agent.condition)
+        this.agentMoods.set(agent.id, getCharacterMood(agent.condition));
     }
     for (const object of this.initialSnapshot.objects) {
       this.objects.set(object.id, object);
@@ -80,6 +113,7 @@ export class RoomScene extends Phaser.Scene {
     for (const agent of this.initialSnapshot.agents) {
       this.createAgent(agent.id, agent.name);
     }
+    this.drawEnvironment();
     this.createSubtitlePanel();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.resizeCamera, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
@@ -102,12 +136,28 @@ export class RoomScene extends Phaser.Scene {
       throw new Error('Public event does not follow the current room state');
     }
 
+    if (
+      event.type === 'action.applied' ||
+      event.type === 'agent.action_hidden' ||
+      event.type === 'world.context_changed'
+    ) {
+      for (const update of event.payload.characterUpdates ?? []) {
+        this.agentMoods.set(update.agentId, getCharacterMood(update.condition));
+        this.setAgentStatus(
+          update.agentId,
+          this.agentStatuses.get(update.agentId) ?? 'idle',
+        );
+      }
+    }
     switch (event.type) {
       case 'action.applied':
         await this.applyAction(event);
         break;
       case 'agent.action_hidden':
       case 'root.intervention':
+        break;
+      case 'world.context_changed':
+        this.applySceneChange(event.payload.change);
         break;
       case 'agent.status_changed':
         this.setAgentStatus(event.payload.agentId, event.payload.status);
@@ -119,7 +169,8 @@ export class RoomScene extends Phaser.Scene {
         this.removeObject(event.payload.objectId);
         break;
       case 'world.weather_changed':
-        this.setWeather(event.payload.weather);
+        this.environment.weather = event.payload.weather;
+        this.drawEnvironment();
         break;
     }
     this.sequence = event.sequence;
@@ -228,12 +279,95 @@ export class RoomScene extends Phaser.Scene {
         draw(0x5a9666, -11, -4, 8, 8);
         draw(0x5a9666, 3, -6, 8, 8);
         break;
+      case 'dog':
+        draw(ROOM_COLORS.ink, -13, -3, 24, 13);
+        draw(0xbb8352, -11, -7, 17, 15);
+        draw(0xbb8352, 4, -11, 10, 12);
+        draw(0x70472e, 3, -12, 4, 9);
+        draw(0x70472e, -14, -9, 3, 10);
+        draw(0x70472e, -8, 7, 4, 5);
+        draw(0x70472e, 6, 7, 4, 5);
+        draw(ROOM_COLORS.ink, 10, -8, 2, 2);
+        draw(0xf0d2a7, 10, -4, 5, 3);
+        break;
+      case 'cat':
+        draw(ROOM_COLORS.ink, -11, -2, 20, 13);
+        draw(0xa6a39d, -9, -6, 16, 13);
+        draw(0xa6a39d, 3, -11, 10, 11);
+        draw(0x777671, 3, -14, 3, 5);
+        draw(0x777671, 10, -14, 3, 5);
+        draw(0x777671, -14, -11, 3, 12);
+        draw(ROOM_COLORS.ink, 10, -8, 2, 2);
+        break;
+      case 'person':
+        draw(ROOM_COLORS.ink, -7, -15, 14, 29);
+        draw(0x544136, -6, -14, 12, 5);
+        draw(0xe0b28a, -5, -10, 10, 8);
+        draw(0x69969a, -6, -1, 12, 10);
+        draw(0x374b5c, -5, 9, 4, 5);
+        draw(0x374b5c, 1, 9, 4, 5);
+        break;
+      case 'box':
+        draw(ROOM_COLORS.ink, -12, -9, 24, 19);
+        draw(0xbb8b55, -10, -7, 20, 15);
+        draw(0xe6bf80, -1, -7, 3, 15);
+        break;
+      case 'book':
+        draw(ROOM_COLORS.ink, -10, -8, 20, 16);
+        draw(0x9d5260, -9, -7, 18, 12);
+        draw(0xe9dec6, -7, 5, 15, 2);
+        break;
+      case 'computer':
+        draw(ROOM_COLORS.ink, -12, -11, 24, 17);
+        draw(0x7ca9b7, -10, -9, 20, 12);
+        draw(ROOM_COLORS.ink, -3, 6, 6, 4);
+        draw(ROOM_COLORS.ink, -8, 10, 16, 3);
+        break;
+      case 'cup':
+        draw(ROOM_COLORS.ink, -7, -7, 14, 14);
+        draw(0xf2e5cf, -5, -6, 10, 11);
+        draw(ROOM_COLORS.ink, 6, -5, 5, 7);
+        draw(0xf2e5cf, 7, -3, 2, 3);
+        break;
+      case 'lamp':
+        draw(ROOM_COLORS.ink, -2, -4, 4, 15);
+        draw(ROOM_COLORS.ink, -8, -14, 16, 10);
+        draw(0xffdf8b, -6, -12, 12, 6);
+        draw(ROOM_COLORS.ink, -7, 10, 14, 3);
+        break;
+      case 'ball':
+        draw(ROOM_COLORS.ink, -8, -8, 16, 16);
+        draw(0xf1775f, -6, -6, 12, 12);
+        draw(0xf7dfb0, -1, -6, 3, 12);
+        break;
       case 'other':
         draw(ROOM_COLORS.ink, -11, -9, 22, 19);
         draw(0x87908a, -9, -7, 18, 14);
         break;
     }
     container.add(graphic);
+    if (
+      object.kind === 'dog' ||
+      object.kind === 'cat' ||
+      object.kind === 'person'
+    ) {
+      container.add(
+        this.add
+          .text(
+            0,
+            -18,
+            object.kind === 'person' ? 'VISITOR' : object.kind.toUpperCase(),
+            {
+              fontFamily: 'monospace',
+              fontSize: '9px',
+              color: '#fff8e6',
+              stroke: '#282b35',
+              strokeThickness: 3,
+            },
+          )
+          .setOrigin(0.5, 1),
+      );
+    }
     this.objectSprites.set(object.id, container);
   }
 
@@ -242,20 +376,24 @@ export class RoomScene extends Phaser.Scene {
     const palette = CHARACTER_COLORS[paletteIndex] ?? CHARACTER_COLORS[0];
     if (!palette) return;
 
-    const frameKeys = [`agent-${agentId}-step-a`, `agent-${agentId}-step-b`];
-    frameKeys.forEach((frameKey, index) => {
-      const art = this.makeGraphics();
-      this.drawCharacter(art, palette, index);
-      art.generateTexture(frameKey, 32, 48);
-      art.destroy();
-    });
-
-    this.anims.create({
-      key: `agent-${agentId}-walk`,
-      frames: frameKeys.map((key) => ({ key })),
-      frameRate: 7,
-      repeat: -1,
-    });
+    for (const mood of MOODS) {
+      const frameKeys = [
+        `agent-${agentId}-${mood}-a`,
+        `agent-${agentId}-${mood}-b`,
+      ];
+      frameKeys.forEach((frameKey, index) => {
+        const art = this.makeGraphics();
+        this.drawCharacter(art, palette, index, mood);
+        art.generateTexture(frameKey, 32, 48);
+        art.destroy();
+      });
+      this.anims.create({
+        key: `agent-${agentId}-${mood}-walk`,
+        frames: frameKeys.map((key) => ({ key })),
+        frameRate: 7,
+        repeat: -1,
+      });
+    }
 
     const position = this.agentPositions.get(agentId);
     if (!position) throw new Error(`Missing initial position for ${agentId}`);
@@ -263,7 +401,7 @@ export class RoomScene extends Phaser.Scene {
       .sprite(
         this.tileCenter(position.x),
         this.tileCenter(position.y) + 6,
-        frameKeys[0] ?? '',
+        `agent-${agentId}-${this.agentMoods.get(agentId) ?? 'calm'}-a`,
       )
       .setOrigin(0.5, 1)
       .setDepth(this.tileCenter(position.y) + 12);
@@ -273,16 +411,26 @@ export class RoomScene extends Phaser.Scene {
       sprite.on('pointerdown', () => this.onInspectAgent?.(agentId));
     }
     const nameLabel = this.add
-      .text(sprite.x, sprite.y - 22, name, {
+      .text(sprite.x, sprite.y - 60, name, {
         fontFamily: 'monospace',
-        fontSize: '8px',
+        fontSize: '10px',
         color: '#fff8e6',
         stroke: '#282b35',
         strokeThickness: 3,
       })
       .setOrigin(0.5, 1)
-      .setDepth(sprite.depth + 1);
-    this.agents.set(agentId, { sprite, name: nameLabel });
+      .setDepth(LABEL_DEPTH);
+    const moodLabel = this.add
+      .text(sprite.x, sprite.y - 48, '', {
+        fontFamily: 'monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        backgroundColor: '#282b35',
+        padding: { x: 2, y: 1 },
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(LABEL_DEPTH);
+    this.agents.set(agentId, { sprite, name: nameLabel, mood: moodLabel });
     this.setAgentStatus(agentId, this.agentStatuses.get(agentId) ?? 'idle');
   }
 
@@ -290,6 +438,7 @@ export class RoomScene extends Phaser.Scene {
     art: Phaser.GameObjects.Graphics,
     palette: { hair: number; skin: number; clothes: number },
     frame: number,
+    mood: CharacterMood,
   ) {
     const pixel = 2;
     const draw = (
@@ -303,11 +452,31 @@ export class RoomScene extends Phaser.Scene {
       art.fillRect(x * pixel, y * pixel, width * pixel, height * pixel);
     };
 
-    draw(palette.hair, 4, 1, 8, 4);
-    draw(palette.skin, 5, 3, 6, 6);
-    draw(ROOM_COLORS.ink, 6, 5, 1, 1);
-    draw(ROOM_COLORS.ink, 9, 5, 1, 1);
-    draw(palette.clothes, 4, 9, 8, 6);
+    draw(palette.hair, 3, 1, 10, 5);
+    draw(palette.skin, 3, 3, 10, 7);
+    draw(ROOM_COLORS.ink, 5, 5, 1, 1);
+    draw(ROOM_COLORS.ink, 10, 5, 1, 1);
+    if (mood === 'calm') draw(ROOM_COLORS.ink, 7, 8, 2, 1);
+    if (mood === 'positive') {
+      draw(ROOM_COLORS.ink, 6, 7, 1, 1);
+      draw(ROOM_COLORS.ink, 7, 8, 2, 1);
+      draw(ROOM_COLORS.ink, 9, 7, 1, 1);
+    }
+    if (mood === 'low') {
+      draw(ROOM_COLORS.ink, 7, 7, 2, 1);
+      draw(ROOM_COLORS.ink, 6, 8, 1, 1);
+      draw(ROOM_COLORS.ink, 9, 8, 1, 1);
+    }
+    if (mood === 'tense') {
+      draw(ROOM_COLORS.ink, 4, 4, 2, 1);
+      draw(ROOM_COLORS.ink, 10, 4, 2, 1);
+      draw(ROOM_COLORS.ink, 7, 8, 2, 1);
+    }
+    if (mood === 'alert') {
+      draw(ROOM_COLORS.ink, 7, 7, 2, 2);
+      draw(palette.skin, 8, 8, 1, 1);
+    }
+    draw(palette.clothes, 4, 10, 8, 5);
     draw(ROOM_COLORS.ink, 3, 10, 2, 5);
     draw(ROOM_COLORS.ink, 11, 10, 2, 5);
     draw(ROOM_COLORS.ink, 5, 15, 3, frame === 0 ? 3 : 2);
@@ -322,7 +491,7 @@ export class RoomScene extends Phaser.Scene {
     this.subtitlePanel = this.add
       .rectangle(width / 2, height - 22, panelWidth, 30, ROOM_COLORS.ink, 0.94)
       .setStrokeStyle(1, 0xf0d99b)
-      .setDepth(100)
+      .setDepth(UI_DEPTH)
       .setVisible(false);
     this.subtitleText = this.add
       .text(width / 2, height - 22, '', {
@@ -333,7 +502,7 @@ export class RoomScene extends Phaser.Scene {
         wordWrap: { width: panelWidth - 18 },
       })
       .setOrigin(0.5)
-      .setDepth(101)
+      .setDepth(UI_DEPTH + 1)
       .setVisible(false);
   }
 
@@ -365,8 +534,20 @@ export class RoomScene extends Phaser.Scene {
       case 'REACT':
         this.setAgentStatus(agentId, 'idle');
         this.react(agentId, action.reaction);
+        this.showActionCue(agentId, action.reaction.toUpperCase());
         break;
-      case 'USE_OBJECT':
+      case 'USE_OBJECT': {
+        const object = this.objects.get(action.objectId);
+        if (!object)
+          throw new Error(`Missing public object ${action.objectId}`);
+        this.setAgentStatus(agentId, 'idle');
+        this.showActionCue(
+          agentId,
+          `USES ${object.kind.toUpperCase()}`,
+          object,
+        );
+        break;
+      }
       case 'WAIT':
         this.setAgentStatus(agentId, 'idle');
         break;
@@ -396,11 +577,15 @@ export class RoomScene extends Phaser.Scene {
       target,
       blocked,
     );
-    actor.sprite.play(`agent-${agentId}-walk`);
+    actor.sprite.play(
+      `agent-${agentId}-${this.agentMoods.get(agentId) ?? 'calm'}-walk`,
+    );
     if (path.length === 0) {
       this.setAgentPosition(agentId, target);
       actor.sprite.stop();
-      actor.sprite.setTexture(`agent-${agentId}-step-a`);
+      actor.sprite.setTexture(
+        `agent-${agentId}-${this.agentMoods.get(agentId) ?? 'calm'}-a`,
+      );
       return;
     }
 
@@ -413,7 +598,7 @@ export class RoomScene extends Phaser.Scene {
           duration: 120,
           onUpdate: () => {
             actor.sprite.setDepth(actor.sprite.y + 6);
-            actor.name.setPosition(actor.sprite.x, actor.sprite.y - 16);
+            this.positionAgentLabels(actor);
           },
           onComplete: () => resolve(),
         });
@@ -421,7 +606,9 @@ export class RoomScene extends Phaser.Scene {
       this.agentPositions.set(agentId, { ...position });
     }
     actor.sprite.stop();
-    actor.sprite.setTexture(`agent-${agentId}-step-a`);
+    actor.sprite.setTexture(
+      `agent-${agentId}-${this.agentMoods.get(agentId) ?? 'calm'}-a`,
+    );
     this.setAgentPosition(agentId, target);
   }
 
@@ -455,7 +642,7 @@ export class RoomScene extends Phaser.Scene {
       )
       .setStrokeStyle(1, ROOM_COLORS.ink);
     bubble.add([bubbleBackground, bubbleText]);
-    bubble.setDepth(102);
+    bubble.setDepth(UI_DEPTH + 2);
     this.speechBubble = bubble;
 
     await new Promise<void>((resolve) => {
@@ -488,17 +675,58 @@ export class RoomScene extends Phaser.Scene {
     this.time.delayedCall(900, () => actor.sprite.clearTint());
   }
 
+  private showActionCue(agentId: string, label: string, object?: MapObject) {
+    this.actionCue?.destroy();
+    const actor = this.requireAgent(agentId);
+    const cue = this.add.container(0, 0).setDepth(UI_DEPTH + 3);
+    if (object) {
+      const x = this.tileCenter(object.position.x);
+      const y = this.tileCenter(object.position.y);
+      const marker = this.add.graphics();
+      marker.lineStyle(2, 0xffe083);
+      marker.strokeRect(x - 16, y - 16, 32, 32);
+      cue.add(marker);
+    }
+    cue.add(
+      this.add
+        .text(actor.sprite.x, Math.max(12, actor.sprite.y - 74), label, {
+          fontFamily: 'monospace',
+          fontSize: '10px',
+          color: '#282b35',
+          backgroundColor: '#ffe49a',
+          padding: { x: 4, y: 2 },
+        })
+        .setOrigin(0.5, 1),
+    );
+    this.actionCue = cue;
+    this.time.delayedCall(1800, () => {
+      cue.destroy();
+      if (this.actionCue === cue) this.actionCue = undefined;
+    });
+  }
+
   private setAgentStatus(agentId: string, status: AgentStatus) {
     const actor = this.requireAgent(agentId);
     this.agentStatuses.set(agentId, status);
+    const mood = this.agentMoods.get(agentId);
+    actor.mood.setVisible(mood !== undefined);
+    if (mood)
+      actor.mood.setText(mood.toUpperCase()).setColor(MOOD_COLORS[mood]);
+    this.positionAgentLabels(actor);
     actor.sprite.setScale(1, status === 'sitting' ? 0.8 : 1);
     if (status === 'moving') {
-      actor.sprite.clearTint().play(`agent-${agentId}-walk`);
+      actor.sprite
+        .clearTint()
+        .play(
+          `agent-${agentId}-${this.agentMoods.get(agentId) ?? 'calm'}-walk`,
+        );
       return;
     }
 
     actor.sprite.stop();
-    actor.sprite.setTexture(`agent-${agentId}-step-a`);
+    actor.sprite.setTexture(
+      `agent-${agentId}-${this.agentMoods.get(agentId) ?? 'calm'}-a`,
+    );
     if (status === 'sleeping') actor.sprite.setTint(0x9ca9cf);
     else actor.sprite.clearTint();
   }
@@ -510,8 +738,32 @@ export class RoomScene extends Phaser.Scene {
       this.tileCenter(position.x),
       this.tileCenter(position.y) + 6,
     );
-    actor.name.setPosition(actor.sprite.x, actor.sprite.y - 16);
+    this.positionAgentLabels(actor);
     actor.sprite.setDepth(actor.sprite.y + 6);
+  }
+
+  private positionAgentLabels(actor: {
+    sprite: Phaser.GameObjects.Sprite;
+    name: Phaser.GameObjects.Text;
+    mood: Phaser.GameObjects.Text;
+  }) {
+    const camera = this.cameras.main;
+    const scale = Math.max(1, 1 / camera.zoom);
+    actor.name.setScale(scale);
+    actor.mood.setScale(scale);
+    const center = (this.initialSnapshot.map.width * ROOM_TILE_SIZE) / 2;
+    const left = center - camera.width / (2 * camera.zoom);
+    const right = center + camera.width / (2 * camera.zoom);
+    const labelX = (label: Phaser.GameObjects.Text) =>
+      Math.max(
+        left + label.displayWidth / 2,
+        Math.min(right - label.displayWidth / 2, actor.sprite.x),
+      );
+    actor.name.setPosition(
+      labelX(actor.name),
+      actor.sprite.y - 48 - 14 * scale,
+    );
+    actor.mood.setPosition(labelX(actor.mood), actor.sprite.y - 48);
   }
 
   private addObject(object: MapObject) {
@@ -523,6 +775,78 @@ export class RoomScene extends Phaser.Scene {
     this.objectSprites.get(objectId)?.destroy();
     this.objectSprites.delete(objectId);
     this.objects.delete(objectId);
+  }
+
+  private applySceneChange(change: SceneChange) {
+    switch (change.type) {
+      case 'fire':
+        this.environment.fire = change.position;
+        this.environment.smoke = change.smoke;
+        break;
+      case 'lighting':
+        this.environment.lighting = change.lighting;
+        break;
+      case 'weather':
+        this.environment.weather = change.weather;
+        break;
+      case 'add-object':
+        this.addObject(change.object);
+        break;
+      case 'remove-object':
+        this.removeObject(change.objectId);
+        break;
+    }
+    this.drawEnvironment();
+  }
+
+  private drawEnvironment() {
+    this.setWeather(this.environment.weather);
+    this.sceneOverlay?.destroy();
+    const graphics = this.add.graphics().setDepth(ENVIRONMENT_DEPTH);
+    const width = this.initialSnapshot.map.width * ROOM_TILE_SIZE;
+    const height = this.initialSnapshot.map.height * ROOM_TILE_SIZE;
+    if (this.environment.lighting === 'outage') {
+      graphics.fillStyle(0x171c30, 0.55);
+      graphics.fillRect(0, 0, width, height);
+    }
+    if (this.environment.smoke) {
+      graphics.fillStyle(0x5d6164, 0.35);
+      graphics.fillRect(0, 0, width, height);
+      graphics.fillStyle(0xb2b1a8, 0.25);
+      for (let y = 16; y < height; y += 68) {
+        for (let x = (y % 3) * 13; x < width; x += 96) {
+          graphics.fillRect(x, y, 35, 7);
+          graphics.fillRect(x + 10, y - 6, 24, 6);
+        }
+      }
+    }
+    const fire = this.environment.fire;
+    if (fire) {
+      const x = this.tileCenter(fire.x);
+      const y = this.tileCenter(fire.y);
+      graphics.fillStyle(0x672b27);
+      graphics.fillRect(x - 19, y + 8, 38, 6);
+      graphics.fillStyle(0xd94e28);
+      graphics.fillRect(x - 16, y - 12, 32, 23);
+      graphics.fillRect(x - 11, y - 22, 8, 12);
+      graphics.fillRect(x + 5, y - 27, 8, 17);
+      graphics.fillStyle(0xffa43a);
+      graphics.fillRect(x - 10, y - 13, 8, 22);
+      graphics.fillRect(x + 2, y - 20, 7, 29);
+      graphics.fillStyle(0xffe083);
+      graphics.fillRect(x - 4, y - 5, 8, 14);
+    }
+    if (this.environment.weather !== 'clear') {
+      graphics.fillStyle(0xe4edf0, 0.45);
+      for (let y = 12; y < height; y += 52) {
+        for (let x = (y % 3) * 17; x < width; x += 64) {
+          if (this.environment.weather === 'snow')
+            graphics.fillRect(x, y, 4, 4);
+          else graphics.fillRect(x, y, 2, 11);
+        }
+      }
+    }
+    this.sceneOverlay = graphics;
   }
 
   private setWeather(weather: 'clear' | 'rain' | 'storm' | 'snow') {
@@ -548,13 +872,13 @@ export class RoomScene extends Phaser.Scene {
         weather === 'storm' ? 0.24 : 0.13,
       )
       .setOrigin(0)
-      .setDepth(90);
+      .setDepth(ENVIRONMENT_DEPTH - 1);
   }
 
   private resizeCamera(gameSize: { width: number; height: number }) {
     const camera = this.cameras.main;
     camera.setZoom(
-      getResponsiveCameraZoom(
+      getSceneCameraZoom(
         gameSize.width,
         gameSize.height,
         this.initialSnapshot.map.width,
@@ -565,6 +889,7 @@ export class RoomScene extends Phaser.Scene {
       (this.initialSnapshot.map.width * ROOM_TILE_SIZE) / 2,
       (this.initialSnapshot.map.height * ROOM_TILE_SIZE) / 2,
     );
+    for (const actor of this.agents.values()) this.positionAgentLabels(actor);
   }
 
   private onShutdown() {

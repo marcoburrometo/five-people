@@ -1,4 +1,9 @@
-import type { PublicWorldEvent } from '@five-people/contracts';
+import type {
+  Environment,
+  MapObject,
+  PublicSnapshot,
+  PublicWorldEvent,
+} from '@five-people/contracts';
 
 export class PublicEventCursor {
   sequence = 0;
@@ -33,6 +38,130 @@ export class LivePlaybackBacklog {
   }
 }
 
+export function showInHistory(event: PublicWorldEvent): boolean {
+  return (
+    event.type !== 'action.applied' || event.payload.action.type !== 'WAIT'
+  );
+}
+
+export class EpisodeRecap {
+  private readonly developments: PublicWorldEvent[] = [];
+  private readonly interactions: PublicWorldEvent[] = [];
+
+  add(event: PublicWorldEvent): void {
+    let target: PublicWorldEvent[] | undefined;
+    if (
+      event.type === 'world.context_changed' ||
+      event.type === 'world.weather_changed' ||
+      event.type === 'world.object_added' ||
+      event.type === 'world.object_removed'
+    ) {
+      target = this.developments;
+    } else if (
+      event.type === 'action.applied' &&
+      event.payload.action.type !== 'WAIT' &&
+      event.payload.action.type !== 'MOVE_TO'
+    ) {
+      target = this.interactions;
+    }
+    if (!target) return;
+    target.push(event);
+    if (target.length > 3) target.shift();
+  }
+
+  highlights(): {
+    developments: readonly PublicWorldEvent[];
+    interactions: readonly PublicWorldEvent[];
+  } {
+    return {
+      developments: this.developments,
+      interactions: this.interactions,
+    };
+  }
+}
+
+export class LiveSceneContext {
+  private readonly environment: Environment;
+  private readonly objects: Map<string, MapObject>;
+  private dialogue: Extract<
+    PublicWorldEvent,
+    { type: 'action.applied' }
+  > | null = null;
+  private action: Extract<PublicWorldEvent, { type: 'action.applied' }> | null =
+    null;
+
+  constructor(snapshot: PublicSnapshot) {
+    this.environment = structuredClone(
+      snapshot.environment ?? {
+        weather: 'clear',
+        lighting: 'normal',
+        fire: null,
+        smoke: false,
+      },
+    );
+    this.objects = new Map(
+      snapshot.objects.map((object) => [object.id, structuredClone(object)]),
+    );
+  }
+
+  add(event: PublicWorldEvent, live: boolean): void {
+    if (event.type === 'action.applied') {
+      if (event.payload.action.type === 'SPEAK') this.dialogue = event;
+      else if (event.payload.action.type !== 'WAIT') this.action = event;
+    }
+    if (!live) return;
+    if (event.type === 'world.weather_changed')
+      this.environment.weather = event.payload.weather;
+    if (event.type === 'world.object_added')
+      this.objects.set(event.payload.object.id, event.payload.object);
+    if (event.type === 'world.object_removed')
+      this.objects.delete(event.payload.objectId);
+    if (event.type !== 'world.context_changed') return;
+    const change = event.payload.change;
+    if (change.type === 'fire') {
+      this.environment.fire = change.position;
+      this.environment.smoke = change.smoke;
+    } else if (change.type === 'lighting') {
+      this.environment.lighting = change.lighting;
+    } else if (change.type === 'weather') {
+      this.environment.weather = change.weather;
+    } else if (change.type === 'add-object') {
+      this.objects.set(change.object.id, change.object);
+    } else if (change.type === 'remove-object') {
+      this.objects.delete(change.objectId);
+    }
+  }
+
+  view() {
+    const conditions = [];
+    if (this.environment.fire) conditions.push('Fire in the room');
+    if (this.environment.smoke) conditions.push('Smoke');
+    if (this.environment.lighting === 'outage') conditions.push('Power outage');
+    if (this.environment.weather !== 'clear')
+      conditions.push(`Weather: ${this.environment.weather}`);
+    for (const [kind, singular, plural] of [
+      ['dog', 'Dog', 'Dogs'],
+      ['cat', 'Cat', 'Cats'],
+      ['person', 'Visitor', 'Visitors'],
+    ] as const) {
+      const count = [...this.objects.values()].filter(
+        (object) => object.kind === kind,
+      ).length;
+      if (count)
+        conditions.push(
+          count === 1
+            ? `${singular} present`
+            : `${count} ${plural.toLowerCase()} present`,
+        );
+    }
+    return {
+      conditions: conditions.length ? conditions : ['No active scene effects'],
+      dialogue: this.dialogue,
+      action: this.action,
+    };
+  }
+}
+
 export function describePublicEvent(
   event: PublicWorldEvent,
   names: ReadonlyMap<string, string>,
@@ -50,6 +179,30 @@ export function describePublicEvent(
       return `Object removed: ${event.payload.objectId}.`;
     case 'world.weather_changed':
       return `Weather changed to ${event.payload.weather}.`;
+    case 'world.context_changed': {
+      const change = event.payload.change;
+      switch (change.type) {
+        case 'fire':
+          return change.position
+            ? 'Fire appeared in the room.'
+            : 'The fire was extinguished.';
+        case 'lighting':
+          return change.lighting === 'outage'
+            ? 'The lights went out.'
+            : 'The lights came back on.';
+        case 'weather':
+          return `Weather changed to ${change.weather}.`;
+        case 'add-object':
+          if (change.object.kind === 'dog') return 'A dog entered the room.';
+          if (change.object.kind === 'cat') return 'A cat entered the room.';
+          if (change.object.kind === 'person')
+            return 'A visitor entered the room.';
+          return `Object added: ${change.object.kind}.`;
+        case 'remove-object':
+          return `Object removed: ${change.objectId}.`;
+      }
+      throw new Error('Unsupported scene change');
+    }
     case 'action.applied': {
       const name = names.get(event.payload.agentId) ?? event.payload.agentId;
       const action = event.payload.action;

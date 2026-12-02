@@ -2,7 +2,11 @@
 
 ## Status
 
-Accepted for local emulator testing
+Superseded by [ADR 0018](0018-contextual-public-reflections.md) for new
+reflections; the categorical format remains valid for existing episodes.
+
+The classifier also receives bounded signals from confirmed scene changes;
+see [ADR 0017](0017-authoritative-scene-context.md).
 
 ## Context
 

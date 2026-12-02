@@ -10,7 +10,50 @@ body {
 main {
   max-width: 1100px;
   margin: auto;
-  padding: 1.5rem;
+  padding: 1.5rem 1.5rem calc(7rem + env(safe-area-inset-bottom));
+}
+.room-stats {
+  position: fixed;
+  z-index: 20;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 0.65rem 1.5rem calc(0.65rem + env(safe-area-inset-bottom));
+  border-top: 1px solid #49515d;
+  background: #222936;
+}
+.room-stats dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 2.5rem;
+  max-width: 1052px;
+  margin: auto;
+}
+.room-stats dt {
+  color: #bfc8d1;
+  font-size: 0.7rem;
+}
+.room-stats dd {
+  margin: 0.15rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 480px) {
+  .room-stats {
+    padding-right: 1rem;
+    padding-left: 1rem;
+  }
+  .room-stats dl {
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .room-stats dt {
+    font-size: 0.65rem;
+  }
+  .room-stats dd {
+    font-size: 0.8rem;
+  }
 }
 h1 {
   margin: 0;
@@ -53,6 +96,16 @@ header p {
 #root-controls {
   flex-basis: 100%;
 }
+.simulation-control {
+  margin-bottom: 1.25rem;
+}
+.simulation-control h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.simulation-control p {
+  margin: 0.4rem 0;
+}
 #root-form,
 #root-restart-form {
   display: grid;
@@ -68,6 +121,15 @@ header p {
 }
 #root-text {
   min-height: 5rem;
+}
+.scene-catalog-link {
+  color: #b7efc9;
+  font-size: 0.875rem;
+  text-underline-offset: 0.2em;
+}
+.scene-catalog-link:focus-visible {
+  outline: 2px solid #b7efc9;
+  outline-offset: 3px;
 }
 .root-diagnostics {
   max-width: 52rem;
@@ -101,8 +163,62 @@ header p {
 }
 #room {
   width: 100%;
-  height: min(65vh, 650px);
-  min-height: 320px;
+  aspect-ratio: 18 / 13;
+  max-height: min(65vh, 650px);
+  overflow: hidden;
+}
+.room-stage {
+  min-width: 0;
+}
+.scene-context {
+  padding: 1rem 1.1rem;
+  background: #222936;
+  border: 1px solid #49515d;
+}
+.scene-context-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.scene-context-heading h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.scene-context-heading span {
+  color: #bfc8d1;
+  font-size: 0.75rem;
+}
+#scene-conditions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0.7rem 0 0;
+  padding: 0;
+}
+#scene-conditions li {
+  padding: 0.25rem 0.55rem;
+  border: 1px solid #64756f;
+  color: #d7eddb;
+  font-size: 0.8rem;
+}
+.scene-context-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+.scene-detail-label {
+  margin: 0 0 0.3rem;
+  color: #c3d7c8;
+  font-size: 0.75rem;
+}
+.scene-context-details p {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .history {
   min-width: 0;
@@ -128,6 +244,37 @@ header p {
 #history-list li {
   border-bottom: 1px solid #343c48;
   padding: 0.6rem 0.8rem;
+  overflow-wrap: anywhere;
+}
+.recap {
+  margin-top: 1.5rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid #49515d;
+}
+#recap-heading {
+  margin: 0;
+  font-size: 1rem;
+}
+.recap h4 {
+  margin: 0 0 0.35rem;
+  color: #9cdbb1;
+  font-size: 0.875rem;
+}
+#recap-status {
+  margin: 0.35rem 0 1rem;
+  color: #bfc8d1;
+  font-size: 0.875rem;
+}
+.recap-group + .recap-group {
+  margin-top: 1rem;
+}
+.recap ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+#recap-developments li,
+#recap-interactions li {
+  margin: 0.4rem 0;
   overflow-wrap: anywhere;
 }
 .suggestions {
@@ -158,6 +305,37 @@ header p {
 }
 #suggestions-list strong {
   color: #9cdbb1;
+}
+.scene-catalog {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid #49515d;
+}
+.scene-catalog h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.scene-catalog dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.9rem 1.5rem;
+  margin: 0.9rem 0;
+}
+.scene-catalog dt {
+  color: #c3d7c8;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.scene-catalog dd {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.scene-catalog p {
+  max-width: 70ch;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
 }
 .cast {
   margin-top: 1.5rem;

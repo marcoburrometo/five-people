@@ -31,6 +31,11 @@ select the sole authored office scenario. The gateway reads committed public
 events; reconnecting clients resume by sequence or reload a snapshot after an
 episode change. See [ADR 0004](adr/0004-local-live-room.md).
 
+A root can pause or resume the worker via a persisted local control. Lease
+revisions fence decisions already in flight; reads and the queue remain
+available. UTC episode boundaries continue while paused. See
+[ADR 0021](adr/0021-root-simulation-controls.md).
+
 Authenticated account and credit commands verify Firebase ID tokens in the API.
 Credit balances, reservations, operation idempotency, and the append-only
 ledger are updated together in Firestore transactions; direct client access is
@@ -43,6 +48,30 @@ local-only anonymous projection exposes pending text, while the fenced worker
 commits suggestions at least 30 seconds apart. The queue is separate from the
 credit ledger and has no payment integration. See
 [ADR 0016](adr/0016-public-local-suggestion-queue.md).
+
+A local event-driven director proposes bounded environment changes from root
+suggestions and selected public developments. The worker validates changes,
+records them with public conditions and checkpoints, and supplies the resulting
+environment to agents and the renderer. Durable trigger cursors and fenced
+commits allow recovery without reapplying a completed change. Model calls use
+the shared budget, and replay never calls a model. See
+[ADR 0017](adr/0017-authoritative-scene-context.md).
+
+The local statistics endpoint reports worker process uptime, active WebSocket
+connections, and a count of distinct local suggestion contributors derived
+from private operations without exposing identities. These are local prototype
+statistics, not multi-replica audience analytics. See
+[ADR 0020](adr/0020-local-room-stats.md).
+
+The same validated scene events can add finite, recognizable props and passive
+animal or visitor figures. They are persisted as typed scene objects, while
+the five protagonists remain the only autonomous agents. See
+[ADR 0019](adr/0019-visible-scene-entities.md).
+
+Public character reflections are generated on the worker from bounded committed
+public context, validated and recorded with character dynamics; the browser
+renders the recorded interpretation and replay does not call a model. See
+[ADR 0018](adr/0018-contextual-public-reflections.md).
 
 ## Deployment
 Local development uses in-memory adapters and Firebase emulator. Production candidates: Firebase Auth/Firestore, Cloud Run API and a continuously allocated worker with explicit restart/lease recovery, Firebase Hosting or Next.js-compatible hosting. Benchmark WebSocket fan-out; use shared pub/sub when scaling gateway replicas. Secrets via managed secret storage. No reliance on request-scoped background execution.

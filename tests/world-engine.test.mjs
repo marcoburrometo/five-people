@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  toPublicSnapshot,
+  toPublicWorldEvent,
+  validateActionCommand as validateContractAction,
   WorldEventSchema,
   WorldStateSchema,
 } from '../packages/contracts/src/index.ts';
 import {
+  applySceneChange,
   createSeededRandom,
   createSimulationState,
   reduceWorld,
@@ -35,6 +39,122 @@ function makeWorld() {
     ],
   };
 }
+
+test('scene changes persist, project safely and replay without provider calls', () => {
+  const initial = makeWorld();
+  const changes = [
+    { type: 'fire', position: { x: 4, y: 3 }, smoke: true },
+    { type: 'lighting', lighting: 'outage' },
+    { type: 'weather', weather: 'storm' },
+    {
+      type: 'add-object',
+      object: { id: 'new-phone', kind: 'phone', position: { x: 7, y: 4 } },
+    },
+    { type: 'remove-object', objectId: 'new-phone' },
+  ];
+  let world = initial;
+  const events = [];
+  for (const [index, change] of changes.entries()) {
+    const result = applySceneChange(
+      world,
+      change,
+      new Date(Date.parse(timestamp) + index * 1000),
+      `scene-${index}`,
+    );
+    events.push(result.event);
+    world = result.state;
+    WorldEventSchema.parse(result.event);
+    toPublicWorldEvent(result.event);
+  }
+  assert.deepEqual(replayWorldEvents(initial, events), world);
+  assert.equal(toPublicSnapshot(world).environment.weather, 'storm');
+  assert.equal(toPublicSnapshot(world).environment.lighting, 'outage');
+  assert.deepEqual(toPublicSnapshot(world).environment.fire, { x: 4, y: 3 });
+  assert.ok(world.agents.every((agent) => agent.dynamics.mood.arousal > 20));
+  assert.equal(
+    JSON.stringify(events.map(toPublicWorldEvent)).includes('secrets'),
+    false,
+  );
+  assert.throws(() =>
+    applySceneChange(
+      world,
+      { type: 'fire', position: { x: 999, y: 0 }, smoke: true },
+      new Date(world.updatedAt),
+      'bad',
+    ),
+  );
+  assert.throws(
+    () =>
+      applySceneChange(
+        world,
+        { type: 'fire', position: world.agents[0].position, smoke: true },
+        new Date(world.updatedAt),
+        'occupied',
+      ),
+    /occupied by a character/,
+  );
+  assert.throws(() =>
+    applySceneChange(
+      world,
+      {
+        type: 'add-object',
+        object: { id: 'chair-1', kind: 'chair', position: { x: 7, y: 4 } },
+      },
+      new Date(world.updatedAt),
+      'bad',
+    ),
+  );
+});
+
+test('scene animals and visitors survive replay and cannot be treated as objects', () => {
+  const initial = makeWorld();
+  const { event, state } = applySceneChange(
+    initial,
+    {
+      type: 'add-object',
+      object: { id: 'puppy', kind: 'dog', position: { x: 0, y: 1 } },
+    },
+    new Date(timestamp),
+    'puppy-arrives',
+  );
+  assert.deepEqual(replayWorldEvents(initial, [event]), state);
+  assert.equal(toPublicSnapshot(state).objects.at(-1).kind, 'dog');
+  assert.equal(toPublicWorldEvent(event).payload.change.object.kind, 'dog');
+  assert.equal(state.agents.length, 5);
+  for (const action of [
+    { type: 'MOVE_TO', position: { x: 0, y: 1 } },
+    { type: 'USE_OBJECT', objectId: 'puppy' },
+  ]) {
+    const command = { agentId: 'agent-1', action };
+    assert.equal(validateContractAction(command, state).success, false);
+    assert.equal(reduceWorld(state, command, new Date(timestamp)).ok, false);
+  }
+  assert.throws(
+    () =>
+      applySceneChange(
+        state,
+        { type: 'fire', position: { x: 0, y: 1 }, smoke: true },
+        new Date(timestamp),
+        'occupied-fire',
+      ),
+    /scene character/,
+  );
+  const removed = applySceneChange(
+    state,
+    { type: 'remove-object', objectId: 'puppy' },
+    new Date(timestamp),
+    'puppy-leaves',
+  );
+  assert.deepEqual(
+    replayWorldEvents(initial, [event, removed.event]),
+    removed.state,
+  );
+  assert.ok(
+    !toPublicSnapshot(removed.state).objects.some(
+      (object) => object.id === 'puppy',
+    ),
+  );
+});
 
 class TestClock {
   current;
@@ -126,6 +246,14 @@ test('reducer applies movement and nearby object interactions immutably', () => 
   assert.equal(usePhone.ok, true);
   assert.equal(usePhone.event.sequence, 1);
   assert.equal(WorldEventSchema.safeParse(usePhone.event).success, true);
+
+  // Interactions are allowed up to three tiles away.
+  const useFromThreeTiles = reduceWorld(
+    world,
+    { agentId: 'agent-1', action: { type: 'USE_OBJECT', objectId: 'phone-1' } },
+    new Date(timestamp),
+  );
+  assert.equal(useFromThreeTiles.ok, true);
 
   const tooFar = reduceWorld(
     world,

@@ -17,8 +17,12 @@ const guidance: Record<Exclude<DecisionReason, 'accepted'>, string> = {
   'private-suggestion': 'The proposed speech repeated a private suggestion.',
 };
 
-export function createLiveDiagnostics(log: Log = console) {
+export function createLiveDiagnostics(
+  log: Log = console,
+  options?: { logInvalidOutput?: boolean },
+) {
   let lastFallback: string | undefined;
+  let lastInvalidOutput: string | undefined;
   let lastHttpStatus: number | undefined;
   let firstAccepted = false;
   let waitingForLease = false;
@@ -67,16 +71,31 @@ export function createLiveDiagnostics(log: Log = console) {
         log.info('Live worker acquired the episode lease.');
       }
     },
-    fallback(reason: Exclude<DecisionReason, 'accepted'>, detail?: string) {
+    fallback(
+      reason: Exclude<DecisionReason, 'accepted'>,
+      detail?: string,
+      invalidOutput?: string,
+    ) {
       const message = `Agent decision fallback to WAIT: ${reason}. ${guidance[reason]}${detail ? ` ${detail}.` : ''}`;
       if (message !== lastFallback) {
         lastFallback = message;
         log.error(message);
       }
+      // Opt-in debug logging: rejected output may echo private agent
+      // context, so it stays out of logs unless explicitly enabled.
+      if (
+        options?.logInvalidOutput &&
+        invalidOutput !== undefined &&
+        invalidOutput !== lastInvalidOutput
+      ) {
+        lastInvalidOutput = invalidOutput;
+        log.error(`Rejected provider output (local log): ${invalidOutput}`);
+      }
     },
     accepted(kind: 'fake' | 'gemini', episodeId: string, sequence: number) {
       if (lastFallback) {
         lastFallback = undefined;
+        lastInvalidOutput = undefined;
         log.info('Agent decisions have recovered from fallback.');
       }
       if (!firstAccepted) {

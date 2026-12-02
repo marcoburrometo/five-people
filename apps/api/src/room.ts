@@ -9,7 +9,6 @@ import {
   type PublicSnapshot,
   RootEpisodeRestartRequestSchema,
   toPublicSnapshot,
-  toPublicWorldEvent,
   type WorldEvent,
   type WorldState,
 } from '@five-people/contracts';
@@ -21,11 +20,13 @@ import {
 import { createOfficeWorld, officeScenario } from '@five-people/scenarios';
 import {
   applyRootIntervention,
+  applySceneChange,
   type Clock,
   reduceWorld,
   replayWorldEvents,
 } from '@five-people/world-engine';
 import type { LiveDiagnostics } from './diagnostics.ts';
+import type { DirectorProvider } from './director.ts';
 import type { ReflectionProvider } from './reflections.ts';
 import type { RootDiagnostics } from './root-diagnostics.ts';
 
@@ -67,6 +68,9 @@ export class LiveRoom {
   private readonly rootDiagnostics: RootDiagnostics | undefined;
   private readonly reflectionProvider: ReflectionProvider | undefined;
   private readonly episodeRestarts: boolean;
+  private readonly simulationControls: boolean;
+  private readonly directorProvider: DirectorProvider | undefined;
+  private directorInFlight = false;
 
   constructor(
     repository: FirestoreSimulationRepository,
@@ -82,6 +86,8 @@ export class LiveRoom {
       rootDiagnostics?: RootDiagnostics;
       reflectionProvider?: ReflectionProvider;
       episodeRestarts?: boolean;
+      simulationControls?: boolean;
+      directorProvider?: DirectorProvider;
     },
   ) {
     this.repository = repository;
@@ -105,6 +111,8 @@ export class LiveRoom {
     this.rootDiagnostics = options?.rootDiagnostics;
     this.reflectionProvider = options?.reflectionProvider;
     this.episodeRestarts = options?.episodeRestarts === true;
+    this.simulationControls = options?.simulationControls === true;
+    this.directorProvider = options?.directorProvider;
   }
 
   async currentEpisode(now = this.clock.now()) {
@@ -167,6 +175,22 @@ export class LiveRoom {
     return this.repository.readPublicEventsAfter(episodeId, after, limit);
   }
 
+  async simulationControl() {
+    if (!this.simulationControls)
+      throw new Error('Simulation control unavailable');
+    return this.repository.simulationControl();
+  }
+
+  async setSimulationRunning(running: boolean) {
+    if (!this.simulationControls)
+      throw new Error('Simulation control unavailable');
+    return this.exclusive(async () => {
+      const state = await this.repository.setSimulationRunning(running);
+      if (!state.running) this.lease = undefined;
+      return state;
+    });
+  }
+
   private async exclusive<T>(run: () => Promise<T>): Promise<T> {
     const previous = this.operation;
     let unlock = () => {};
@@ -197,6 +221,13 @@ export class LiveRoom {
     let agentId: string | undefined;
     try {
       const prepared = await this.exclusive(async () => {
+        if (
+          this.simulationControls &&
+          !(await this.repository.simulationControl()).running
+        ) {
+          this.lease = undefined;
+          return;
+        }
         const now = this.clock.now();
         const episode = await this.currentEpisode(now);
         if (this.episodeId !== episode.id) {
@@ -289,10 +320,12 @@ export class LiveRoom {
         };
       }).finally(() => {
         this.preparing = false;
+        this.startDirector();
       });
       if (!prepared) return;
       const { episode, world, fencingToken } = prepared;
       const selectedId = prepared.agentId;
+      if (this.lease?.fencingToken !== fencingToken || this.stopping) return;
       let decision = await decideAgentAction(world, selectedId, {
         clock: this.clock,
         provider: this.provider,
@@ -307,6 +340,13 @@ export class LiveRoom {
             provider: this.providerKind,
           }),
       });
+      if (
+        this.stopping ||
+        this.lease?.fencingToken !== fencingToken ||
+        (this.simulationControls &&
+          !(await this.repository.simulationControl()).running)
+      )
+        return;
       let reflection: Awaited<ReturnType<ReflectionProvider>>;
       if (this.reflectionProvider && decision.action.type !== 'WHISPER') {
         const candidate = reduceWorld(
@@ -329,10 +369,7 @@ export class LiveRoom {
           if (!actor?.dynamics)
             throw new Error('Decision dynamics are missing');
           reflection = await this.reflectionProvider(
-            [
-              ...recent.filter((event) => event.sequence <= world.sequence),
-              toPublicWorldEvent(candidate.event),
-            ],
+            recent.filter((event) => event.sequence <= world.sequence),
             {
               valence: actor.dynamics.mood.valence,
               arousal: actor.dynamics.mood.arousal,
@@ -353,6 +390,8 @@ export class LiveRoom {
                   inputTokens * this.budget.options.inputCostPerToken +
                   outputTokens * this.budget.options.outputCostPerToken,
               }),
+            world.environment,
+            selectedId,
           );
         }
       }
@@ -384,13 +423,22 @@ export class LiveRoom {
         );
         const now = this.clock.now();
         if ((await this.currentEpisode(now)).id !== episode.id) return;
+        if (
+          world.sequence !== current.sequence ||
+          JSON.stringify(world.environment) !==
+            JSON.stringify(current.environment)
+        )
+          reflection = undefined;
         if (decision.reason === 'accepted') {
+          const sceneSignal = decision.sceneSignal;
           decision = validateAgentAction(
             current,
             selectedId,
             decision.action,
             now,
           );
+          if (decision.reason === 'accepted' && sceneSignal)
+            decision.sceneSignal = sceneSignal;
           if (decision.reason !== 'accepted') reflection = undefined;
         }
         this.rootDiagnostics?.record({
@@ -405,7 +453,11 @@ export class LiveRoom {
         });
         if (decision.reason !== 'accepted') {
           if (this.diagnostics)
-            this.diagnostics.fallback(decision.reason, decision.detail);
+            this.diagnostics.fallback(
+              decision.reason,
+              decision.detail,
+              decision.invalidOutput,
+            );
           else console.error(`Agent decision fallback: ${decision.reason}`);
         }
         const result = reduceWorld(
@@ -433,7 +485,7 @@ export class LiveRoom {
             positive: { valence: 30, arousal: 20 },
           } as const;
           update.dynamics.reflection = {
-            thought: reflection.thought,
+            text: reflection.text,
             basedOnSequence: event.sequence,
           };
           update.dynamics.mood = { ...moods[reflection.mood] };
@@ -446,6 +498,10 @@ export class LiveRoom {
           this.lease.fencingToken,
           {},
           this.clock.now().getTime(),
+          undefined,
+          decision.sceneSignal && event.payload.action.type === 'SPEAK'
+            ? { signal: event.payload.action.text }
+            : undefined,
         );
         this.rootDiagnostics?.record({
           kind: 'action-committed',
@@ -478,7 +534,195 @@ export class LiveRoom {
       throw error;
     } finally {
       if (agentId) this.inFlight.delete(agentId);
+      this.startDirector();
     }
+  }
+
+  private startDirector() {
+    if (
+      !this.rootInterventions ||
+      !this.directorProvider ||
+      this.directorInFlight ||
+      this.stopping
+    )
+      return;
+    this.directorInFlight = true;
+    const task = this.runDirector();
+    this.running.add(task);
+    void task.then(
+      () => {
+        this.running.delete(task);
+        this.directorInFlight = false;
+      },
+      () => {
+        this.running.delete(task);
+        this.directorInFlight = false;
+        this.rootDiagnostics?.record({
+          kind: 'director-finished',
+          reason: 'provider-error',
+        });
+        console.error('Director processing failed.');
+      },
+    );
+  }
+
+  private async runDirector(): Promise<void> {
+    const prepared = await this.exclusive(async () => {
+      if (!this.episodeId || !this.lease) return;
+      if (
+        this.simulationControls &&
+        !(await this.repository.simulationControl()).running
+      )
+        return;
+      const now = this.clock.now();
+      const episode = await this.currentEpisode(now);
+      if (episode.id !== this.episodeId) return;
+      const job = await this.repository.nextDirectorJob(episode.id);
+      if (!job) return;
+      const world = await restoreFromRepository<WorldState, WorldEvent>(
+        this.repository,
+        episode.id,
+        createOfficeWorld(episode.id, episode.startsAt),
+        replayWorldEvents,
+      );
+      return {
+        episode,
+        job,
+        snapshot: toPublicSnapshot(world),
+        fencingToken: this.lease.fencingToken,
+      };
+    });
+    if (!prepared || !this.directorProvider) return;
+    const result = await this.directorProvider(
+      prepared.job,
+      prepared.snapshot,
+      (inputTokens, outputTokens) => {
+        this.rootDiagnostics?.record({
+          kind: 'provider-usage',
+          purpose: 'director',
+          provider: this.providerKind,
+          episodeId: prepared.episode.id,
+          worldSequence: prepared.snapshot.sequence,
+          inputTokens,
+          outputTokens,
+          estimatedCost:
+            inputTokens * this.budget.options.inputCostPerToken +
+            outputTokens * this.budget.options.outputCostPerToken,
+        });
+      },
+    );
+    await this.exclusive(async () => {
+      const now = this.clock.now();
+      if (
+        this.episodeId !== prepared.episode.id ||
+        (await this.currentEpisode(now)).id !== prepared.episode.id ||
+        this.lease?.fencingToken !== prepared.fencingToken
+      )
+        return;
+      const lease = await this.repository.renewWorkerLease(
+        prepared.episode.id,
+        this.workerId,
+        prepared.fencingToken,
+        this.leaseMs,
+        now.getTime(),
+      );
+      if (!lease) {
+        this.lease = undefined;
+        return;
+      }
+      this.lease = lease;
+      let outcome:
+        | 'none'
+        | 'unsupported'
+        | 'budget'
+        | 'timeout'
+        | 'provider-error'
+        | 'invalid-output'
+        | 'invalid-usage'
+        | 'invalid-action';
+      if (result.outcome === 'change') {
+        const current = await restoreFromRepository<WorldState, WorldEvent>(
+          this.repository,
+          prepared.episode.id,
+          createOfficeWorld(prepared.episode.id, prepared.episode.startsAt),
+          replayWorldEvents,
+        );
+        let changed: ReturnType<typeof applySceneChange>;
+        try {
+          if (
+            JSON.stringify({
+              environment: current.environment,
+              objects: current.objects,
+            }) !==
+            JSON.stringify({
+              environment: prepared.snapshot.environment,
+              objects: prepared.snapshot.objects,
+            })
+          )
+            throw new Error('Director context changed');
+          const change =
+            result.change.type === 'add-object'
+              ? {
+                  ...result.change,
+                  object: {
+                    ...result.change.object,
+                    id: `context-object-${prepared.job.sequence}`,
+                  },
+                }
+              : result.change;
+          changed = applySceneChange(
+            current,
+            change,
+            now,
+            `director-${prepared.job.sequence}`,
+          );
+        } catch {
+          outcome = 'invalid-action';
+          await this.repository.finishDirectorJob(
+            prepared.episode.id,
+            prepared.job,
+            lease.fencingToken,
+            now.getTime(),
+            outcome,
+          );
+          this.rootDiagnostics?.record({
+            kind: 'director-finished',
+            reason: outcome,
+          });
+          return;
+        }
+        await this.repository.commitEvent(
+          changed.event,
+          changed.state,
+          toPublicSnapshot(changed.state),
+          lease.fencingToken,
+          {},
+          now.getTime(),
+          undefined,
+          { job: prepared.job },
+        );
+        this.rootDiagnostics?.record({
+          kind: 'director-finished',
+          reason: 'accepted',
+          episodeId: prepared.episode.id,
+          worldSequence: changed.event.sequence,
+        });
+        return;
+      }
+      outcome = result.outcome === 'error' ? result.reason : result.outcome;
+      await this.repository.finishDirectorJob(
+        prepared.episode.id,
+        prepared.job,
+        lease.fencingToken,
+        now.getTime(),
+        outcome,
+      );
+      this.rootDiagnostics?.record({
+        kind: 'director-finished',
+        reason: outcome === 'none' ? 'accepted' : outcome,
+        ...(outcome === 'none' ? { detail: 'No world change proposed' } : {}),
+      });
+    });
   }
 
   async release() {

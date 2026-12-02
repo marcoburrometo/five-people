@@ -13,6 +13,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { createAccountApi } from './account-api.ts';
 import { createLiveProvider } from './provider.ts';
 import { LiveRoom } from './room.ts';
+import { createRoomStatsApi, trackRoomViewer } from './room-stats.ts';
 import {
   assertLocalRootEnvironment,
   createRootApi,
@@ -36,6 +37,8 @@ if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
   throw new Error('LIVE_API_PORT must be a valid port');
 }
 const clock = { now: () => new Date() };
+const workerStartedAt = clock.now().toISOString();
+const viewers = new Set<WebSocket>();
 const localRootSettings = {
   projectId,
   authHost: process.env.FIREBASE_AUTH_EMULATOR_HOST,
@@ -56,6 +59,7 @@ const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   rootInterventions: true,
   rootDiagnostics,
   episodeRestarts: true,
+  simulationControls: true,
 });
 
 class AppModule {}
@@ -68,6 +72,14 @@ const auth = initializeFirebaseAdminAuth(projectId);
 app.use(createAccountApi(auth, credits, true));
 app.use(
   createRootApi(auth, repository, localRootSettings, rootDiagnostics, room),
+);
+app.use(
+  '/api/stats',
+  createRoomStatsApi({
+    workerStartedAt,
+    viewerCount: () => viewers.size,
+    contributorCount: () => repository.countSuggestionContributors(),
+  }),
 );
 app.use(
   '/api/room',
@@ -102,6 +114,7 @@ sockets.on('connection', (socket, request) => {
     socket.close(1008, 'Invalid episode or cursor');
     return;
   }
+  trackRoomViewer(socket, viewers);
   let next = cursor;
   let reading = false;
   const poll = async () => {
