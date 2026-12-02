@@ -844,6 +844,16 @@ test(
         events.filter(({ type }) => type === 'root.intervention').length,
         1,
       );
+      const publicEvents = await repo.readPublicEventsAfter(episode.id, 0);
+      assert.equal(
+        publicEvents.find(({ type }) => type === 'root.intervention').payload
+          .text,
+        f.command.text,
+      );
+      assert.doesNotMatch(
+        JSON.stringify(publicEvents),
+        /idempotencyKey|userId|private|memories/,
+      );
       assert.equal(
         (await store.view(await store.find(purchase.id))).status,
         'applied',

@@ -9,6 +9,7 @@ import {
 import {
   describePublicEvent,
   EpisodeRecap,
+  historyEventCategory,
   LivePlaybackBacklog,
   LiveSceneContext,
   PublicEventCursor,
@@ -97,6 +98,40 @@ test('history describes public dialogue, movement and hidden actions', () => {
   assert.equal(
     describePublicEvent(event(3, 'agent.action_hidden', {}), names),
     'A private action occurred.',
+  );
+});
+
+test('history distinguishes suggestions, dialogue and scene changes', () => {
+  const names = new Map();
+  const suggestion = event(1, 'root.intervention', {
+    text: 'A puppy enters <the room>.',
+  });
+  assert.deepEqual(historyEventCategory(suggestion), {
+    kind: 'suggestion',
+    label: 'Suggestion',
+  });
+  assert.equal(
+    describePublicEvent(suggestion, names),
+    'Suggested: A puppy enters <the room>.',
+  );
+  assert.equal(
+    describePublicEvent(event(2, 'root.intervention', {}), names),
+    'Suggestion text is not available.',
+  );
+  assert.equal(historyEventCategory(event(3)).kind, 'dialogue');
+  assert.equal(
+    historyEventCategory(event(4, 'world.weather_changed', { weather: 'rain' }))
+      .kind,
+    'scene',
+  );
+  assert.equal(
+    historyEventCategory(
+      event(5, 'action.applied', {
+        agentId: 'mara',
+        action: { type: 'MOVE_TO', position: { x: 1, y: 1 } },
+      }),
+    ).kind,
+    'movement',
   );
 });
 

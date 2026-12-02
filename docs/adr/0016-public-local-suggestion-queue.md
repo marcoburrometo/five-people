@@ -4,6 +4,9 @@
 
 Accepted for local emulator testing
 
+The applied-event visibility decision is superseded for new events by
+[ADR 0024](0024-public-applied-suggestions.md).
+
 ## Context
 
 Spectators need to see the order of upcoming root suggestions. The existing

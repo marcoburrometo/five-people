@@ -107,7 +107,7 @@ test(
 
 test(
   'a verified root can submit JSON while a spectator cannot',
-  { skip: !process.env.LIVE_ROOT_E2E, timeout: 20_000 },
+  { skip: !process.env.LIVE_ROOT_E2E, timeout: 60_000 },
   async () => {
     const host = process.env.FIREBASE_AUTH_EMULATOR_HOST;
     const projectId = process.env.FIREBASE_PROJECT_ID;
@@ -160,6 +160,37 @@ test(
       const retry = await submit(root.idToken);
       assert.equal(retry.status, 200);
       assert.equal((await retry.json()).duplicate, true);
+      const { episode } = await (await fetch(new URL('/api/room', api))).json();
+      const eventUrl = new URL('/api/events', api);
+      eventUrl.protocol = 'ws:';
+      eventUrl.searchParams.set('episode', episode.id);
+      eventUrl.searchParams.set('after', '0');
+      const published = await new Promise((resolve, reject) => {
+        const eventSocket = new WebSocket(eventUrl);
+        const timer = setTimeout(() => {
+          eventSocket.close();
+          reject(new Error('Suggestion was not published'));
+        }, 45_000);
+        eventSocket.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error('WebSocket failed'));
+        };
+        eventSocket.onmessage = ({ data }) => {
+          const event = JSON.parse(data);
+          if (
+            event.type === 'root.intervention' &&
+            event.payload.text === body.text
+          ) {
+            clearTimeout(timer);
+            eventSocket.close();
+            resolve(event);
+          }
+        };
+      });
+      assert.doesNotMatch(
+        JSON.stringify(published),
+        /idempotencyKey|userId|private|memories/,
+      );
       const secondBody = {
         idempotencyKey: randomUUID(),
         text: 'A fictional package arrives.',

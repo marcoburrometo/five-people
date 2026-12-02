@@ -503,9 +503,6 @@ export class FirestoreSimulationRepository
     const validEvent = WorldEventSchema.parse(event);
     const validState = WorldStateSchema.parse(state);
     const validSnapshot = PublicSnapshotSchema.parse(publicSnapshot);
-    const publicEvent: PublicWorldEvent = PublicWorldEventSchema.parse(
-      toPublicWorldEvent(validEvent),
-    );
     if (
       validState.episodeId !== validEvent.episodeId ||
       validState.sequence !== validEvent.sequence ||
@@ -533,6 +530,14 @@ export class FirestoreSimulationRepository
         throw new TypeError('Intervention event does not match the queue');
     }
 
+    const publicEvent: PublicWorldEvent = PublicWorldEventSchema.parse(
+      intervention
+        ? {
+            ...toPublicWorldEvent(validEvent),
+            payload: { text: intervention.text },
+          }
+        : toPublicWorldEvent(validEvent),
+    );
     const episode = this.episodeRef(validEvent.episodeId);
     const eventRef = episode
       .collection('events')

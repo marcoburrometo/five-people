@@ -57,8 +57,10 @@ both Auth and Firestore emulators. See
 The local root submits unmoderated suggestions to a durable FIFO queue. A
 local-only anonymous projection exposes pending text, while the fenced worker
 commits suggestions at least 30 seconds apart. The queue is separate from the
-credit ledger. See
-[ADR 0016](adr/0016-public-local-suggestion-queue.md).
+credit ledger. Newly applied queued text is included in public history, while
+older events and initial restart text remain private. See
+[ADR 0016](adr/0016-public-local-suggestion-queue.md) and
+[ADR 0024](adr/0024-public-applied-suggestions.md).
 
 An opt-in local spectator API moderates non-root free text with Gemini before
 creating one Stripe test Checkout. Firestore binds immutable approved text,

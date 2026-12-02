@@ -20,6 +20,12 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - Characters walk, talk, interact with objects, express emotions, and pursue their own goals.
 - Speech bubbles and readable subtitles communicate dialogue and actions.
 - A live event feed and episode timeline help viewers catch up.
+- The live room puts the scene and episode history first, with the story recap
+  below the history; account controls and the suggestion queue remain available
+  further down the page. Connection failures are shown in the scene while the
+  client retries. Newly applied queued suggestions remain visible in history;
+  older applied text and initial restart suggestions remain private. See
+  [ADR 0024](docs/adr/0024-public-applied-suggestions.md).
 - The [current-story replay](/replay/) starts from the beginning with play,
   pause, event seeking and playback speed controls. It captures the current
   episode through the latest committed public event when opened; reload for a

@@ -969,13 +969,16 @@ test(
           }
         }
       }
-      const publicData = JSON.stringify({
+      const privateBoundary = JSON.stringify({
         snapshot: (await room.snapshot()).snapshot,
-        events: await room.events(episode.id, 0),
         logs,
       });
-      assert.equal(publicData.includes(phone.text), false);
-      assert.equal(publicData.includes(visitor.text), false);
+      assert.equal(privateBoundary.includes(phone.text), false);
+      assert.equal(privateBoundary.includes(visitor.text), false);
+      assert.equal(privateBoundary.includes('mock-gemini-key'), false);
+      const publicData = JSON.stringify(await room.events(episode.id, 0));
+      assert.ok(publicData.includes(phone.text));
+      assert.ok(publicData.includes(visitor.text));
       assert.equal(publicData.includes('mock-gemini-key'), false);
       const response = await dispatch(
         handler,
@@ -1362,9 +1365,9 @@ test(
         ),
         await repository.loadCurrentState(episode.id),
       );
-      assert.doesNotMatch(
-        JSON.stringify(await room.events(episode.id, 0)),
-        /A fire starts/,
+      assert.equal(
+        (await room.events(episode.id, 0))[0].payload.text,
+        'A fire starts.',
       );
       assert.equal(await repository.nextDirectorJob(episode.id), undefined);
       const second = new LiveRoom(
@@ -1390,7 +1393,7 @@ test(
 );
 
 test(
-  'queued suggestions are ordered, idempotent, fenced, private and replayable across restart',
+  'queued suggestions are ordered, idempotent, fenced and replayable across restart',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
     const require = createRequire(
@@ -1511,6 +1514,30 @@ test(
         undefined,
       );
       assert.deepEqual((await repository.publicSuggestionQueue()).entries, []);
+      const publicEvents = await repository.readPublicEventsAfter(
+        episode.id,
+        0,
+      );
+      assert.deepEqual(
+        publicEvents
+          .filter((entry) => entry.type === 'root.intervention')
+          .map((entry) => entry.payload.text),
+        [request.text, other.text],
+      );
+      assert.doesNotMatch(
+        JSON.stringify(publicEvents),
+        /root-user|idempotencyKey|private|memories/,
+      );
+      const firstPublic = publicEvents.find(
+        (entry) => entry.type === 'root.intervention',
+      );
+      await getFirestore(app)
+        .doc(`episodes/${episode.id}/publicEvents/${firstPublic.eventId}`)
+        .update({ payload: {} });
+      assert.deepEqual(
+        (await repository.readPublicEventsAfter(episode.id, 0))[0].payload,
+        {},
+      );
       const events = await repository.readEventsAfter(episode.id, 0);
       assert.deepEqual(
         events
@@ -1538,9 +1565,11 @@ test(
         JSON.stringify(toPublicSnapshot(replayed)),
         /new colleague|phone rings/,
       );
-      assert.doesNotMatch(
-        JSON.stringify(await second.events(episode.id, 0)),
-        /new colleague|phone rings/,
+      const replayEvents = await second.events(episode.id, 0);
+      assert.deepEqual(replayEvents[0].payload, {});
+      assert.equal(
+        replayEvents.find((entry) => entry.eventId === 'root-2').payload.text,
+        other.text,
       );
       const fake = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
       const decision = await fake.provider.decide(

@@ -6,6 +6,8 @@ Accepted for local emulator testing only
 
 The pending queue visibility and timing are superseded by
 [ADR 0016](0016-public-local-suggestion-queue.md).
+Newly applied queued text is public as described in
+[ADR 0024](0024-public-applied-suggestions.md); initial restart text remains private.
 
 ## Context
 

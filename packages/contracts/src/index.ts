@@ -882,7 +882,9 @@ const PublicAgentActionSchema = z.discriminatedUnion('type', [
 export const PublicWorldEventSchema = z.discriminatedUnion('type', [
   EventMetadataSchema.extend({
     type: z.literal('root.intervention'),
-    payload: z.object({}).strict(),
+    payload: z
+      .object({ text: RootInterventionRequestSchema.shape.text.optional() })
+      .strict(),
   }),
   EventMetadataSchema.extend({
     type: z.literal('world.context_changed'),

@@ -19,6 +19,7 @@ import {
 import {
   describePublicEvent,
   EpisodeRecap,
+  historyEventCategory,
   LivePlaybackBacklog,
   LiveSceneContext,
   PublicEventCursor,
@@ -123,6 +124,7 @@ window.addEventListener('suggestion-queued', () => void refreshSuggestions());
 void refreshSuggestions();
 setInterval(() => void refreshSuggestions(), 2000);
 const parent = document.querySelector<HTMLElement>('#room');
+const placeholder = document.querySelector<HTMLElement>('#room-placeholder');
 const episodeLabel = document.querySelector<HTMLElement>('#episode');
 const status = document.querySelector<HTMLElement>('#status');
 const historyList = document.querySelector<HTMLOListElement>('#history-list');
@@ -143,6 +145,7 @@ const sceneDialogue = document.querySelector<HTMLElement>('#scene-dialogue');
 const sceneAction = document.querySelector<HTMLElement>('#scene-action');
 if (
   !parent ||
+  !placeholder ||
   !episodeLabel ||
   !status ||
   !historyList ||
@@ -158,6 +161,7 @@ if (
 )
   throw new Error('Room elements are missing');
 const roomElement = parent;
+const placeholderElement = placeholder;
 const episodeElement = episodeLabel;
 const statusElement = status;
 const historyElement = historyList;
@@ -178,7 +182,6 @@ async function run() {
     let game: ReturnType<typeof createRoomGame> | undefined;
     let historyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      statusElement.textContent = 'Loading room...';
       const response = await fetch('/api/room', { cache: 'no-store' });
       if (!response.ok) throw new Error(`Room HTTP ${response.status}`);
       const { snapshot, episode } = PublicRoomSchema.parse(
@@ -206,6 +209,8 @@ async function run() {
         const agent = characters.find((candidate) => candidate.id === agentId);
         if (!agent) return;
         selectedCharacter = agentId;
+        for (const [id, button] of characterButtons)
+          button.setAttribute('aria-pressed', String(id === agentId));
         const signature = JSON.stringify({
           id: agent.id,
           condition: agent.condition
@@ -275,6 +280,7 @@ async function run() {
       for (const agent of characters) {
         const button = document.createElement('button');
         button.type = 'button';
+        button.setAttribute('aria-pressed', 'false');
         button.addEventListener('pointerenter', () => showCharacter(agent.id));
         button.addEventListener('focus', () => showCharacter(agent.id));
         button.addEventListener('click', () => showCharacter(agent.id));
@@ -288,6 +294,7 @@ async function run() {
         await delay(50);
         scene = game.scene.getScene('FivePeopleRoom') as RoomScene | undefined;
       }
+      placeholderElement.hidden = true;
       const cursor = new PublicEventCursor(snapshot.episodeId);
       const recap = new EpisodeRecap();
       const sceneContext = new LiveSceneContext(snapshot);
@@ -369,6 +376,7 @@ async function run() {
       let reset = false;
       while (!reset) {
         statusElement.textContent = 'Connecting...';
+        statusElement.dataset.state = 'connecting';
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const url = new URL(`${protocol}//${location.host}/api/events`);
         url.searchParams.set('episode', snapshot.episodeId);
@@ -378,6 +386,7 @@ async function run() {
         const backlog = new LivePlaybackBacklog();
         socket.onopen = () => {
           statusElement.textContent = 'Live';
+          statusElement.dataset.state = 'live';
         };
         socket.onmessage = (message) => {
           if (reset) return;
@@ -394,6 +403,7 @@ async function run() {
           }
           if (!backlog.add(event.sequence, snapshot.sequence)) {
             statusElement.textContent = 'Catching up to live...';
+            statusElement.dataset.state = 'connecting';
             reset = true;
             socket.close();
             return;
@@ -406,8 +416,21 @@ async function run() {
               sceneContext.add(event, event.sequence > snapshot.sequence);
               if (showInHistory(event)) {
                 const entry = document.createElement('li');
-                const timestamp = new Date(event.occurredAt).toISOString();
-                entry.textContent = `#${event.sequence} · ${timestamp} · ${describePublicEvent(event, names)}`;
+                const category = historyEventCategory(event);
+                const metadata = document.createElement('div');
+                metadata.className = 'history-meta';
+                const label = document.createElement('span');
+                label.className = 'history-category';
+                label.dataset.kind = category.kind;
+                label.textContent = category.label;
+                const timestamp = document.createElement('time');
+                timestamp.dateTime = event.occurredAt;
+                timestamp.textContent = `#${event.sequence} · ${new Date(event.occurredAt).toISOString()}`;
+                metadata.append(label, timestamp);
+                const description = document.createElement('p');
+                description.className = 'history-description';
+                description.textContent = describePublicEvent(event, names);
+                entry.append(metadata, description);
                 pending.push(entry);
                 visibleEvents += 1;
               }
@@ -431,19 +454,48 @@ async function run() {
           socket.onclose = resolve;
           socket.onerror = () => {
             statusElement.textContent = 'Reconnecting...';
+            statusElement.dataset.state = 'connecting';
           };
         });
         await queue;
         if (close.code === 4001 || close.code === 1008) reset = true;
         if (!reset) {
           statusElement.textContent = 'Reconnecting...';
+          statusElement.dataset.state = 'connecting';
           await delay(1000);
         }
       }
     } catch (error) {
       console.error('Room unavailable:', error);
+      if (historyTimer !== undefined) {
+        clearTimeout(historyTimer);
+        historyTimer = undefined;
+      }
       statusElement.textContent = 'Room unavailable; retrying...';
+      statusElement.dataset.state = 'error';
+      episodeElement.textContent = 'Episode unavailable; reconnecting...';
+      delete episodeElement.dataset.episodeId;
+      placeholderElement.hidden = false;
+      placeholderElement.replaceChildren();
+      const heading = document.createElement('strong');
+      heading.textContent = 'The room is unavailable';
+      const detail = document.createElement('span');
+      detail.textContent =
+        'Trying to reconnect. If this continues, check that the local API is running.';
+      placeholderElement.append(heading, detail);
+      conditionsElement.replaceChildren();
+      const unavailable = document.createElement('li');
+      unavailable.textContent = 'Scene unavailable';
+      conditionsElement.append(unavailable);
+      dialogueElement.textContent = 'Public dialogue unavailable.';
+      actionElement.textContent = 'Visible actions unavailable.';
+      historyStatusElement.textContent = 'History unavailable; retrying...';
       recapStatusElement.textContent = 'Room unavailable; retrying...';
+      historyElement.replaceChildren();
+      recapDevelopmentsElement.replaceChildren();
+      recapInteractionsElement.replaceChildren();
+      castElement.replaceChildren();
+      detailsElement.textContent = 'Character details unavailable; retrying...';
       await delay(1000);
     } finally {
       if (historyTimer !== undefined) clearTimeout(historyTimer);

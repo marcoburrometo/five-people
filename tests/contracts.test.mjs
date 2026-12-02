@@ -15,6 +15,35 @@ import {
 
 const timestamp = '2026-01-01T00:00:00.000Z';
 
+test('public suggestion events accept validated text without exposing private intervention projections', () => {
+  const intervention = {
+    version: 1,
+    episodeId: 'episode-1',
+    eventId: 'root-1',
+    sequence: 1,
+    occurredAt: timestamp,
+    type: 'root.intervention',
+    payload: { text: 'A visitor arrives.' },
+  };
+  const projected = toPublicWorldEvent(intervention);
+  assert.deepEqual(projected.payload, {});
+  assert.equal(PublicWorldEventSchema.safeParse(projected).success, true);
+  assert.equal(
+    PublicWorldEventSchema.safeParse({
+      ...projected,
+      payload: { text: intervention.payload.text },
+    }).success,
+    true,
+  );
+  assert.equal(
+    PublicWorldEventSchema.safeParse({
+      ...projected,
+      payload: { text: intervention.payload.text, userId: 'private' },
+    }).success,
+    false,
+  );
+});
+
 function makeWorld() {
   return {
     version: 1,

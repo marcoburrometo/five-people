@@ -44,6 +44,35 @@ export function showInHistory(event: PublicWorldEvent): boolean {
   );
 }
 
+export function historyEventCategory(event: PublicWorldEvent): {
+  kind:
+    | 'suggestion'
+    | 'scene'
+    | 'dialogue'
+    | 'movement'
+    | 'interaction'
+    | 'status'
+    | 'private';
+  label: string;
+} {
+  switch (event.type) {
+    case 'root.intervention':
+      return { kind: 'suggestion', label: 'Suggestion' };
+    case 'agent.action_hidden':
+      return { kind: 'private', label: 'Private action' };
+    case 'agent.status_changed':
+      return { kind: 'status', label: 'Status' };
+    case 'action.applied':
+      if (event.payload.action.type === 'SPEAK')
+        return { kind: 'dialogue', label: 'Dialogue' };
+      if (event.payload.action.type === 'MOVE_TO')
+        return { kind: 'movement', label: 'Movement' };
+      return { kind: 'interaction', label: 'Action' };
+    default:
+      return { kind: 'scene', label: 'Scene change' };
+  }
+}
+
 export class EpisodeRecap {
   private readonly developments: PublicWorldEvent[] = [];
   private readonly interactions: PublicWorldEvent[] = [];
@@ -168,7 +197,9 @@ export function describePublicEvent(
 ): string {
   switch (event.type) {
     case 'root.intervention':
-      return 'A local root story suggestion was introduced.';
+      return event.payload.text
+        ? `Suggested: ${event.payload.text}`
+        : 'Suggestion text is not available.';
     case 'agent.action_hidden':
       return 'A private action occurred.';
     case 'agent.status_changed':
