@@ -40,5 +40,31 @@ events, or starts from the supplied initial world when no checkpoint exists.
 The adapter is intended for local development and tests; production deployments
 will need a durable implementation of the same interface.
 
+## Agent decisions
+
+`stepWithAgent` schedules an asynchronous decision through an injected provider.
+It sends only the selected agent's private state and public agents and objects
+within five Manhattan tiles. The OpenAI-compatible adapter requires an explicit
+HTTPS endpoint, model, and server-side API key; never put the key in snapshots or
+client configuration. Its injected fetch allows offline tests. The fake provider
+is deterministic.
+
+The action schema and world reducer both validate proposals. Timeouts, invalid
+outputs, provider errors, and exhausted budgets yield a bounded WAIT with an
+explicit reason. `DailyBudget` reserves the configured maximum token cost before
+calling, records reported usage, and retains the reservation when usage is
+unavailable. The ledger is process-local, resets by UTC date, and relies on
+configured prices and provider usage; it is not a distributed or guaranteed
+provider-side spending cap. Never deploy it as a production financial control.
+
+Async action events mark observation recording. Nearby agents remember public
+actions, while only sender and recipient remember whispers; replay reproduces
+the memories and older events retain their original semantics. Memory is bounded
+to the most recent 100 entries; the oldest memories are omitted from a decision
+context when necessary to fit its configured input budget. Public projections omit the recording marker and
+whisper contents. The underlying private event log must remain server-only.
+Firestore commits observation-marked events and all corresponding private
+agent states together, so private-agent reads remain consistent with the world.
+
 ## Narrative evaluation
 Run 60-minute accelerated office experiments with fixed seeds. Evaluate coherence, repetitive dialogue, secret leakage, goal progression, meaningful conflict, intervention consequences, and cost. Store replayable event logs. No hidden reasoning exposed.

@@ -1,1 +1,255 @@
-export {};
+import type {
+  AgentContext,
+  DecisionProvider,
+  TokenUsage,
+} from '@five-people/ai-provider';
+import type { AgentAction, WorldState } from '@five-people/contracts';
+import {
+  AgentActionSchema,
+  toPrivateSnapshot,
+  toPublicSnapshot,
+  WorldStateSchema,
+} from '@five-people/contracts';
+import type {
+  Clock,
+  RandomSource,
+  SimulationState,
+  SimulationStepResult,
+} from '@five-people/world-engine';
+import { reduceWorld, stepSimulationAsync } from '@five-people/world-engine';
+
+const FALLBACK: AgentAction = { type: 'WAIT', seconds: 20 };
+const PERCEPTION_RADIUS = 5;
+
+export function buildAgentContext(
+  world: WorldState,
+  agentId: string,
+): AgentContext {
+  const publicWorld = toPublicSnapshot(world);
+  const privateAgent = toPrivateSnapshot(world, agentId).agent;
+  const self = publicWorld.agents.find((agent) => agent.id === agentId);
+  if (!self) throw new Error('Agent does not exist in this world');
+  const nearby = (position: { x: number; y: number }) =>
+    Math.abs(position.x - self.position.x) +
+      Math.abs(position.y - self.position.y) <=
+    PERCEPTION_RADIUS;
+  return {
+    episodeId: publicWorld.episodeId,
+    sequence: publicWorld.sequence,
+    map: publicWorld.map,
+    self: { ...self, private: privateAgent.private },
+    agents: publicWorld.agents.filter(
+      (agent) => agent.id !== agentId && nearby(agent.position),
+    ),
+    objects: publicWorld.objects.filter((object) => nearby(object.position)),
+  };
+}
+
+export interface BudgetOptions {
+  dailyLimit: number;
+  inputCostPerToken: number;
+  outputCostPerToken: number;
+  maxInputTokens: number;
+  maxOutputTokens: number;
+}
+
+export class DailyBudget {
+  private readonly spent = new Map<string, number>();
+  readonly options: Readonly<BudgetOptions>;
+
+  constructor(options: BudgetOptions) {
+    if (
+      ![
+        options.dailyLimit,
+        options.inputCostPerToken,
+        options.outputCostPerToken,
+      ].every((value) => Number.isFinite(value) && value >= 0) ||
+      !Number.isSafeInteger(options.maxInputTokens) ||
+      options.maxInputTokens < 1 ||
+      !Number.isSafeInteger(options.maxOutputTokens) ||
+      options.maxOutputTokens < 1
+    ) {
+      throw new RangeError('Invalid budget configuration');
+    }
+    this.options = Object.freeze({ ...options });
+  }
+
+  total(day: string): number {
+    return this.spent.get(day) ?? 0;
+  }
+
+  reserve(day: string): { settle: (usage: TokenUsage) => void } | undefined {
+    const maximum =
+      this.options.maxInputTokens * this.options.inputCostPerToken +
+      this.options.maxOutputTokens * this.options.outputCostPerToken;
+    if (
+      !Number.isFinite(maximum) ||
+      this.total(day) + maximum > this.options.dailyLimit
+    ) {
+      return undefined;
+    }
+    this.spent.set(day, this.total(day) + maximum);
+    let settled = false;
+    return {
+      settle: (usage) => {
+        if (settled) throw new Error('Budget reservation already settled');
+        settled = true;
+        const actual =
+          usage.inputTokens * this.options.inputCostPerToken +
+          usage.outputTokens * this.options.outputCostPerToken;
+        this.spent.set(day, this.total(day) - maximum + actual);
+      },
+    };
+  }
+}
+
+export type DecisionReason =
+  | 'accepted'
+  | 'budget'
+  | 'context-too-large'
+  | 'timeout'
+  | 'provider-error'
+  | 'invalid-usage'
+  | 'invalid-output'
+  | 'invalid-action';
+
+export interface DecisionResult {
+  action: AgentAction;
+  reason: DecisionReason;
+}
+
+export async function decideAgentAction(
+  worldInput: WorldState,
+  agentId: string,
+  dependencies: {
+    provider: DecisionProvider;
+    budget: DailyBudget;
+    clock: Clock;
+    timeoutMs: number;
+  },
+): Promise<DecisionResult> {
+  const world = WorldStateSchema.parse(worldInput);
+  const context = buildAgentContext(world, agentId);
+  const now = dependencies.clock.now();
+  if (
+    !(now instanceof Date) ||
+    !Number.isFinite(now.getTime()) ||
+    now.getTime() < Date.parse(world.updatedAt)
+  ) {
+    throw new TypeError(
+      'Clock must return a valid time at or after the world state',
+    );
+  }
+  if (
+    !Number.isSafeInteger(dependencies.timeoutMs) ||
+    dependencies.timeoutMs < 1
+  ) {
+    throw new RangeError('Timeout must be a positive integer');
+  }
+  const fallback = (reason: DecisionReason): DecisionResult => ({
+    action: { ...FALLBACK },
+    reason,
+  });
+  // Reserve space for the request envelope and instruction text as well as context.
+  const contextSize = () =>
+    new TextEncoder().encode(JSON.stringify(JSON.stringify(context))).length +
+    4096;
+  while (
+    contextSize() > dependencies.budget.options.maxInputTokens &&
+    context.self.private.memories.length > 0
+  ) {
+    context.self.private.memories.shift();
+  }
+  if (contextSize() > dependencies.budget.options.maxInputTokens) {
+    return fallback('context-too-large');
+  }
+  const reservation = dependencies.budget.reserve(
+    now.toISOString().slice(0, 10),
+  );
+  if (!reservation) return fallback('budget');
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new Error('Provider timed out'));
+      }, dependencies.timeoutMs);
+    });
+    const result = await Promise.race([
+      dependencies.provider.decide(context, {
+        signal: controller.signal,
+        maxOutputTokens: dependencies.budget.options.maxOutputTokens,
+      }),
+      timeout,
+    ]);
+    const usage = result?.usage;
+    if (
+      !usage ||
+      !Number.isSafeInteger(usage.inputTokens) ||
+      usage.inputTokens < 0 ||
+      !Number.isSafeInteger(usage.outputTokens) ||
+      usage.outputTokens < 0
+    ) {
+      return fallback('invalid-usage');
+    }
+    reservation.settle(usage);
+    if (
+      usage.inputTokens > dependencies.budget.options.maxInputTokens ||
+      usage.outputTokens > dependencies.budget.options.maxOutputTokens
+    )
+      return fallback('invalid-usage');
+    if (
+      typeof result.output !== 'object' ||
+      result.output === null ||
+      Array.isArray(result.output)
+    ) {
+      return fallback('invalid-output');
+    }
+    const output = result.output as Record<string, unknown>;
+    if (Object.keys(output).length !== 1 || !('action' in output))
+      return fallback('invalid-output');
+    const action = AgentActionSchema.safeParse(output.action);
+    if (!action.success) return fallback('invalid-output');
+    const checked = reduceWorld(world, { agentId, action: action.data }, now);
+    if (!checked.ok) return fallback('invalid-action');
+    return { action: action.data, reason: 'accepted' };
+  } catch {
+    return fallback(timedOut ? 'timeout' : 'provider-error');
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export async function stepWithAgent(
+  state: SimulationState,
+  dependencies: {
+    clock: Clock;
+    random: RandomSource;
+    provider: DecisionProvider;
+    budget: DailyBudget;
+    timeoutMs: number;
+    cooldownMs?: number;
+    sleepCooldownMs?: number;
+  },
+): Promise<{ step: SimulationStepResult; decision?: DecisionResult }> {
+  let decision: DecisionResult | undefined;
+  const step = await stepSimulationAsync(state, {
+    clock: dependencies.clock,
+    random: dependencies.random,
+    ...(dependencies.cooldownMs === undefined
+      ? {}
+      : { cooldownMs: dependencies.cooldownMs }),
+    ...(dependencies.sleepCooldownMs === undefined
+      ? {}
+      : { sleepCooldownMs: dependencies.sleepCooldownMs }),
+    async decide(agent, world) {
+      decision = await decideAgentAction(world, agent.id, dependencies);
+      return decision.action;
+    },
+  });
+  return decision ? { step, decision } : { step };
+}

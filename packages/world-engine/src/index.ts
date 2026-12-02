@@ -73,7 +73,7 @@ export interface ActionAppliedEvent {
   sequence: number;
   occurredAt: string;
   type: 'action.applied';
-  payload: ActionCommand;
+  payload: ActionCommand & { recordMemories?: true };
 }
 
 export interface Clock {
@@ -423,6 +423,7 @@ export function reduceWorld(
   command: unknown,
   occurredAt: Date,
   eventId = `evt-${world.sequence + 1}`,
+  recordMemories = false,
 ): ReductionResult {
   if (!isValidWorld(world)) {
     return { ok: false, state: world, reason: 'World state is invalid' };
@@ -491,9 +492,6 @@ export function reduceWorld(
       : sitTarget
         ? { ...sitTarget.position }
         : actor.position;
-  const agents = world.agents.map((candidate) =>
-    candidate.id === actor.id ? { ...candidate, position, status } : candidate,
-  );
   const sequence = world.sequence + 1;
   const event: ActionAppliedEvent = {
     version: 1,
@@ -505,8 +503,36 @@ export function reduceWorld(
     payload: {
       agentId: acceptedCommand.agentId,
       action: copyAction(action),
+      ...(recordMemories ? { recordMemories: true as const } : {}),
     },
   };
+  const agents = world.agents.map((candidate) => {
+    const updated =
+      candidate.id === actor.id
+        ? { ...candidate, position, status }
+        : candidate;
+    if (!recordMemories) return updated;
+    const perceived =
+      action.type === 'WHISPER'
+        ? candidate.id === actor.id || candidate.id === action.targetAgentId
+        : candidate.id === actor.id ||
+          manhattanDistance(candidate.position, actor.position) <= 5;
+    if (!perceived) return updated;
+    const content = JSON.stringify({
+      agentId: event.payload.agentId,
+      action: event.payload.action,
+    }).slice(0, 1000);
+    return {
+      ...updated,
+      private: {
+        ...updated.private,
+        memories: [
+          ...updated.private.memories,
+          { recordedAt: event.occurredAt, content },
+        ].slice(-100),
+      },
+    };
+  });
 
   return {
     ok: true,
@@ -554,10 +580,13 @@ export interface SimulationStepResult {
   result?: ReductionResult;
 }
 
-export function stepSimulation(
+function prepareStep(
   state: SimulationState,
-  dependencies: SimulationDependencies,
-): SimulationStepResult {
+  dependencies: Pick<
+    SimulationDependencies,
+    'clock' | 'random' | 'cooldownMs' | 'sleepCooldownMs'
+  >,
+) {
   const now = dependencies.clock.now();
   if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
     throw new TypeError('Clock must return a valid date');
@@ -577,7 +606,7 @@ export function stepSimulation(
     (agent) => (state.nextDecisionAt[agent.id] ?? 0) <= now.getTime(),
   );
   if (eligible.length === 0) {
-    return { state };
+    return undefined;
   }
 
   let selected = eligible[0];
@@ -589,16 +618,27 @@ export function stepSimulation(
     selected = eligible[Math.floor(value * eligible.length)];
   }
   if (!selected) {
-    return { state };
+    return undefined;
   }
+  return { selected, now, cooldownMs, sleepCooldownMs };
+}
 
+function finishStep(
+  state: SimulationState,
+  prepared: NonNullable<ReturnType<typeof prepareStep>>,
+  proposedAction: unknown,
+  recordMemories = false,
+): SimulationStepResult {
+  const { selected, now, cooldownMs, sleepCooldownMs } = prepared;
   const result = reduceWorld(
     state.world,
     {
       agentId: selected.id,
-      action: dependencies.decide(selected, state.world),
+      action: proposedAction,
     },
     now,
+    undefined,
+    recordMemories,
   );
   if (!result.ok) {
     return { state, agentId: selected.id, result };
@@ -624,6 +664,31 @@ export function stepSimulation(
     agentId: selected.id,
     result,
   };
+}
+
+export function stepSimulation(
+  state: SimulationState,
+  dependencies: SimulationDependencies,
+): SimulationStepResult {
+  const prepared = prepareStep(state, dependencies);
+  if (!prepared) return { state };
+  return finishStep(
+    state,
+    prepared,
+    dependencies.decide(prepared.selected, state.world),
+  );
+}
+
+export async function stepSimulationAsync(
+  state: SimulationState,
+  dependencies: Omit<SimulationDependencies, 'decide'> & {
+    decide(agent: SimulationAgent, world: SimulationWorld): Promise<unknown>;
+  },
+): Promise<SimulationStepResult> {
+  const prepared = prepareStep(state, dependencies);
+  if (!prepared) return { state };
+  const action = await dependencies.decide(prepared.selected, state.world);
+  return finishStep(state, prepared, action, true);
 }
 
 export function replayWorldEvents(
@@ -655,11 +720,22 @@ export function replayWorldEvents(
       throw new Error('Event does not follow the current world state');
     }
     eventIds.add(event.eventId);
+    if (
+      !isRecord(event.payload) ||
+      (!hasKeys(event.payload, ['agentId', 'action']) &&
+        !(
+          hasKeys(event.payload, ['agentId', 'action', 'recordMemories']) &&
+          event.payload.recordMemories === true
+        ))
+    ) {
+      throw new Error('Event payload is invalid');
+    }
     const result = reduceWorld(
       world,
-      event.payload,
+      { agentId: event.payload.agentId, action: event.payload.action },
       new Date(event.occurredAt),
       event.eventId,
+      event.payload.recordMemories === true,
     );
     if (!result.ok) {
       throw new Error(`Cannot replay event ${event.eventId}: ${result.reason}`);

@@ -1,0 +1,377 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  buildAgentContext,
+  DailyBudget,
+  decideAgentAction,
+  stepWithAgent,
+} from '../packages/agent-engine/src/index.ts';
+import {
+  createFakeProvider,
+  createOpenAICompatibleProvider,
+} from '../packages/ai-provider/src/index.ts';
+import {
+  toPublicSnapshot,
+  toPublicWorldEvent,
+  WorldEventSchema,
+} from '../packages/contracts/src/index.ts';
+import {
+  InMemorySimulationRepository,
+  restoreFromRepository,
+} from '../packages/database/src/index.ts';
+import {
+  createSimulationState,
+  reduceWorld,
+  replayWorldEvents,
+} from '../packages/world-engine/src/index.ts';
+
+const time = '2026-01-01T00:00:00.000Z';
+const clock = { now: () => new Date(time) };
+const wait = { action: { type: 'WAIT', seconds: 2 } };
+
+function world() {
+  return {
+    version: 1,
+    episodeId: 'episode',
+    sequence: 0,
+    updatedAt: time,
+    map: { id: 'office', width: 20, height: 20 },
+    agents: Array.from({ length: 5 }, (_, i) => ({
+      id: `agent-${i}`,
+      name: `Agent ${i}`,
+      position: { x: i === 4 ? 19 : i, y: 0 },
+      status: 'idle',
+      private: {
+        goals: [`goal-${i}`],
+        secrets: [`secret-${i}`],
+        memories: [{ recordedAt: time, content: `memory-${i}` }],
+      },
+    })),
+    objects: [
+      { id: 'near', kind: 'chair', position: { x: 0, y: 1 } },
+      { id: 'far', kind: 'bed', position: { x: 19, y: 19 } },
+    ],
+  };
+}
+
+function budget(options = {}) {
+  return new DailyBudget({
+    dailyLimit: 100,
+    inputCostPerToken: 0.001,
+    outputCostPerToken: 0.002,
+    maxInputTokens: 10000,
+    maxOutputTokens: 100,
+    ...options,
+  });
+}
+
+function deps(provider, overrides = {}) {
+  return { provider, budget: budget(), clock, timeoutMs: 100, ...overrides };
+}
+
+test('agent context contains only its own private state and nearby public perceptions', () => {
+  const context = buildAgentContext(world(), 'agent-0');
+  const serialized = JSON.stringify(context);
+  assert.match(serialized, /secret-0/);
+  for (let i = 1; i < 5; i += 1) {
+    assert.doesNotMatch(
+      serialized,
+      new RegExp(`secret-${i}|goal-${i}|memory-${i}`),
+    );
+  }
+  assert.deepEqual(
+    context.agents.map((agent) => agent.id),
+    ['agent-1', 'agent-2', 'agent-3'],
+  );
+  assert.deepEqual(
+    context.objects.map((object) => object.id),
+    ['near'],
+  );
+  assert.doesNotMatch(
+    JSON.stringify(toPublicSnapshot(world())),
+    /secret-|goal-|memory-/,
+  );
+});
+
+test('fake provider decisions are checked against schemas and world rules', async () => {
+  const accepted = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(createFakeProvider(wait)),
+  );
+  assert.deepEqual(accepted, { ...wait, reason: 'accepted' });
+  const malformed = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(createFakeProvider({ action: { type: 'WAIT', seconds: -1 } })),
+  );
+  assert.equal(malformed.reason, 'invalid-output');
+  const invalid = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(
+      createFakeProvider({
+        action: { type: 'MOVE_TO', position: { x: 1, y: 0 } },
+      }),
+    ),
+  );
+  assert.equal(invalid.reason, 'invalid-action');
+  assert.deepEqual(invalid.action, { type: 'WAIT', seconds: 20 });
+});
+
+test('timeouts retain reservations and exhausted budgets prevent calls', async () => {
+  let calls = 0;
+  const ledger = budget({ dailyLimit: 10.2 });
+  const provider = {
+    decide(_context, { signal }) {
+      calls += 1;
+      signal.addEventListener('abort', () => {});
+      return new Promise(() => {});
+    },
+  };
+  const result = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(provider, { budget: ledger, timeoutMs: 5 }),
+  );
+  assert.equal(result.reason, 'timeout');
+  assert.ok(Math.abs(ledger.total('2026-01-01') - 10.2) < 1e-10);
+  const second = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(provider, { budget: ledger }),
+  );
+  assert.equal(second.reason, 'budget');
+  assert.equal(calls, 1);
+});
+
+test('provider usage is accounted even if its output is malformed', async () => {
+  const ledger = budget();
+  const provider = {
+    async decide() {
+      return { output: {}, usage: { inputTokens: 20, outputTokens: 5 } };
+    },
+  };
+  const result = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(provider, { budget: ledger }),
+  );
+  assert.equal(result.reason, 'invalid-output');
+  assert.ok(Math.abs(ledger.total('2026-01-01') - 0.03) < 1e-10);
+});
+
+test('provider failures and invalid usage fall back without releasing the reservation', async () => {
+  for (const provider of [
+    {
+      async decide() {
+        throw new Error('unavailable');
+      },
+    },
+    {
+      async decide() {
+        return { output: wait, usage: { inputTokens: -1, outputTokens: 0 } };
+      },
+    },
+  ]) {
+    const ledger = budget();
+    const result = await decideAgentAction(
+      world(),
+      'agent-0',
+      deps(provider, { budget: ledger }),
+    );
+    assert.ok(['provider-error', 'invalid-usage'].includes(result.reason));
+    assert.ok(Math.abs(ledger.total('2026-01-01') - 10.2) < 1e-10);
+  }
+});
+
+test('oldest personal memories are omitted when needed to fit the input budget', async () => {
+  const initial = world();
+  initial.agents[0].private.memories = Array.from(
+    { length: 10 },
+    (_, index) => ({
+      recordedAt: time,
+      content: `memory-${index}-${'x'.repeat(900)}`,
+    }),
+  );
+  let observed;
+  const provider = {
+    async decide(context) {
+      observed = context;
+      return { output: wait, usage: { inputTokens: 10, outputTokens: 2 } };
+    },
+  };
+  const result = await decideAgentAction(
+    initial,
+    'agent-0',
+    deps(provider, {
+      budget: budget({ maxInputTokens: 7000 }),
+    }),
+  );
+  assert.equal(result.reason, 'accepted');
+  assert.ok(observed.self.private.memories.length > 0);
+  assert.ok(observed.self.private.memories.length < 10);
+  assert.match(observed.self.private.memories.at(-1).content, /memory-9/);
+  assert.equal(initial.agents[0].private.memories.length, 10);
+});
+
+test('concurrent reservations cannot overspend and are accounted on their original UTC day', async () => {
+  const ledger = budget({ dailyLimit: 10.2 });
+  let release;
+  const provider = {
+    decide() {
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+  };
+  const first = decideAgentAction(
+    world(),
+    'agent-0',
+    deps(provider, { budget: ledger }),
+  );
+  const second = await decideAgentAction(
+    world(),
+    'agent-1',
+    deps(provider, { budget: ledger }),
+  );
+  assert.equal(second.reason, 'budget');
+  release({ output: wait, usage: { inputTokens: 20, outputTokens: 5 } });
+  assert.equal((await first).reason, 'accepted');
+  assert.ok(Math.abs(ledger.total('2026-01-01') - 0.03) < 1e-10);
+  assert.equal(ledger.total('2026-01-02'), 0);
+});
+
+test('whispers create isolated memories and replay survives checkpoint recovery', async () => {
+  const initial = world();
+  const state = createSimulationState(initial);
+  const provider = createFakeProvider({
+    action: {
+      type: 'WHISPER',
+      targetAgentId: 'agent-1',
+      text: 'a private message',
+    },
+  });
+  const { step, decision } = await stepWithAgent(state, {
+    ...deps(provider),
+    random: { next: () => 0 },
+  });
+  assert.equal(decision.reason, 'accepted');
+  const event = step.result.event;
+  assert.equal(WorldEventSchema.safeParse(event).success, true);
+  assert.equal(toPublicWorldEvent(event).type, 'agent.action_hidden');
+  assert.match(
+    JSON.stringify(step.state.world.agents[0].private.memories),
+    /private message/,
+  );
+  assert.match(
+    JSON.stringify(step.state.world.agents[1].private.memories),
+    /private message/,
+  );
+  for (const agent of step.state.world.agents.slice(2)) {
+    assert.doesNotMatch(
+      JSON.stringify(agent.private.memories),
+      /private message/,
+    );
+  }
+  assert.deepEqual(replayWorldEvents(initial, [event]), step.state.world);
+  const repository = new InMemorySimulationRepository();
+  await repository.saveCheckpoint({
+    version: 1,
+    episodeId: initial.episodeId,
+    sequence: initial.sequence,
+    capturedAt: initial.updatedAt,
+    state: initial,
+  });
+  await repository.appendEvent(event);
+  const restored = await restoreFromRepository(
+    repository,
+    initial.episodeId,
+    initial,
+    replayWorldEvents,
+  );
+  assert.deepEqual(restored, step.state.world);
+  const legacy = reduceWorld(
+    initial,
+    { agentId: 'agent-0', action: { type: 'WAIT', seconds: 1 } },
+    clock.now(),
+  );
+  assert.deepEqual(replayWorldEvents(initial, [legacy.event]), legacy.state);
+  assert.deepEqual(
+    legacy.state.agents[0].private.memories,
+    initial.agents[0].private.memories,
+  );
+});
+
+test('nearby public actions become personal memories but distant agents do not perceive them', async () => {
+  const initial = world();
+  const { step } = await stepWithAgent(createSimulationState(initial), {
+    ...deps(createFakeProvider({ action: { type: 'SPEAK', text: 'Hello' } })),
+    random: { next: () => 0 },
+  });
+  for (const agent of step.state.world.agents.slice(0, 4)) {
+    assert.match(JSON.stringify(agent.private.memories), /Hello/);
+  }
+  assert.doesNotMatch(
+    JSON.stringify(step.state.world.agents[4].private.memories),
+    /Hello/,
+  );
+  const publicEvent = toPublicWorldEvent(step.result.event);
+  assert.equal(publicEvent.payload.action.text, 'Hello');
+  assert.equal('recordMemories' in publicEvent.payload, false);
+});
+
+test('HTTP provider sends structured context and uses injected transport', async () => {
+  let request;
+  const provider = createOpenAICompatibleProvider({
+    endpoint: 'https://example.test/v1/chat/completions',
+    apiKey: 'key',
+    model: 'example',
+    async fetch(_url, init) {
+      request = init;
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(wait) } }],
+          usage: { prompt_tokens: 10, completion_tokens: 3 },
+        }),
+      );
+    },
+  });
+  const result = await decideAgentAction(world(), 'agent-0', deps(provider));
+  assert.equal(result.reason, 'accepted');
+  assert.equal(JSON.parse(request.body).response_format.type, 'json_object');
+  assert.doesNotMatch(request.body, /secret-1|memory-1/);
+  assert.equal(request.redirect, 'error');
+  assert.throws(() =>
+    createOpenAICompatibleProvider({
+      endpoint: 'http://example.test',
+      apiKey: 'key',
+      model: 'x',
+    }),
+  );
+});
+
+test('malformed provider JSON falls back and retains its budget reservation', async () => {
+  const provider = createOpenAICompatibleProvider({
+    endpoint: 'https://example.test/v1/chat/completions',
+    apiKey: 'key',
+    model: 'example',
+    async fetch() {
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{invalid' } }],
+          usage: { prompt_tokens: 10, completion_tokens: 3 },
+        }),
+      );
+    },
+  });
+  const ledger = budget();
+  const result = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(provider, { budget: ledger }),
+  );
+  assert.equal(result.reason, 'provider-error');
+  assert.deepEqual(result.action, { type: 'WAIT', seconds: 20 });
+  assert.ok(Math.abs(ledger.total('2026-01-01') - 10.2) < 1e-10);
+});
