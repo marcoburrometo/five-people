@@ -1,0 +1,25 @@
+# Architecture
+
+## Monorepo
+- apps/web: Next.js, Phaser client, public room, audience UI
+- apps/api: NestJS, authentication, snapshots, auction commands, WebSocket gateway
+- apps/simulation: durable worker and episode scheduler
+- packages/contracts: Zod schemas, events, DTOs
+- packages/world-engine: pure state reducer, actions, clock, rules
+- packages/agent-engine: agent decision scheduler, memory and director
+- packages/ai-provider: structured output abstraction and fake provider
+- packages/scenarios: map metadata, cast templates, valid objects
+- packages/database: Firestore repositories and transactional adapters
+- packages/game-engine: client Phaser renderer
+- packages/ui: shared UI
+- assets: original/licensed tilesets and sprites
+- infrastructure: deployment definitions
+
+## Flow
+Worker acquires a renewable single-writer lease with fencing per episode. It loads a checkpoint, schedules decisions, validates proposed actions, commits event and state atomically, then publishes ordered public events. API serves a snapshot plus cursor and live updates; clients deduplicate and recover gaps. Private state and public projection are separate. Browser interpolates server-authorized movement, never decides outcomes.
+
+## Deployment
+Local development uses in-memory adapters and Firebase emulator. Production candidates: Firebase Auth/Firestore, Cloud Run API and a continuously allocated worker with explicit restart/lease recovery, Firebase Hosting or Next.js-compatible hosting. Benchmark WebSocket fan-out; use shared pub/sub when scaling gateway replicas. Secrets via managed secret storage. No reliance on request-scoped background execution.
+
+## Reliability
+UTC authoritative episode boundaries; retry with deadlines, budget limits and fallback actions. Metrics for token cost, tick latency, event lag, errors, audience count and moderation. Version contracts and checkpoint schema.
