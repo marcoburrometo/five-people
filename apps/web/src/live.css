@@ -42,6 +42,22 @@ body {
   line-height: 1.55;
 }
 
+.skip-link {
+  position: absolute;
+  z-index: 10;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.6rem 1rem;
+  background: var(--cream);
+  color: var(--on-cream);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  color: var(--on-cream);
+  transform: translateY(0);
+}
+
 main {
   max-width: 1600px;
   margin: auto;
@@ -241,6 +257,11 @@ input[type="range"] {
   font-size: 0.8rem;
 }
 
+.live-page .live-meta {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
 .live-meta p {
   margin: 0;
   max-width: none;
@@ -308,9 +329,35 @@ input[type="range"] {
     "stage history"
     "context history";
   grid-template-rows: auto 1fr;
-  column-gap: 1rem;
+  column-gap: 1.25rem;
   align-items: start;
   margin-top: 1.5rem;
+}
+
+.stage-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.stage-heading h2 {
+  margin: 0;
+  font-size: clamp(1.5rem, 1.2rem + 0.9vw, 2rem);
+}
+
+.stage-heading p {
+  margin: 0.2rem 0 0;
+  color: var(--cream-dim);
+  font-size: 0.875rem;
+}
+
+.stage-heading a {
+  flex-shrink: 0;
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .room-stage,
@@ -529,6 +576,19 @@ input[type="range"] {
   border: 1px solid var(--line);
 }
 
+.history-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+}
+
+.history-heading span {
+  color: var(--cream-dim);
+  font-size: 0.75rem;
+}
+
 .history h2,
 .suggestions h2,
 .cast h2,
@@ -544,7 +604,7 @@ input[type="range"] {
 }
 
 #history-list {
-  max-height: min(45vh, 480px);
+  max-height: min(55vh, 560px);
   overflow: auto;
   padding: 0;
   margin: 0;
@@ -570,6 +630,10 @@ input[type="range"] {
   border-bottom: 1px solid #2a2619;
   padding: 0.65rem 0.25rem;
   overflow-wrap: anywhere;
+}
+
+#history-list li:first-child {
+  border-top: 1px solid var(--line);
 }
 
 .history-entry-new {
@@ -748,16 +812,34 @@ html.suggestions-open {
 
 #cast-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   gap: 0.5rem;
 }
 
 #cast-list button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
   min-width: 0;
-  padding: 0.85rem 1rem;
+  min-height: 8rem;
+  padding: 1rem;
+  background: var(--ink-1);
   text-align: left;
   font-weight: 500;
   letter-spacing: 0;
+}
+
+.cast-name {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.cast-condition {
+  color: var(--cream-dim);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.5;
 }
 
 #cast-list button[aria-pressed="true"] {
@@ -766,10 +848,25 @@ html.suggestions-open {
   color: var(--on-cream);
 }
 
+#cast-list button[aria-pressed="true"] .cast-condition {
+  color: var(--on-cream);
+}
+
 #character-details {
-  max-width: 75ch;
+  max-width: none;
   margin-top: 1.25rem;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  background: var(--ink-1);
   overflow-wrap: anywhere;
+}
+
+#character-details p {
+  margin-bottom: 0.65rem;
+}
+
+#character-details p:last-child {
+  margin-bottom: 0;
 }
 
 #character-details h3 {
@@ -937,9 +1034,9 @@ html.suggestions-open {
 
 .room-stats {
   margin-top: 1.5rem;
-  padding: 1rem 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  background: var(--ink-1);
 }
 
 .room-stats dl {
@@ -1093,6 +1190,24 @@ html.suggestions-open {
 }
 
 @media (max-width: 480px) {
+  .stage-heading {
+    align-items: start;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .history {
+    padding: 1.1rem;
+  }
+
+  #cast-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #cast-list button {
+    min-height: 0;
+  }
+
   .room-stats dl {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

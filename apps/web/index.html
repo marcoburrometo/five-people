@@ -6,7 +6,8 @@
     <title>Five People - Live room</title>
   </head>
   <body>
-    <main>
+    <a class="skip-link" href="#live-room">Skip to live room</a>
+    <main class="live-page">
       <header class="live-header">
         <div class="brand">
           <h1>Five People</h1>
@@ -25,7 +26,14 @@
         </div>
       </header>
       <div class="room-layout">
-        <div class="room-stage">
+        <section id="live-room" class="room-stage" aria-labelledby="live-room-heading" tabindex="-1">
+          <div class="stage-heading">
+            <div>
+              <h2 id="live-room-heading">The live room</h2>
+              <p>Five lives, unfolding together.</p>
+            </div>
+            <a href="/replay/">Watch from the beginning <span aria-hidden="true">↗</span></a>
+          </div>
           <div class="stage-frame">
             <div id="room"></div>
             <div id="room-placeholder" class="room-placeholder" role="status">
@@ -33,12 +41,15 @@
               <span>Connecting to the live story...</span>
             </div>
           </div>
-        </div>
+        </section>
         <section class="history" aria-labelledby="history-heading">
           <div class="history-feed">
-            <h2 id="history-heading">Episode feed</h2>
+            <div class="history-heading">
+              <h2 id="history-heading">Episode feed</h2>
+              <span>Public history</span>
+            </div>
             <p id="history-status" role="status">Waiting for the room...</p>
-            <ol id="history-list" aria-label="Public episode events"></ol>
+            <ol id="history-list" aria-label="Public episode events" tabindex="0"></ol>
           </div>
           <section class="recap" aria-labelledby="recap-heading">
             <h2 id="recap-heading">The story so far</h2>
@@ -91,7 +102,7 @@
       </aside>
       <section class="cast" aria-labelledby="cast-heading">
         <h2 id="cast-heading">Meet the cast</h2>
-        <p>Hover over a character in the room for a recap, or tap to inspect. Select a name below for their full story.</p>
+        <p>Hover over a character in the room for a recap, or tap to inspect. Select a cast member below for their full story.</p>
         <div id="cast-list" aria-label="Characters"></div>
         <div id="character-details" aria-live="polite">
           Select a character to see their details.

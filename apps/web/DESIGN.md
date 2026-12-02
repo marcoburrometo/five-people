@@ -63,7 +63,10 @@ subtle press feedback, and the live dot pulses softly. Motion respects
 - **Live layout**: the room leads, with the episode feed alongside on wide
   screens and directly after it on narrow screens. A non-fixed statistics
   strip, cast, and account controls follow, so statistics never obscure the
-  scene or controls. Suggestions open in a dismissible, scrollable side drawer.
+  scene or controls. The stage heading offers a direct route to replay; cast
+  cards separate names from their public conditions and reveal details below.
+  A skip link and keyboard-scrollable feed support keyboard navigation.
+  Suggestions open in a dismissible, scrollable side drawer.
 - **LIVE badge**: dot + word in display face, uppercase, letterspaced;
   states: live (`--live`), connecting (`--warn`), error/offline (`--cream-dim`
   on `--ink-2` with `--live` text for error).
