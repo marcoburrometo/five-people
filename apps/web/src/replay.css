@@ -1,0 +1,11 @@
+.replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.replay-controls input {
+  flex: 1 1 16rem;
+}

@@ -25,6 +25,11 @@ change authoritative positions. `RoomScene.playReplay` renders recorded public
 events through the same path as live updates without loading the simulation or
 AI provider.
 
+The dedicated current-episode replay projects the initial checkpoint to public
+state and reads the existing public event stream up to a fixed cursor. Seeking
+reconstructs the scene from that checkpoint; it never exposes private state or
+calls a model. See [ADR 0022](adr/0022-current-episode-replay.md).
+
 The local live-room API runs a fenced worker and a cursor-based WebSocket
 gateway against a dedicated Firestore emulator. UTC-day episodes currently
 select the sole authored office scenario. The gateway reads committed public

@@ -32,6 +32,57 @@ test('episodes switch at UTC midnight and last exactly 24 hours', () => {
   assert.equal(first.scenarioId, 'the-open-office');
 });
 
+test('replay projects the stored initial checkpoint and fixes the public cursor', async () => {
+  const date = new Date('2035-05-01T12:00:00.000Z');
+  const episode = episodeAt(date);
+  const initial = createOfficeWorld(episode.id, episode.startsAt);
+  const current = toPublicSnapshot(initial);
+  current.sequence = 3;
+  const room = new LiveRoom(
+    {
+      async loadLatestPublicSnapshot() {
+        return current;
+      },
+      async loadInitialCheckpoint() {
+        return initial;
+      },
+    },
+    { now: () => date },
+    createFakeProvider(),
+    'worker',
+  );
+  const replay = await room.replay();
+  assert.equal(replay.throughSequence, 3);
+  assert.deepEqual(replay.snapshot, toPublicSnapshot(initial));
+  assert.doesNotMatch(
+    JSON.stringify(replay),
+    /privateAgents|privateMemory|secret/,
+  );
+});
+
+test('replay refuses missing initial checkpoints for nonempty histories', async () => {
+  const date = new Date('2035-05-01T12:00:00.000Z');
+  const episode = episodeAt(date);
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld(episode.id, episode.startsAt),
+  );
+  const repository = {
+    async loadLatestPublicSnapshot() {
+      return snapshot;
+    },
+    async loadInitialCheckpoint() {},
+  };
+  const room = new LiveRoom(
+    repository,
+    { now: () => date },
+    createFakeProvider(),
+    'worker',
+  );
+  assert.equal((await room.replay()).snapshot.sequence, 0);
+  snapshot.sequence = 1;
+  await assert.rejects(room.replay(), /Initial checkpoint unavailable/);
+});
+
 test('room logs safe fallback details while committing WAIT', async () => {
   const messages = [];
   const trace = createRootDiagnostics({

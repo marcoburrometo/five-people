@@ -110,6 +110,23 @@ app.use(
   }),
 );
 app.use(
+  '/api/replay',
+  async (
+    _req: unknown,
+    res: {
+      json(value: unknown): void;
+      status(code: number): { json(value: unknown): void };
+    },
+  ) => {
+    try {
+      res.json(await room.replay());
+    } catch (error) {
+      console.error('Replay failed:', error);
+      res.status(503).json({ error: 'Replay unavailable' });
+    }
+  },
+);
+app.use(
   '/api/room',
   async (
     _req: unknown,

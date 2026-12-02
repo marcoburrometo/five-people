@@ -502,6 +502,19 @@ export const PublicRoomSchema = z
     message: 'Snapshot must belong to the episode',
   });
 
+export const PublicReplaySchema = z
+  .object({
+    episode: PublicEpisodeSchema,
+    snapshot: PublicSnapshotSchema,
+    throughSequence: z.number().int().nonnegative().safe(),
+  })
+  .strict()
+  .refine(
+    ({ episode, snapshot }) =>
+      episode.id === snapshot.episodeId && snapshot.sequence === 0,
+    { message: 'Replay requires the initial snapshot of the episode' },
+  );
+
 export const PublicRoomStatsSchema = z
   .object({
     workerStartedAt: z.string().datetime(),

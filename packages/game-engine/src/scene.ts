@@ -127,7 +127,7 @@ export class RoomScene extends Phaser.Scene {
     }
   }
 
-  async applyPublicEvent(value: unknown) {
+  async applyPublicEvent(value: unknown, instant = false) {
     const event = PublicWorldEventSchema.parse(value);
     if (
       event.episodeId !== this.initialSnapshot.episodeId ||
@@ -151,7 +151,7 @@ export class RoomScene extends Phaser.Scene {
     }
     switch (event.type) {
       case 'action.applied':
-        await this.applyAction(event);
+        await this.applyAction(event, instant);
         break;
       case 'agent.action_hidden':
       case 'root.intervention':
@@ -508,24 +508,27 @@ export class RoomScene extends Phaser.Scene {
 
   private async applyAction(
     event: Extract<PublicWorldEvent, { type: 'action.applied' }>,
+    instant: boolean,
   ) {
     const { agentId, action } = event.payload;
     this.requireAgent(agentId);
     switch (action.type) {
       case 'MOVE_TO':
         this.setAgentStatus(agentId, 'moving');
-        await this.moveAgent(agentId, action.position);
+        if (instant) this.setAgentPosition(agentId, action.position);
+        else await this.moveAgent(agentId, action.position);
         break;
       case 'SPEAK':
         this.setAgentStatus(agentId, 'speaking');
-        await this.showSpeech(agentId, action.text);
+        if (!instant) await this.showSpeech(agentId, action.text);
         break;
       case 'SIT': {
         const object = this.objects.get(action.objectId);
         if (!object)
           throw new Error(`Missing public object ${action.objectId}`);
         this.setAgentStatus(agentId, 'sitting');
-        await this.moveAgent(agentId, object.position);
+        if (instant) this.setAgentPosition(agentId, object.position);
+        else await this.moveAgent(agentId, object.position);
         break;
       }
       case 'SLEEP':
@@ -533,19 +536,22 @@ export class RoomScene extends Phaser.Scene {
         break;
       case 'REACT':
         this.setAgentStatus(agentId, 'idle');
-        this.react(agentId, action.reaction);
-        this.showActionCue(agentId, action.reaction.toUpperCase());
+        if (!instant) {
+          this.react(agentId, action.reaction);
+          this.showActionCue(agentId, action.reaction.toUpperCase());
+        }
         break;
       case 'USE_OBJECT': {
         const object = this.objects.get(action.objectId);
         if (!object)
           throw new Error(`Missing public object ${action.objectId}`);
         this.setAgentStatus(agentId, 'idle');
-        this.showActionCue(
-          agentId,
-          `USES ${object.kind.toUpperCase()}`,
-          object,
-        );
+        if (!instant)
+          this.showActionCue(
+            agentId,
+            `USES ${object.kind.toUpperCase()}`,
+            object,
+          );
         break;
       }
       case 'WAIT':

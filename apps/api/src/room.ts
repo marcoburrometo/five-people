@@ -182,6 +182,20 @@ export class LiveRoom {
     return this.repository.readPublicEventsAfter(episodeId, after, limit);
   }
 
+  async replay() {
+    const { episode, snapshot } = await this.snapshot();
+    const initial = await this.repository.loadInitialCheckpoint(episode.id);
+    if (!initial && snapshot.sequence !== 0)
+      throw new Error('Initial checkpoint unavailable');
+    return {
+      episode,
+      snapshot: toPublicSnapshot(
+        initial ?? createOfficeWorld(episode.id, episode.startsAt),
+      ),
+      throughSequence: snapshot.sequence,
+    };
+  }
+
   async simulationControl() {
     if (!this.simulationControls)
       throw new Error('Simulation control unavailable');
