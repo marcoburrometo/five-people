@@ -14,6 +14,13 @@ test('rendered moods use the same public condition thresholds as character detai
   const mood = (valence, arousal) =>
     getCharacterMood({ mood: { valence, arousal } });
   assert.equal(mood(20, 50), 'positive');
+  assert.equal(mood(20, 44), 'positive');
+  assert.equal(mood(15, 30), 'hopeful');
+  assert.equal(mood(65, 65), 'joyful');
+  assert.equal(mood(45, 65), 'excited');
+  assert.equal(mood(-45, 65), 'anxious');
+  assert.equal(mood(-65, 20), 'sad');
+  assert.equal(mood(-65, 65), 'distressed');
   assert.equal(mood(-20, 40), 'tense');
   assert.equal(mood(-20, 39), 'low');
   assert.equal(mood(0, 45), 'alert');

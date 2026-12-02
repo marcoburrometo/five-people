@@ -14,7 +14,9 @@
         </div>
         <nav aria-label="Room navigation">
           <a href="/replay/">Replay story</a>
-          <a href="#account-heading">Account &amp; controls</a>
+          <a href="#cast-heading">Cast</a>
+          <button id="suggestions-open" class="nav-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Suggestions</button>
+          <a href="#account-heading">Account</a>
         </nav>
         <div class="live-meta">
           <p id="status" role="status" data-state="connecting">Connecting</p>
@@ -31,25 +33,6 @@
               <span>Connecting to the live story...</span>
             </div>
           </div>
-          <section class="scene-context" aria-labelledby="scene-context-heading">
-            <div class="scene-context-heading">
-              <h2 id="scene-context-heading">On air</h2>
-              <span>Public scene</span>
-            </div>
-            <ul id="scene-conditions" aria-label="Current scene conditions">
-              <li>Loading scene...</li>
-            </ul>
-            <div class="scene-context-details">
-              <div>
-                <h3 class="scene-detail-label">Last public dialogue</h3>
-                <p id="scene-dialogue">Loading public events...</p>
-              </div>
-              <div>
-                <h3 class="scene-detail-label">Last visible action</h3>
-                <p id="scene-action">Loading public events...</p>
-              </div>
-            </div>
-          </section>
         </div>
         <section class="history" aria-labelledby="history-heading">
           <div class="history-feed">
@@ -70,7 +53,42 @@
             </div>
           </section>
         </section>
+        <section class="scene-context" aria-labelledby="scene-context-heading">
+          <div class="scene-context-heading">
+            <h2 id="scene-context-heading">On air</h2>
+            <span>Public scene</span>
+          </div>
+          <ul id="scene-conditions" aria-label="Current scene conditions">
+            <li>Loading scene...</li>
+          </ul>
+          <div class="scene-context-details">
+            <div>
+              <h3 class="scene-detail-label">Last public dialogue</h3>
+              <p id="scene-dialogue">Loading public events...</p>
+            </div>
+            <div>
+              <h3 class="scene-detail-label">Last visible action</h3>
+              <p id="scene-action">Loading public events...</p>
+            </div>
+          </div>
+        </section>
       </div>
+      <aside class="room-stats" aria-label="Live room statistics">
+        <dl>
+          <div>
+            <dt>Simulation uptime</dt>
+            <dd id="stat-uptime" title="Time since the local simulation worker started">Unavailable</dd>
+          </div>
+          <div>
+            <dt>Viewing now</dt>
+            <dd id="stat-viewers" title="Active room connections; multiple tabs count separately">Unavailable</dd>
+          </div>
+          <div>
+            <dt>Contributors</dt>
+            <dd id="stat-contributors" title="Distinct people who submitted a local suggestion">Unavailable</dd>
+          </div>
+        </dl>
+      </aside>
       <section class="cast" aria-labelledby="cast-heading">
         <h2 id="cast-heading">Meet the cast</h2>
         <p>Hover over a character in the room for a recap, or tap to inspect. Select a name below for their full story.</p>
@@ -79,8 +97,40 @@
           Select a character to see their details.
         </div>
       </section>
-      <section class="suggestions" aria-labelledby="suggestions-heading">
-        <h2 id="suggestions-heading">Suggestion queue</h2>
+      <div class="audience-layout">
+      <dialog id="suggestions-drawer" class="suggestions" aria-labelledby="suggestions-heading">
+        <div class="suggestions-content">
+        <div class="suggestions-header">
+          <h2 id="suggestions-heading">Suggestions</h2>
+          <button id="suggestions-close" type="button" autofocus>Close</button>
+        </div>
+        <p id="suggestions-account-prompt">Sign in from <a id="suggestions-account-link" href="#account-heading">your account</a> to submit an eligible suggestion.</p>
+        <section id="root-suggestion" hidden aria-label="Local root story suggestion">
+          <form id="root-form">
+            <label for="root-text">Local root story suggestion</label>
+            <textarea id="root-text" name="text" maxlength="500" required></textarea>
+            <a class="scene-catalog-link" href="#supported-scene">See what can appear in the scene</a>
+            <button type="submit" class="primary">Add to queue</button>
+          </form>
+          <p>Queued text and its applied history are visible to everyone. Suggestions are sent to Google for AI moderation, which can make mistakes. Local testing only; use fictional test data. If moderation is unavailable, new suggestions cannot be submitted.</p>
+          <p id="root-status" role="status"></p>
+        </section>
+        <section id="paid-suggestions" hidden aria-labelledby="paid-suggestions-heading">
+          <h3 id="paid-suggestions-heading">Spectator suggestion (test only)</h3>
+          <p id="paid-suggestion-price"></p>
+          <p>AI-moderated fictional text: humor, light flirting, innuendo and non-graphic conflict are welcome. No explicit sex, graphic violence, hate, targeted harassment, personal data, self-harm or real-world harm instructions. AI moderation can make mistakes.</p>
+          <p>Approved pending and applied text is public. Text is sent to Google for moderation and, if enabled, simulation. Use only fictional test data. Characters respond independently; unfinished suggestions remain pending after a root restart. Never enter real card details.</p>
+          <form id="paid-suggestion-form">
+            <label for="paid-suggestion-text">One story suggestion</label>
+            <textarea id="paid-suggestion-text" maxlength="500" required></textarea>
+            <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Moderate and prepare test Checkout</button>
+          </form>
+          <p id="paid-suggestion-status" role="status"></p>
+          <a id="paid-suggestion-checkout" hidden rel="noreferrer">Open Stripe test Checkout for this suggestion</a>
+          <button id="paid-suggestion-new" type="button" disabled>Start another suggestion (separate test purchase)</button>
+        </section>
+        <section class="suggestion-queue" aria-labelledby="suggestion-queue-heading">
+        <h3 id="suggestion-queue-heading">Suggestion queue</h3>
         <p>Root and verified paid test suggestions are applied in order, at least 30 seconds apart. Their text stays public in the episode history. Characters may react in their own way.</p>
         <p id="suggestions-status" role="status">Loading queue...</p>
         <ol id="suggestions-list" aria-label="Pending suggestions"></ol>
@@ -109,7 +159,9 @@
           </dl>
           <p>Animals and visitors are passive, not autonomous agents. A suggestion may produce at most one supported scene change; other developments may not appear visually.</p>
         </section>
-      </section>
+        </section>
+        </div>
+      </dialog>
         <section class="account" aria-labelledby="account-heading">
           <h2 id="account-heading" tabindex="-1">Spectator account</h2>
           <div id="account-guest">
@@ -148,14 +200,6 @@
               <button id="simulation-toggle" type="button" disabled>Loading simulation status...</button>
               <p id="simulation-control-status" role="status"></p>
             </section>
-            <form id="root-form">
-              <label for="root-text">Local root story suggestion</label>
-              <textarea id="root-text" name="text" maxlength="500" required></textarea>
-              <a class="scene-catalog-link" href="#supported-scene">See what can appear in the scene</a>
-              <button type="submit" class="primary">Add to queue</button>
-            </form>
-            <p>Queued text and its applied history are visible to everyone. Suggestions are sent to Google for AI moderation, which can make mistakes. Local testing only; use fictional test data. If moderation is unavailable, new suggestions cannot be submitted.</p>
-            <p id="root-status" role="status"></p>
             <form id="root-restart-form">
               <h3>Restart episode</h3>
               <p>Start a new Office story for everyone until midnight UTC. The previous story remains in local emulator storage; pending suggestions stay in the queue.</p>
@@ -166,24 +210,11 @@
               <p id="root-restart-status" role="status"></p>
             </form>
           </div>
-          <section id="paid-suggestions" hidden aria-labelledby="paid-suggestions-heading">
-            <h3 id="paid-suggestions-heading">Spectator suggestion (test only)</h3>
-            <p id="paid-suggestion-price"></p>
-            <p>AI-moderated fictional text: humor, light flirting, innuendo and non-graphic conflict are welcome. No explicit sex, graphic violence, hate, targeted harassment, personal data, self-harm or real-world harm instructions. AI moderation can make mistakes.</p>
-            <p>Approved pending and applied text is public. Text is sent to Google for moderation and, if enabled, simulation. Use only fictional test data. Characters respond independently; unfinished suggestions remain pending after a root restart. Never enter real card details.</p>
-            <form id="paid-suggestion-form">
-              <label for="paid-suggestion-text">One story suggestion</label>
-              <textarea id="paid-suggestion-text" maxlength="500" required></textarea>
-              <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Moderate and prepare test Checkout</button>
-            </form>
-            <p id="paid-suggestion-status" role="status"></p>
-            <a id="paid-suggestion-checkout" hidden rel="noreferrer">Open Stripe test Checkout for this suggestion</a>
-            <button id="paid-suggestion-new" type="button" disabled>Start another suggestion (separate test purchase)</button>
-          </section>
           <p id="account-status" role="status">
             Sign in to receive free participation credits.
           </p>
         </section>
+      </div>
       <section id="root-diagnostics" class="root-diagnostics" aria-labelledby="root-diagnostics-heading" hidden>
         <h3 id="root-diagnostics-heading">Root diagnostics</h3>
         <p>Current server process only; older or other workers' details are unavailable. A later action does not prove a suggestion caused it.</p>
@@ -191,22 +222,6 @@
         <ol id="root-diagnostics-list" aria-label="Recent root diagnostics"></ol>
       </section>
     </main>
-    <aside class="room-stats" aria-label="Live room statistics">
-      <dl>
-        <div>
-          <dt>Simulation uptime</dt>
-          <dd id="stat-uptime" title="Time since the local simulation worker started">Unavailable</dd>
-        </div>
-        <div>
-          <dt>Viewing now</dt>
-          <dd id="stat-viewers" title="Active room connections; multiple tabs count separately">Unavailable</dd>
-        </div>
-        <div>
-          <dt>Contributors</dt>
-          <dd id="stat-contributors" title="Distinct people who submitted a local suggestion">Unavailable</dd>
-        </div>
-      </dl>
-    </aside>
     <script type="module" src="/src/live.ts"></script>
   </body>
 </html>

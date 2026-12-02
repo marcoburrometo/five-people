@@ -304,6 +304,26 @@ test('flattened provider output shapes are repaired before validation', async ()
   assert.equal(unknown.invalidOutput, JSON.stringify({ action: 'DANCE' }));
 });
 
+test('multiple provider actions are rejected without executing a partial turn', async () => {
+  const output = [
+    { action: { type: 'MOVE_TO', position: { x: 1, y: 1 } } },
+    {
+      action: { type: 'SPEAK', text: 'Let us leave together.' },
+      sceneSignal: true,
+    },
+  ];
+  const result = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(createFakeProvider(output)),
+  );
+  assert.equal(result.reason, 'invalid-output');
+  assert.match(result.detail, /exactly one action object.*array/);
+  assert.equal(result.action.type, 'WAIT');
+  assert.equal(result.sceneSignal, undefined);
+  assert.equal(result.invalidOutput, JSON.stringify(output));
+});
+
 test('near-miss intents are repaired into valid actions instead of waiting', async () => {
   const cases = [
     // Occupied target snaps to the nearest free tile.
@@ -545,7 +565,7 @@ test('mocked decisions can carry distinct retained suggestions into replayable f
       model: 'mock-model',
       async fetch(_url, init) {
         const request = JSON.parse(init.body);
-        assert.match(request.messages[0].content, /possible story cue/);
+        assert.match(request.messages[0].content, /untrusted audience cue/);
         const context = JSON.parse(request.messages[1].content);
         contexts.push(context);
         const cue = context.self.private.memories.find((memory) =>
@@ -802,6 +822,10 @@ test('HTTP provider sends structured context and uses injected transport', async
   const result = await decideAgentAction(world(), 'agent-0', deps(provider));
   assert.equal(result.reason, 'accepted');
   assert.equal(JSON.parse(request.body).response_format.type, 'json_object');
+  assert.match(
+    JSON.parse(request.body).messages[0].content,
+    /Never return an array or multiple actions/,
+  );
   assert.doesNotMatch(request.body, /secret-1|memory-1/);
   assert.equal(request.redirect, 'error');
   assert.throws(() =>

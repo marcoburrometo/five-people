@@ -138,7 +138,19 @@ const PublicReflectionTextSchema = z
 export const PublicReflectionDecisionSchema = z
   .object({
     text: PublicReflectionTextSchema,
-    mood: z.enum(['calm', 'alert', 'tense', 'low', 'positive']),
+    mood: z.enum([
+      'calm',
+      'alert',
+      'tense',
+      'low',
+      'positive',
+      'hopeful',
+      'joyful',
+      'excited',
+      'anxious',
+      'sad',
+      'distressed',
+    ]),
   })
   .strict();
 export const PublicReflectionSchema = z.union([

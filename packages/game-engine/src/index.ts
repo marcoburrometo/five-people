@@ -12,7 +12,18 @@ export const ROOM_TILE_SIZE = 32;
 export const SCENE_HORIZONTAL_PADDING = 40;
 export const SCENE_VERTICAL_PADDING = 96;
 
-export type CharacterMood = 'calm' | 'positive' | 'tense' | 'low' | 'alert';
+export type CharacterMood =
+  | 'calm'
+  | 'positive'
+  | 'hopeful'
+  | 'joyful'
+  | 'excited'
+  | 'tense'
+  | 'anxious'
+  | 'low'
+  | 'sad'
+  | 'distressed'
+  | 'alert';
 
 const reflections = {
   safety: 'I should find a safe way out.',
@@ -33,15 +44,16 @@ export function describeReflection(reflection: PublicReflection): string {
 
 export function getCharacterMood(condition: CharacterCondition): CharacterMood {
   const { valence, arousal } = condition.mood;
-  return valence >= 20
-    ? 'positive'
-    : valence <= -20
-      ? arousal >= 40
-        ? 'tense'
-        : 'low'
-      : arousal >= 45
-        ? 'alert'
-        : 'calm';
+  if (valence >= 60 && arousal >= 55) return 'joyful';
+  if (valence >= 40 && arousal >= 55) return 'excited';
+  if (valence >= 20) return 'positive';
+  if (valence >= 10) return 'hopeful';
+  if (valence <= -60 && arousal >= 55) return 'distressed';
+  if (valence <= -60) return 'sad';
+  if (valence <= -40 && arousal >= 55) return 'anxious';
+  if (valence <= -20) return arousal >= 40 ? 'tense' : 'low';
+  if (arousal >= 45) return 'alert';
+  return 'calm';
 }
 
 const DIRECTIONS: readonly Position[] = [

@@ -22,7 +22,9 @@ pixel primitives at runtime rather than adding third-party art assets. Render
 movement as a presentation-only grid path that avoids visible furniture and
 other characters. The event's destination remains canonical; if no visual path
 is available, reconcile directly to that destination. Render only public
-SPEAK actions as subtitles and speech bubbles.
+SPEAK actions as temporary panels anchored to the speaking character and
+speaker-labelled subtitles below the canvas. Hover/tap recaps expose only
+public character details; cast buttons also provide keyboard access.
 
 Use nearest-neighbor pixel rendering and a resize-aware camera that fits the
 room in the available viewport. Use Phaser's Canvas 2D renderer for this

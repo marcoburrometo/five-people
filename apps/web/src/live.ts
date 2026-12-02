@@ -26,8 +26,10 @@ import {
   showInHistory,
 } from './history.js';
 import { formatWorkerUptime } from './stats.js';
+import { initializeSuggestionDrawer } from './suggestion-drawer.js';
 import './live.css';
 
+initializeSuggestionDrawer();
 initializeAccountUi();
 const uptimeStat = document.querySelector<HTMLElement>('#stat-uptime');
 const viewersStat = document.querySelector<HTMLElement>('#stat-viewers');

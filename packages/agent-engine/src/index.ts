@@ -589,6 +589,13 @@ export async function decideAgentAction(
     });
     const normalized = normalizeProviderOutput(result.output);
     const reshaped = normalized !== result.output;
+    if (Array.isArray(normalized)) {
+      return fallback(
+        'invalid-output',
+        'Expected exactly one action object; received an array of actions',
+        result.output,
+      );
+    }
     if (
       typeof normalized !== 'object' ||
       normalized === null ||

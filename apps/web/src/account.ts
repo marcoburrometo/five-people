@@ -26,12 +26,16 @@ export function initializeAccountUi() {
   const setPaidSuggestionAccount = initializePaidSuggestions();
   const form = requiredElement<HTMLFormElement>('account-form');
   const guestPanel = requiredElement<HTMLElement>('account-guest');
+  const suggestionAccountPrompt = requiredElement<HTMLElement>(
+    'suggestions-account-prompt',
+  );
   const signedInPanel = requiredElement<HTMLElement>('account-signed-in');
   const status = requiredElement<HTMLElement>('account-status');
   const identity = requiredElement<HTMLElement>('account-identity');
   const balance = requiredElement<HTMLElement>('credit-balance');
   const signOutButton = requiredElement<HTMLButtonElement>('sign-out');
   const rootControls = requiredElement<HTMLElement>('root-controls');
+  const rootSuggestion = requiredElement<HTMLElement>('root-suggestion');
   const simulationState = requiredElement<HTMLElement>('simulation-state');
   const simulationToggle =
     requiredElement<HTMLButtonElement>('simulation-toggle');
@@ -185,6 +189,7 @@ export function initializeAccountUi() {
       if (currentRevision !== revision || controller.signal.aborted) return;
       if (response.status === 401 || response.status === 403) {
         rootControls.hidden = true;
+        rootSuggestion.hidden = true;
         rootDiagnostics.hidden = true;
         stopDiagnostics();
         status.textContent = 'Root access unavailable; sign in again.';
@@ -267,6 +272,7 @@ export function initializeAccountUi() {
       if (currentRevision !== revision) return;
       void setPaidSuggestionAccount(user, payload.isRoot === true);
       rootControls.hidden = payload.isRoot !== true;
+      rootSuggestion.hidden = payload.isRoot !== true;
       rootDiagnostics.hidden = payload.isRoot !== true;
       renderControl();
       if (payload.isRoot === true) void loadDiagnostics(user, currentRevision);
@@ -281,9 +287,11 @@ export function initializeAccountUi() {
 
   onAuthStateChanged(auth, (user) => {
     revision += 1;
+    suggestionAccountPrompt.hidden = Boolean(user);
     void setPaidSuggestionAccount();
     stopDiagnostics();
     rootControls.hidden = true;
+    rootSuggestion.hidden = true;
     rootDiagnostics.hidden = true;
     rootStatus.textContent = '';
     restartStatus.textContent = '';

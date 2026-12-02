@@ -5,12 +5,14 @@ import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
 import { createPublicReflectionProvider } from '../apps/api/src/reflections.ts';
 import { episodeAt, LiveRoom } from '../apps/api/src/room.ts';
 import { createRootDiagnostics } from '../apps/api/src/root-diagnostics.ts';
+import { describeCondition } from '../apps/web/src/characters.ts';
 import { DailyBudget } from '../packages/agent-engine/src/index.ts';
 import {
   createFakeProvider,
   createScriptedFakeProvider,
 } from '../packages/ai-provider/src/index.ts';
 import {
+  PublicReflectionDecisionSchema,
   PublicSnapshotSchema,
   toPublicSnapshot,
   toPublicWorldEvent,
@@ -488,6 +490,71 @@ function deferred() {
   });
   return { promise, resolve };
 }
+
+test('every reflection mood reaches recorded events, replay and cast labels', async () => {
+  for (const mood of PublicReflectionDecisionSchema.shape.mood.options) {
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const episode = episodeAt(clock.now());
+    const repository = concurrentRepository();
+    let reflectionCalls = 0;
+    const budget = new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 10000,
+      maxOutputTokens: 1000,
+    });
+    const reflectionProvider = createPublicReflectionProvider({
+      budget,
+      clock,
+      timeoutMs: 2000,
+      async request(messages) {
+        reflectionCalls += 1;
+        assert.match(messages[0].content, /acting character's emotion/);
+        assert.match(
+          messages[0].content,
+          /Do not rotate moods just for variety/,
+        );
+        return {
+          output: { text: 'I am thinking about our conversation.', mood },
+          usage: { inputTokens: 1, outputTokens: 1 },
+        };
+      },
+    });
+    const room = new LiveRoom(
+      repository,
+      clock,
+      createFakeProvider({
+        action: { type: 'SPEAK', text: 'What do you think about this?' },
+      }),
+      `mood-${mood}`,
+      { budget, reflectionProvider },
+    );
+    try {
+      await room.tick();
+      await room.tick();
+      assert.equal(reflectionCalls, 1, mood);
+      const event = repository.events.at(-1);
+      WorldEventSchema.parse(event);
+      const publicEvent = toPublicWorldEvent(event);
+      const condition = publicEvent.payload.characterUpdates.find(
+        (update) => update.agentId === event.payload.agentId,
+      ).condition;
+      assert.match(describeCondition(condition), new RegExp(`Mood: ${mood} ·`));
+      const replayed = replayWorldEvents(
+        createOfficeWorld(episode.id, episode.startsAt),
+        repository.events,
+      );
+      const snapshot = PublicSnapshotSchema.parse(toPublicSnapshot(replayed));
+      const replayedActor = snapshot.agents.find(
+        (agent) => agent.id === event.payload.agentId,
+      );
+      assert.deepEqual(replayedActor.condition, condition, mood);
+    } finally {
+      await room.stop();
+    }
+  }
+});
 
 function concurrentRepository() {
   const checkpoints = new Map();

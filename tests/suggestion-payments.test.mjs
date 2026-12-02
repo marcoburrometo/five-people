@@ -645,6 +645,9 @@ test('AI moderator uses the edgy policy, isolates text as data and rejects uncer
   const accepted = [
     'Two adult colleagues trade cheeky jokes and flirt over coffee.',
     'Rivals argue dramatically over the promotion without violence.',
+    'Everybody starts making love.',
+    'Inez is undressing.',
+    'everybody has a big stomach ache and starts farting hard',
   ];
   for (const text of accepted) {
     const moderate = createSuggestionModerator(
@@ -653,6 +656,10 @@ test('AI moderator uses the edgy policy, isolates text as data and rejects uncer
         assert.match(url, /^https:\/\/generativelanguage.googleapis.com\//);
         const body = JSON.parse(options.body);
         assert.match(body.messages[0].content, /Allow humor/);
+        assert.match(
+          body.messages[0].content,
+          /Allow non-graphic bodily-function humor, including fictional stomach aches,\s+burping and farting/,
+        );
         assert.match(
           body.messages[0].content,
           /Reject explicit sexual content/,

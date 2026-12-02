@@ -20,12 +20,30 @@ import {
 } from './index.js';
 
 type AgentStatus = PublicSnapshot['agents'][number]['status'];
-const MOODS: CharacterMood[] = ['calm', 'positive', 'tense', 'low', 'alert'];
+const MOODS: CharacterMood[] = [
+  'calm',
+  'positive',
+  'hopeful',
+  'joyful',
+  'excited',
+  'tense',
+  'anxious',
+  'low',
+  'sad',
+  'distressed',
+  'alert',
+];
 const MOOD_COLORS: Record<CharacterMood, string> = {
   calm: '#d8e6e1',
   positive: '#b7efb2',
+  hopeful: '#a8ead8',
+  joyful: '#fff09a',
+  excited: '#ffcf70',
   tense: '#ffb2a1',
+  anxious: '#ff9a85',
   low: '#b9d1ff',
+  sad: '#9ab9da',
+  distressed: '#ef7f9a',
   alert: '#ffe49a',
 };
 
@@ -73,6 +91,8 @@ export class RoomScene extends Phaser.Scene {
   private characterRecap: HTMLDivElement | undefined;
   private inspectedAgent: string | undefined;
   private recapDismissal: Phaser.Time.TimerEvent | undefined;
+  private speechBubble: HTMLDivElement | undefined;
+  private speakingAgent: string | undefined;
   private actionCue: Phaser.GameObjects.Container | undefined;
   private weatherOverlay: Phaser.GameObjects.Rectangle | undefined;
   private sceneOverlay: Phaser.GameObjects.Graphics | undefined;
@@ -477,15 +497,36 @@ export class RoomScene extends Phaser.Scene {
       draw(ROOM_COLORS.ink, 7, 8, 2, 1);
       draw(ROOM_COLORS.ink, 9, 7, 1, 1);
     }
+    if (mood === 'hopeful') {
+      draw(ROOM_COLORS.ink, 6, 7, 1, 1);
+      draw(ROOM_COLORS.ink, 7, 8, 3, 1);
+      draw(ROOM_COLORS.ink, 10, 7, 1, 1);
+    }
+    if (mood === 'joyful' || mood === 'excited') {
+      draw(ROOM_COLORS.ink, 5, 7, 1, 1);
+      draw(ROOM_COLORS.ink, 10, 7, 1, 1);
+      draw(ROOM_COLORS.ink, 7, 8, 3, 2);
+      draw(palette.skin, 8, 9, 1, 1);
+    }
     if (mood === 'low') {
       draw(ROOM_COLORS.ink, 7, 7, 2, 1);
       draw(ROOM_COLORS.ink, 6, 8, 1, 1);
       draw(ROOM_COLORS.ink, 9, 8, 1, 1);
     }
+    if (mood === 'sad' || mood === 'distressed') {
+      draw(ROOM_COLORS.ink, 5, 6, 2, 1);
+      draw(ROOM_COLORS.ink, 9, 6, 2, 1);
+      draw(ROOM_COLORS.ink, 7, 9, 2, 1);
+    }
     if (mood === 'tense') {
       draw(ROOM_COLORS.ink, 4, 4, 2, 1);
       draw(ROOM_COLORS.ink, 10, 4, 2, 1);
       draw(ROOM_COLORS.ink, 7, 8, 2, 1);
+    }
+    if (mood === 'anxious') {
+      draw(ROOM_COLORS.ink, 4, 5, 3, 1);
+      draw(ROOM_COLORS.ink, 9, 5, 3, 1);
+      draw(ROOM_COLORS.ink, 6, 8, 4, 1);
     }
     if (mood === 'alert') {
       draw(ROOM_COLORS.ink, 7, 7, 2, 2);
@@ -516,8 +557,12 @@ export class RoomScene extends Phaser.Scene {
     this.characterRecap.addEventListener('pointerleave', () =>
       this.hideCharacterRecap(),
     );
+    this.speechBubble = document.createElement('div');
+    this.speechBubble.className = 'character-speech';
+    this.speechBubble.hidden = true;
+    this.speechBubble.setAttribute('aria-hidden', 'true');
     parent.after(this.subtitle);
-    parent.append(this.characterRecap);
+    parent.append(this.characterRecap, this.speechBubble);
     document.addEventListener('keydown', this.dismissRecapOnEscape);
     this.input.on(
       'pointerdown',
@@ -579,23 +624,25 @@ export class RoomScene extends Phaser.Scene {
     );
     recap.replaceChildren(name, mood, traits, history, thought);
     recap.hidden = false;
-    this.positionCharacterRecap();
+    this.positionScenePanel(recap, agentId, true);
   }
 
-  private positionCharacterRecap() {
-    const recap = this.characterRecap;
-    if (!recap || !this.inspectedAgent || recap.hidden) return;
-    const actor = this.requireAgent(this.inspectedAgent);
+  private positionScenePanel(
+    panel: HTMLDivElement,
+    agentId: string,
+    below = false,
+  ) {
+    const actor = this.requireAgent(agentId);
     const camera = this.cameras.main;
     const left = camera.midPoint.x - camera.width / (2 * camera.zoom);
     const top = camera.midPoint.y - camera.height / (2 * camera.zoom);
     const x = (actor.sprite.x - left) * camera.zoom;
-    const y = (actor.sprite.y - 48 - top) * camera.zoom;
-    const above = y - recap.offsetHeight - 8;
-    const preferredTop =
-      above >= 8 ? above : (actor.sprite.y - top) * camera.zoom + 32;
-    recap.style.left = `${Math.max(8, Math.min(this.scale.width - recap.offsetWidth - 8, x - recap.offsetWidth / 2))}px`;
-    recap.style.top = `${Math.max(8, Math.min(this.scale.height - recap.offsetHeight - 8, preferredTop))}px`;
+    const above =
+      (actor.sprite.y - 64 - top) * camera.zoom - panel.offsetHeight - 8;
+    const under = (actor.sprite.y - top) * camera.zoom + 16;
+    const preferredTop = below || above < 8 ? under : above;
+    panel.style.left = `${Math.max(8, Math.min(this.scale.width - panel.offsetWidth - 8, x - panel.offsetWidth / 2))}px`;
+    panel.style.top = `${Math.max(8, Math.min(this.scale.height - panel.offsetHeight - 8, preferredTop))}px`;
   }
 
   private async applyAction(
@@ -616,7 +663,7 @@ export class RoomScene extends Phaser.Scene {
           const actor = this.requireAgent(agentId);
           this.subtitle.textContent = `${actor.name.text}: ${action.text}`;
         }
-        if (!instant) await this.showSpeech(action.text);
+        if (!instant) await this.showSpeech(agentId, action.text);
         break;
       case 'SIT': {
         const object = this.objects.get(action.objectId);
@@ -714,13 +761,26 @@ export class RoomScene extends Phaser.Scene {
     this.setAgentPosition(agentId, target);
   }
 
-  private async showSpeech(text: string) {
+  private async showSpeech(agentId: string, text: string) {
+    const bubble = this.speechBubble;
+    if (bubble) {
+      const name = document.createElement('strong');
+      name.textContent = this.requireAgent(agentId).name.text;
+      const dialogue = document.createElement('p');
+      dialogue.textContent = text;
+      bubble.replaceChildren(name, dialogue);
+      bubble.hidden = false;
+      this.speakingAgent = agentId;
+      this.positionScenePanel(bubble, agentId);
+    }
     await new Promise<void>((resolve) => {
       this.time.delayedCall(
         Math.min(5000, Math.max(1400, text.length * 24)),
         () => resolve(),
       );
     });
+    if (bubble) bubble.hidden = true;
+    this.speakingAgent = undefined;
   }
 
   private react(
@@ -825,7 +885,10 @@ export class RoomScene extends Phaser.Scene {
       );
     actor.name.setPosition(labelX(actor.name), actor.sprite.y + 4 * scale);
     actor.mood.setPosition(labelX(actor.mood), actor.sprite.y - 48);
-    this.positionCharacterRecap();
+    if (this.characterRecap && this.inspectedAgent)
+      this.positionScenePanel(this.characterRecap, this.inspectedAgent, true);
+    if (this.speechBubble && this.speakingAgent)
+      this.positionScenePanel(this.speechBubble, this.speakingAgent);
   }
 
   private addObject(object: MapObject) {
@@ -960,6 +1023,7 @@ export class RoomScene extends Phaser.Scene {
     this.recapDismissal?.remove();
     this.subtitle?.remove();
     this.characterRecap?.remove();
+    this.speechBubble?.remove();
   }
 
   private requireAgent(agentId: string) {

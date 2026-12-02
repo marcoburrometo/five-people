@@ -290,6 +290,25 @@ export class LiveRoom {
     return task;
   }
 
+  private pickAgentForSuggestion(
+    world: WorldState,
+    suggestion: string,
+  ): WorldState['agents'][number] | undefined {
+    const normalized = suggestion.normalize('NFKC').toLowerCase();
+    return world.agents.find((agent) => {
+      const names = [agent.name, ...agent.name.toLowerCase().split(/\s+/)]
+        .filter((name) => name.trim().length > 1)
+        .map((name) => name.normalize('NFKC').toLowerCase());
+      return names.some((name) => {
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(
+          `(?:^|[^\\p{L}\\p{N}_])${escaped}(?:[^\\p{L}\\p{N}_]|$)`,
+          'iu',
+        ).test(normalized);
+      });
+    });
+  }
+
   private pickAgent(
     world: WorldState,
   ): WorldState['agents'][number] | undefined {
@@ -425,8 +444,6 @@ export class LiveRoom {
           });
           return;
         }
-        const selected = this.pickAgent(world);
-        if (!selected || this.inFlight.has(selected.id)) return;
         const nextJob =
           this.rootInterventions && this.suggestionAssessor
             ? await this.repository.nextDirectorJob(
@@ -441,6 +458,11 @@ export class LiveRoom {
           !this.socialInFlight.has(nextJob.sequence)
             ? nextJob
             : undefined;
+        const selected = socialJob
+          ? (this.pickAgentForSuggestion(world, socialJob.text) ??
+            this.pickAgent(world))
+          : this.pickAgent(world);
+        if (!selected || this.inFlight.has(selected.id)) return;
         if (socialJob) {
           socialSequence = socialJob.sequence;
           this.socialInFlight.add(socialJob.sequence);
@@ -648,8 +670,14 @@ export class LiveRoom {
             calm: { valence: 0, arousal: 20 },
             alert: { valence: 0, arousal: 55 },
             tense: { valence: -30, arousal: 55 },
+            anxious: { valence: -45, arousal: 65 },
             low: { valence: -30, arousal: 20 },
+            sad: { valence: -65, arousal: 20 },
+            distressed: { valence: -65, arousal: 70 },
             positive: { valence: 30, arousal: 20 },
+            hopeful: { valence: 15, arousal: 30 },
+            excited: { valence: 45, arousal: 65 },
+            joyful: { valence: 65, arousal: 65 },
           } as const;
           update.dynamics.reflection = {
             text: reflection.text,

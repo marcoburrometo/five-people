@@ -28,6 +28,12 @@ reflection. A result is stale if the world sequence changed during the call.
 Hidden actions do not initiate reflection requests.
 Routine waits and movement alone are not sufficient context for a new thought.
 
+Mood choices cover calm, alert, tense, anxious, low, sad, distressed, positive,
+hopeful, excited and joyful. Instructions define each as the acting character's
+emotion, not a room-wide status; prior mood and historical danger signals must
+not force repeated alarm. Choices remain grounded in public context rather than
+randomly rotated for variety. New mood options do not relabel recorded history.
+
 The existing separate request continues to share the budget and timeout and
 may delay that character's decision. No additional calls are introduced, but
 larger inputs and outputs can increase costs and latency. The fake provider

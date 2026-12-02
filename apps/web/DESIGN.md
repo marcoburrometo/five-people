@@ -52,14 +52,18 @@ Red `--live` is spent only on liveness; it never styles generic emphasis.
 
 ## Motion grammar
 
-One authored moment: **new feed events** enter with a 240ms translateY+fade,
-exponential ease-out, and a brief `--live` left-edge flash that decays.
-Supporting motion: the live dot's 2s soft pulse; 120ms ease-out on
-hover/focus of controls. Everything respects `prefers-reduced-motion`
-(pulse and entrances become static).
+The suggestions drawer enters from the right and exits faster, with its
+backdrop fading in and out. New feed events enter with a 240ms translateY+fade
+and a brief `--live` flash. Buttons give
+subtle press feedback, and the live dot pulses softly. Motion respects
+`prefers-reduced-motion`, with instant drawer state changes.
 
 ## Components
 
+- **Live layout**: the room leads, with the episode feed alongside on wide
+  screens and directly after it on narrow screens. A non-fixed statistics
+  strip, cast, and account controls follow, so statistics never obscure the
+  scene or controls. Suggestions open in a dismissible, scrollable side drawer.
 - **LIVE badge**: dot + word in display face, uppercase, letterspaced;
   states: live (`--live`), connecting (`--warn`), error/offline (`--cream-dim`
   on `--ink-2` with `--live` text for error).
@@ -85,11 +89,12 @@ meaning; only presentation improves.
 
 Floor/walls move to the warm ink family so the canvas sits inside the page
 world. The enlarged scene uses fractional camera fitting rather than rounding
-down its zoom. Names sit below each sprite and mood labels above it. Dialogue
-never covers the characters: a persistent, wrapping caption below the canvas
-uses "Name: dialogue". A cream hover/tap tooltip shows the character's public
-traits, history, current mood and public "Current thought"
-with its recorded event reference; Escape or leaving the character/tooltip
-dismisses it. Cast buttons retain keyboard access to full character details.
+down its zoom. Names sit below each sprite and mood labels above it. A temporary
+cream panel shows public dialogue next to the speaking character; a persistent,
+wrapping caption below the canvas also uses "Name: dialogue". Hovering or
+tapping a character shows a cream public recap with traits, history, mood and
+recorded public thought. Escape, leaving the recap, or tapping empty space
+dismisses it. Panels wrap and stay within the scene on narrow screens.
+Cast buttons retain keyboard access to full character details.
 Mood colors stay the shared tokens above. No semantic or replay-affecting
 changes.

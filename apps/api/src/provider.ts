@@ -149,7 +149,24 @@ export function createLiveProvider(
               : context.self.private.memories
                     .at(-1)
                     ?.content.startsWith(ROOT_SUGGESTION_PREFIX)
-                ? { type: 'REACT', reaction: 'surprised' }
+                ? (() => {
+                    const suggestion =
+                      context.self.private.memories
+                        .at(-1)
+                        ?.content.slice(ROOT_SUGGESTION_PREFIX.length)
+                        .toLowerCase() ?? '';
+                    return /\b(undress|undressing|take off|changing clothes)\b/.test(
+                      suggestion,
+                    )
+                      ? {
+                          type: 'SPEAK',
+                          text: 'I’ll step away and handle this privately.',
+                        }
+                      : {
+                          type: 'SPEAK',
+                          text: 'I heard the suggestion, and I’ll respond on my own terms.',
+                        };
+                  })()
                 : context.sequence % 3 === 0
                   ? {
                       type: 'MOVE_TO',

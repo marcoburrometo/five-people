@@ -19,14 +19,17 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 
 - Characters walk, talk, interact with objects, express emotions, and pursue their own goals.
 - Speaker-labelled subtitles below the enlarged scene communicate dialogue
-  without speech bubbles covering the room. Names sit below each character;
-  hover or tap a character for their public recap. Full character details
-  remain accessible through the cast buttons.
+  alongside temporary speech panels anchored to the speaking character.
+  Names sit below each character; hover or tap for their public recap.
+  Cast buttons also provide keyboard access to full character details.
 - A live event feed and episode timeline help viewers catch up.
 - The live room puts the scene and episode history first, with the story recap
-  below the history; account controls and the suggestion queue remain available
-  further down the page. Connection failures are shown in the scene while the
-  client retries. Newly applied queued suggestions remain visible in history;
+  below the history. The Suggestions drawer contains the public queue and
+  eligible submission forms; account and simulation controls remain below the
+  cast. On narrow screens the
+  episode feed follows the scene, before the additional scene context.
+  Connection failures are shown in the scene while the client retries. Newly
+  applied queued suggestions remain visible in history;
   older applied text and initial restart suggestions remain private. See
   [ADR 0024](docs/adr/0024-public-applied-suggestions.md).
 - The [current-story replay](/replay/) starts from the beginning with play,
@@ -46,7 +49,7 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   Requests already sent to a model may still incur costs. This local presence
   gate is single-process only; see [ADR 0023](docs/adr/0023-pause-without-viewers.md).
 - Every browser renders the same ordered event stream locally rather than receiving a separate generated video.
-- A fixed bar shows simulation process uptime, active viewer connections and
+- A room statistics strip shows simulation process uptime, active viewer connections and
   distinct local suggestion contributors. Multiple tabs count separately;
   uptime and viewers reset on API restart. Contributors include accepted
   suggestions in local history, even if later discarded. See

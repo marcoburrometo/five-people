@@ -35,8 +35,8 @@ identically in every browser from one ordered public event stream.
 ## Product truth that design must respect
 
 - The stage renders original top-down 2D pixel art (Phaser, runtime-drawn
-  primitives; no copied game assets). Speech bubbles and subtitles carry the
-  dialogue.
+  primitives; no copied game assets). Speaker-labelled subtitles carry the
+  dialogue below the room.
 - Rendering is presentation-only: it never calls models or mutates
   server-authoritative state. Replay uses public events only.
 - Factual copy is binding: moderation/privacy/test-mode disclaimers, "AI can
