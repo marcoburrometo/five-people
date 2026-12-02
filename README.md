@@ -31,6 +31,11 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - A verified local root can pause and resume the simulation without resetting
   the story or losing queued suggestions. In-flight model calls may finish and
   incur costs, but their results cannot commit after a pause.
+- The local worker also pauses with no connected viewers and resumes when a
+  viewer returns, unless root paused it. Tabs count as separate connections;
+  broken connections can take up to two 15-second heartbeats to detect.
+  Requests already sent to a model may still incur costs. This local presence
+  gate is single-process only; see [ADR 0023](docs/adr/0023-pause-without-viewers.md).
 - Every browser renders the same ordered event stream locally rather than receiving a separate generated video.
 - A fixed bar shows simulation process uptime, active viewer connections and
   distinct local suggestion contributors. Multiple tabs count separately;

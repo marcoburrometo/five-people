@@ -1,4 +1,5 @@
 import {
+  PublicSimulationStatusSchema,
   RootEpisodeRestartRequestSchema,
   RootInterventionRequestSchema,
   SimulationControlSchema,
@@ -60,7 +61,10 @@ export function createRootApi(
       userId: string,
       value: unknown,
     ): Promise<{ episodeId: string; duplicate: boolean }>;
-    simulationControl?(): Promise<{ running: boolean }>;
+    simulationControl?(): Promise<{
+      running: boolean;
+      waitingForViewers: boolean;
+    }>;
     setSimulationRunning?(running: boolean): Promise<{ running: boolean }>;
   },
 ) {
@@ -88,7 +92,7 @@ export function createRootApi(
       try {
         if (!restart?.simulationControl) throw new Error('Control unavailable');
         return response.json(
-          SimulationControlSchema.parse(await restart.simulationControl()),
+          PublicSimulationStatusSchema.parse(await restart.simulationControl()),
         );
       } catch {
         console.error('Simulation status unavailable.');

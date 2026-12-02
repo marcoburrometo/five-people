@@ -41,6 +41,12 @@ revisions fence decisions already in flight; reads and the queue remain
 available. UTC episode boundaries continue while paused. See
 [ADR 0021](adr/0021-root-simulation-controls.md).
 
+The local worker additionally requires an active event-stream viewer. Presence
+transitions invalidate lease revisions, independently of the persisted root
+preference; startup fails closed and failed synchronization is retried.
+Presence is process-local and is not suitable for multiple replicas. See
+[ADR 0023](adr/0023-pause-without-viewers.md).
+
 Authenticated account and credit commands verify Firebase ID tokens in the API.
 Credit balances, reservations, operation idempotency, and the append-only
 ledger are updated together in Firestore transactions; direct client access is

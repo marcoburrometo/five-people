@@ -1,6 +1,7 @@
 import {
   type CreditBalance,
   CreditBalanceSchema,
+  PublicSimulationStatusSchema,
   RootDiagnosticsSchema,
   RootEpisodeRestartRequestSchema,
   SimulationControlSchema,
@@ -71,6 +72,7 @@ export function initializeAccountUi() {
   let diagnosticsTimer: ReturnType<typeof setTimeout> | undefined;
   let diagnosticsAbort: AbortController | undefined;
   let running: boolean | undefined;
+  let waitingForViewers = false;
   let controlBusy = false;
   let controlRevision = 0;
   let controlLoading = false;
@@ -78,9 +80,11 @@ export function initializeAccountUi() {
     simulationState.textContent =
       running === undefined
         ? 'Simulation status unavailable.'
-        : running
-          ? 'Simulation: running'
-          : 'Simulation: paused';
+        : !running
+          ? 'Simulation: paused by root'
+          : waitingForViewers
+            ? 'Simulation: waiting for viewers'
+            : 'Simulation: running';
     simulationToggle.textContent =
       running === undefined
         ? 'Simulation status unavailable'
@@ -98,9 +102,10 @@ export function initializeAccountUi() {
       const response = await fetch('/api/simulation', { cache: 'no-store' });
       if (!response.ok)
         throw new Error(`Simulation status HTTP ${response.status}`);
-      const state = SimulationControlSchema.parse(await response.json());
+      const state = PublicSimulationStatusSchema.parse(await response.json());
       if (currentControlRevision !== controlRevision) return;
       running = state.running;
+      waitingForViewers = state.waitingForViewers;
     } catch (error) {
       if (currentControlRevision !== controlRevision) return;
       console.error('Simulation status unavailable:', error);
@@ -141,7 +146,7 @@ export function initializeAccountUi() {
         if (revision !== currentRevision) return;
         running = state.running;
         simulationControlStatus.textContent = state.running
-          ? 'Simulation resumed.'
+          ? 'Simulation enabled; it runs when viewers are connected.'
           : 'Simulation paused. In-flight model requests may still incur costs.';
       } catch (error) {
         if (revision !== currentRevision) return;

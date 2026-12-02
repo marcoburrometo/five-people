@@ -69,6 +69,11 @@ export class LiveRoom {
   private readonly reflectionProvider: ReflectionProvider | undefined;
   private readonly episodeRestarts: boolean;
   private readonly simulationControls: boolean;
+  private readonly requireViewers: boolean;
+  private viewersPresent = false;
+  private viewersSynchronized = false;
+  private viewersRevision = 0;
+  private pendingDepartures = 0;
   private readonly directorProvider: DirectorProvider | undefined;
   private directorInFlight = false;
 
@@ -87,6 +92,7 @@ export class LiveRoom {
       reflectionProvider?: ReflectionProvider;
       episodeRestarts?: boolean;
       simulationControls?: boolean;
+      requireViewers?: boolean;
       directorProvider?: DirectorProvider;
     },
   ) {
@@ -112,6 +118,7 @@ export class LiveRoom {
     this.reflectionProvider = options?.reflectionProvider;
     this.episodeRestarts = options?.episodeRestarts === true;
     this.simulationControls = options?.simulationControls === true;
+    this.requireViewers = options?.requireViewers === true;
     this.directorProvider = options?.directorProvider;
   }
 
@@ -192,7 +199,40 @@ export class LiveRoom {
   async simulationControl() {
     if (!this.simulationControls)
       throw new Error('Simulation control unavailable');
-    return this.repository.simulationControl();
+    const state = await this.repository.simulationControl();
+    return {
+      ...state,
+      waitingForViewers:
+        this.requireViewers &&
+        (!this.viewersPresent || !this.viewersSynchronized),
+    };
+  }
+
+  async setViewersPresent(present: boolean) {
+    if (!this.requireViewers) throw new Error('Viewer gating unavailable');
+    if (this.viewersPresent !== present) {
+      this.viewersPresent = present;
+      this.viewersRevision += 1;
+      this.viewersSynchronized = false;
+      if (!present) {
+        this.pendingDepartures += 1;
+        this.lease = undefined;
+      }
+    }
+    return this.exclusive(() => this.synchronizeViewers());
+  }
+
+  private async synchronizeViewers() {
+    if (this.viewersSynchronized) return;
+    const departures = this.pendingDepartures;
+    if (departures > 0) {
+      await this.repository.setViewersPresent(false, true);
+      this.pendingDepartures -= departures;
+    }
+    const revision = this.viewersRevision;
+    await this.repository.setViewersPresent(this.viewersPresent);
+    if (revision === this.viewersRevision && this.pendingDepartures === 0)
+      this.viewersSynchronized = true;
   }
 
   async setSimulationRunning(running: boolean) {
@@ -235,6 +275,11 @@ export class LiveRoom {
     let agentId: string | undefined;
     try {
       const prepared = await this.exclusive(async () => {
+        if (this.requireViewers) {
+          await this.synchronizeViewers();
+          if (!this.viewersPresent || !this.viewersSynchronized) return;
+        }
+        const viewerRevision = this.viewersRevision;
         if (
           this.simulationControls &&
           !(await this.repository.simulationControl()).running
@@ -264,7 +309,12 @@ export class LiveRoom {
               now.getTime(),
             );
         this.diagnostics?.lease(Boolean(this.lease));
+        if (viewerRevision !== this.viewersRevision) {
+          this.lease = undefined;
+          return;
+        }
         if (!this.lease) return;
+        const lease = this.lease;
 
         const initial = createOfficeWorld(episode.id, episode.startsAt);
         const world = await restoreFromRepository<WorldState, WorldEvent>(
@@ -273,6 +323,7 @@ export class LiveRoom {
           initial,
           replayWorldEvents,
         );
+        if (this.lease !== lease) return;
         if (world.sequence === 0) {
           await this.repository.saveCheckpoint(
             {
@@ -282,7 +333,7 @@ export class LiveRoom {
               capturedAt: initial.updatedAt,
               state: initial,
             },
-            this.lease.fencingToken,
+            lease.fencingToken,
             this.clock.now().getTime(),
           );
         }
@@ -294,6 +345,7 @@ export class LiveRoom {
         if (intervention) {
           const current = this.clock.now();
           if ((await this.currentEpisode(current)).id !== episode.id) return;
+          if (this.lease !== lease) return;
           const event = {
             version: 1 as const,
             episodeId: episode.id,
@@ -308,7 +360,7 @@ export class LiveRoom {
             event,
             state,
             toPublicSnapshot(state),
-            this.lease.fencingToken,
+            lease.fencingToken,
             {},
             current.getTime(),
             intervention,
@@ -330,7 +382,7 @@ export class LiveRoom {
           episode,
           world,
           agentId,
-          fencingToken: this.lease.fencingToken,
+          fencingToken: lease.fencingToken,
         };
       }).finally(() => {
         this.preparing = false;
@@ -339,7 +391,13 @@ export class LiveRoom {
       if (!prepared) return;
       const { episode, world, fencingToken } = prepared;
       const selectedId = prepared.agentId;
-      if (this.lease?.fencingToken !== fencingToken || this.stopping) return;
+      if (
+        this.lease?.fencingToken !== fencingToken ||
+        this.stopping ||
+        (this.requireViewers &&
+          (!this.viewersPresent || !this.viewersSynchronized))
+      )
+        return;
       let decision = await decideAgentAction(world, selectedId, {
         clock: this.clock,
         provider: this.provider,
@@ -357,6 +415,8 @@ export class LiveRoom {
       if (
         this.stopping ||
         this.lease?.fencingToken !== fencingToken ||
+        (this.requireViewers &&
+          (!this.viewersPresent || !this.viewersSynchronized)) ||
         (this.simulationControls &&
           !(await this.repository.simulationControl()).running)
       )
@@ -410,6 +470,7 @@ export class LiveRoom {
         }
       }
       await this.exclusive(async () => {
+        const viewerRevision = this.viewersRevision;
         if (
           this.episodeId !== episode.id ||
           (await this.currentEpisode()).id !== episode.id ||
@@ -423,6 +484,7 @@ export class LiveRoom {
           this.leaseMs,
           this.clock.now().getTime(),
         );
+        if (viewerRevision !== this.viewersRevision) return;
         if (!renewed) {
           this.lease = undefined;
           this.diagnostics?.lease(false);
@@ -505,11 +567,12 @@ export class LiveRoom {
           update.dynamics.mood = { ...moods[reflection.mood] };
           actor.dynamics = structuredClone(update.dynamics);
         }
+        if (viewerRevision !== this.viewersRevision) return;
         await this.repository.commitEvent(
           event,
           state,
           toPublicSnapshot(state),
-          this.lease.fencingToken,
+          renewed.fencingToken,
           {},
           this.clock.now().getTime(),
           undefined,
@@ -531,6 +594,7 @@ export class LiveRoom {
             event.sequence,
           );
         }
+        if (viewerRevision !== this.viewersRevision) return;
         await this.repository.saveCheckpoint(
           {
             version: 1,
@@ -539,7 +603,7 @@ export class LiveRoom {
             capturedAt: state.updatedAt,
             state,
           },
-          this.lease.fencingToken,
+          renewed.fencingToken,
           this.clock.now().getTime(),
         );
       });
@@ -583,6 +647,13 @@ export class LiveRoom {
   private async runDirector(): Promise<void> {
     const prepared = await this.exclusive(async () => {
       if (!this.episodeId || !this.lease) return;
+      const lease = this.lease;
+      const viewerRevision = this.viewersRevision;
+      if (
+        this.requireViewers &&
+        (!this.viewersPresent || !this.viewersSynchronized)
+      )
+        return;
       if (
         this.simulationControls &&
         !(await this.repository.simulationControl()).running
@@ -599,11 +670,13 @@ export class LiveRoom {
         createOfficeWorld(episode.id, episode.startsAt),
         replayWorldEvents,
       );
+      if (viewerRevision !== this.viewersRevision || this.lease !== lease)
+        return;
       return {
         episode,
         job,
         snapshot: toPublicSnapshot(world),
-        fencingToken: this.lease.fencingToken,
+        fencingToken: lease.fencingToken,
       };
     });
     if (!prepared || !this.directorProvider) return;
@@ -626,6 +699,7 @@ export class LiveRoom {
       },
     );
     await this.exclusive(async () => {
+      const viewerRevision = this.viewersRevision;
       const now = this.clock.now();
       if (
         this.episodeId !== prepared.episode.id ||
@@ -640,6 +714,7 @@ export class LiveRoom {
         this.leaseMs,
         now.getTime(),
       );
+      if (viewerRevision !== this.viewersRevision) return;
       if (!lease) {
         this.lease = undefined;
         return;
@@ -691,6 +766,7 @@ export class LiveRoom {
             `director-${prepared.job.sequence}`,
           );
         } catch {
+          if (viewerRevision !== this.viewersRevision) return;
           outcome = 'invalid-action';
           await this.repository.finishDirectorJob(
             prepared.episode.id,
@@ -705,6 +781,7 @@ export class LiveRoom {
           });
           return;
         }
+        if (viewerRevision !== this.viewersRevision) return;
         await this.repository.commitEvent(
           changed.event,
           changed.state,
@@ -724,6 +801,7 @@ export class LiveRoom {
         return;
       }
       outcome = result.outcome === 'error' ? result.reason : result.outcome;
+      if (viewerRevision !== this.viewersRevision) return;
       await this.repository.finishDirectorJob(
         prepared.episode.id,
         prepared.job,

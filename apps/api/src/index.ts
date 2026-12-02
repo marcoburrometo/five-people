@@ -59,6 +59,7 @@ const firestore = initializeFirebaseAdmin(projectId);
 const credits = new FirestoreCreditLedger(firestore);
 const repository = new FirestoreSimulationRepository(firestore, {
   enforceCurrentEpisode: true,
+  requireViewers: true,
 });
 const rootDiagnostics = createRootDiagnostics({ now: () => new Date() });
 const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
@@ -67,7 +68,9 @@ const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   rootDiagnostics,
   episodeRestarts: true,
   simulationControls: true,
+  requireViewers: true,
 });
+await room.setViewersPresent(false);
 
 class AppModule {}
 Module({})(AppModule);
@@ -146,8 +149,28 @@ const sockets = new WebSocketServer({
   path: '/api/events',
 });
 const EVENT_PAGE_SIZE = 100;
+let shuttingDown = false;
+const tick = () =>
+  void room
+    .tick()
+    .catch((error: unknown) =>
+      console.error(
+        'Worker tick failed:',
+        error instanceof TypeError
+          ? 'TypeError'
+          : error instanceof RangeError
+            ? 'RangeError'
+            : 'Error',
+      ),
+    );
 sockets.on('connection', (socket, request) => {
-  const url = new URL(request.url ?? '/', 'http://localhost');
+  void initializeStream(socket, request.url);
+});
+async function initializeStream(
+  socket: WebSocket,
+  requestUrl: string | undefined,
+) {
+  const url = new URL(requestUrl ?? '/', 'http://localhost');
   const episode = url.searchParams.get('episode');
   const rawCursor = url.searchParams.get('after');
   const cursor =
@@ -156,7 +179,25 @@ sockets.on('connection', (socket, request) => {
     socket.close(1008, 'Invalid episode or cursor');
     return;
   }
-  trackRoomViewer(socket, viewers);
+  try {
+    if ((await room.currentEpisode()).id !== episode) {
+      socket.close(4001, 'Episode changed');
+      return;
+    }
+  } catch (error) {
+    console.error('Event stream initialization failed:', error);
+    socket.close(1011, 'Event stream unavailable');
+    return;
+  }
+  if (socket.readyState !== WebSocket.OPEN || shuttingDown) return;
+  trackRoomViewer(socket, viewers, 15_000, (present) => {
+    void room.setViewersPresent(present).then(
+      () => {
+        if (present && !shuttingDown) tick();
+      },
+      () => console.error('Viewer presence synchronization failed.'),
+    );
+  });
   let next = cursor;
   let reading = false;
   const poll = async () => {
@@ -189,26 +230,15 @@ sockets.on('connection', (socket, request) => {
   const timer = setInterval(() => void poll(), 500);
   socket.on('close', () => clearInterval(timer));
   void poll();
-});
-const tick = () =>
-  void room
-    .tick()
-    .catch((error: unknown) =>
-      console.error(
-        'Worker tick failed:',
-        error instanceof TypeError
-          ? 'TypeError'
-          : error instanceof RangeError
-            ? 'RangeError'
-            : 'Error',
-      ),
-    );
+}
 tick();
 const timer = setInterval(tick, settings.tickMs);
 const shutdown = async () => {
+  shuttingDown = true;
   clearInterval(timer);
   for (const socket of sockets.clients) socket.terminate();
   sockets.close();
+  await room.setViewersPresent(false);
   await room.stop();
   await app.close();
 };

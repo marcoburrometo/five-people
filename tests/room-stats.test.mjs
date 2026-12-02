@@ -93,6 +93,24 @@ test(
   },
 );
 
+test('only the first and last viewer change audience presence', () => {
+  const viewers = new Set();
+  const changes = [];
+  class Socket extends EventEmitter {
+    readyState = 1;
+    ping() {}
+  }
+  const first = new Socket();
+  const second = new Socket();
+  trackRoomViewer(first, viewers, 60_000, (present) => changes.push(present));
+  trackRoomViewer(second, viewers, 60_000, (present) => changes.push(present));
+  first.emit('close');
+  assert.deepEqual(changes, [true]);
+  second.emit('close');
+  second.emit('close');
+  assert.deepEqual(changes, [true, false]);
+});
+
 test(
   'contributors include unique historical submissions and text restarts only',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
