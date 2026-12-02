@@ -112,6 +112,40 @@ test('model display cannot expose a key or control characters', () => {
   assert.doesNotMatch(JSON.stringify(messages), /test-key|model\\nprivate/);
 });
 
+test('diagnostics distinguish fallback details and suppress identical failures', () => {
+  const messages = [];
+  const diagnostics = createLiveDiagnostics({
+    info: (message) => messages.push(message),
+    error: (message) => messages.push(message),
+  });
+  diagnostics.fallback(
+    'invalid-action',
+    'MOVE_TO: Target position is occupied by another agent',
+  );
+  diagnostics.fallback(
+    'invalid-action',
+    'MOVE_TO: Target position is occupied by another agent',
+  );
+  diagnostics.fallback(
+    'invalid-action',
+    'SIT: Object must be within one tile to interact',
+  );
+  diagnostics.accepted('gemini', 'episode', 1);
+  diagnostics.fallback(
+    'invalid-action',
+    'SIT: Object must be within one tile to interact',
+  );
+  assert.equal(
+    messages.filter((message) => /fallback to WAIT/.test(message)).length,
+    3,
+  );
+  assert.match(messages[0], /MOVE_TO: Target position is occupied/);
+  assert.match(messages[1], /SIT: Object must be within one tile/);
+  assert.ok(
+    messages.some((message) => /recovered from fallback/.test(message)),
+  );
+});
+
 test('fake remains offline by default and Gemini configuration fails closed', async () => {
   let called = false;
   const fake = createLiveProvider({}, () => {

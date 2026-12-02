@@ -17,7 +17,7 @@ const guidance: Record<Exclude<DecisionReason, 'accepted'>, string> = {
 };
 
 export function createLiveDiagnostics(log: Log = console) {
-  let lastFallback: DecisionReason | undefined;
+  let lastFallback: string | undefined;
   let lastHttpStatus: number | undefined;
   let firstAccepted = false;
   let waitingForLease = false;
@@ -66,12 +66,11 @@ export function createLiveDiagnostics(log: Log = console) {
         log.info('Live worker acquired the episode lease.');
       }
     },
-    fallback(reason: Exclude<DecisionReason, 'accepted'>) {
-      if (reason !== lastFallback) {
-        lastFallback = reason;
-        log.error(
-          `Agent decision fallback to WAIT: ${reason}. ${guidance[reason]}`,
-        );
+    fallback(reason: Exclude<DecisionReason, 'accepted'>, detail?: string) {
+      const message = `Agent decision fallback to WAIT: ${reason}. ${guidance[reason]}${detail ? ` ${detail}.` : ''}`;
+      if (message !== lastFallback) {
+        lastFallback = message;
+        log.error(message);
       }
     },
     accepted(kind: 'fake' | 'gemini', episodeId: string, sequence: number) {

@@ -328,9 +328,11 @@ a reason in the API terminal. At startup the terminal identifies the provider
 and, for Gemini, the model; missing configuration stops startup with the
 variable name. A first committed decision log identifies the episode and
 sequence, so earlier history is not mistaken for new Gemini output. A lease
-warning means another worker may be running. Repeated identical fallback and
-HTTP errors are suppressed until the state changes. Logs omit credentials,
-prompts, private context and generated dialogue.
+warning means another worker may be running. Invalid outputs include a schema
+error code and known field path; invalid actions include the action type and
+the rejected world rule. Repeated identical fallback and HTTP errors are
+suppressed until the state changes. Logs omit credentials, prompts, private
+context, generated dialogue and untrusted field values.
 
 The estimated process-local budget resets on
 restart and UTC day, does not coordinate across processes, and depends on

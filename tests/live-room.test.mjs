@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
 import { episodeAt, LiveRoom } from '../apps/api/src/room.ts';
+import { DailyBudget } from '../packages/agent-engine/src/index.ts';
 import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
 
 test('episodes switch at UTC midnight and last exactly 24 hours', () => {
@@ -11,6 +13,52 @@ test('episodes switch at UTC midnight and last exactly 24 hours', () => {
   assert.equal(Date.parse(first.endsAt) - Date.parse(first.startsAt), 86400000);
   assert.notEqual(first.id, second.id);
   assert.equal(first.scenarioId, 'the-open-office');
+});
+
+test('room logs safe fallback details while committing WAIT', async () => {
+  const messages = [];
+  let committed;
+  const repository = {
+    async acquireWorkerLease() {
+      return { fencingToken: 1 };
+    },
+    async loadCheckpoint() {},
+    async readEventsAfter() {
+      return [];
+    },
+    async saveCheckpoint() {},
+    async commitEvent(event) {
+      committed = event;
+    },
+    async releaseWorkerLease() {},
+  };
+  const room = new LiveRoom(
+    repository,
+    { now: () => new Date('2035-05-01T12:00:00.000Z') },
+    createFakeProvider({
+      action: { type: 'WAIT', seconds: -1, 'secret-field': 'private-text' },
+    }),
+    'worker',
+    {
+      budget: new DailyBudget({
+        dailyLimit: 1,
+        inputCostPerToken: 0,
+        outputCostPerToken: 0,
+        maxInputTokens: 100000,
+        maxOutputTokens: 200,
+      }),
+      timeoutMs: 2000,
+      diagnostics: createLiveDiagnostics({
+        info: (message) => messages.push(message),
+        error: (message) => messages.push(message),
+      }),
+    },
+  );
+  await room.tick();
+  await room.stop();
+  assert.match(messages.join('\n'), /invalid-output.*too_small at seconds/);
+  assert.doesNotMatch(messages.join('\n'), /secret-field|private-text/);
+  assert.deepEqual(committed.payload.action, { type: 'WAIT', seconds: 20 });
 });
 
 test(
