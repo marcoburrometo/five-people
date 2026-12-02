@@ -589,11 +589,12 @@ export function createRoomGame(
 ) {
   const validatedSnapshot = PublicSnapshotSchema.parse(snapshot);
   return new Phaser.Game({
-    type: Phaser.AUTO,
+    type: Phaser.CANVAS,
     parent,
     backgroundColor: '#282b35',
     pixelArt: true,
     roundPixels: true,
+    fps: { forceSetTimeOut: true },
     scale: {
       mode: Phaser.Scale.RESIZE,
       width: 960,

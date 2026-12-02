@@ -1,1 +1,128 @@
-export {};
+import { randomUUID } from 'node:crypto';
+import { createScriptedFakeProvider } from '@five-people/ai-provider';
+import {
+  FirestoreSimulationRepository,
+  initializeFirebaseAdmin,
+} from '@five-people/database';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import 'reflect-metadata';
+import { WebSocket, WebSocketServer } from 'ws';
+import { episodeAt, LiveRoom } from './room.ts';
+
+process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8180';
+const projectId = 'demo-five-people-live';
+const clock = { now: () => new Date() };
+const provider = createScriptedFakeProvider((context) => {
+  const lines = [
+    'We should review the launch plan together.',
+    'Does anyone have an update for the meeting?',
+    'Let us make sure the numbers are correct.',
+    'I have a question about the deadline.',
+    'We can work this out as a team.',
+  ];
+  return {
+    output: {
+      action:
+        context.sequence % 3 === 0
+          ? {
+              type: 'MOVE_TO',
+              position: {
+                x: context.self.position.x,
+                y: context.self.position.y === 1 ? 2 : 1,
+              },
+            }
+          : { type: 'SPEAK', text: lines[context.sequence % lines.length] },
+    },
+    usage: { inputTokens: 0, outputTokens: 0 },
+  };
+});
+const room = new LiveRoom(
+  new FirestoreSimulationRepository(initializeFirebaseAdmin(projectId)),
+  clock,
+  provider,
+  randomUUID(),
+);
+
+class AppModule {}
+Module({})(AppModule);
+const app = await NestFactory.create(AppModule);
+app.use(
+  '/api/room',
+  async (
+    _req: unknown,
+    res: {
+      json(value: unknown): void;
+      status(code: number): { json(value: unknown): void };
+    },
+  ) => {
+    try {
+      res.json(await room.snapshot());
+    } catch (error) {
+      console.error('Snapshot failed:', error);
+      res.status(503).json({ error: 'Room unavailable' });
+    }
+  },
+);
+await app.listen(3001, '127.0.0.1');
+const sockets = new WebSocketServer({
+  server: app.getHttpServer(),
+  path: '/api/events',
+});
+sockets.on('connection', (socket, request) => {
+  const url = new URL(request.url ?? '/', 'http://localhost');
+  const episode = url.searchParams.get('episode');
+  const rawCursor = url.searchParams.get('after');
+  const cursor =
+    rawCursor !== null && /^\d+$/.test(rawCursor) ? Number(rawCursor) : NaN;
+  if (
+    !episode ||
+    episode !== episodeAt(clock.now()).id ||
+    !Number.isSafeInteger(cursor)
+  ) {
+    socket.close(1008, 'Invalid episode or cursor');
+    return;
+  }
+  let next = cursor;
+  let reading = false;
+  const poll = async () => {
+    if (reading || socket.readyState !== WebSocket.OPEN) return;
+    reading = true;
+    try {
+      if (episodeAt(clock.now()).id !== episode) {
+        socket.close(4001, 'Episode changed');
+        return;
+      }
+      const events = await room.events(episode, next);
+      for (const event of events) {
+        if (event.sequence !== next + 1)
+          throw new Error('Noncontiguous public event log');
+        socket.send(JSON.stringify(event));
+        next = event.sequence;
+      }
+    } catch (error) {
+      console.error('Event stream failed:', error);
+      socket.close(1011, 'Event stream unavailable');
+    } finally {
+      reading = false;
+    }
+  };
+  const timer = setInterval(() => void poll(), 500);
+  socket.on('close', () => clearInterval(timer));
+  void poll();
+});
+const tick = () =>
+  void room
+    .tick()
+    .catch((error: unknown) => console.error('Worker tick failed:', error));
+tick();
+const timer = setInterval(tick, 3000);
+const shutdown = async () => {
+  clearInterval(timer);
+  for (const socket of sockets.clients) socket.terminate();
+  sockets.close();
+  await room.stop();
+  await app.close();
+};
+process.once('SIGINT', () => void shutdown().then(() => process.exit(0)));
+process.once('SIGTERM', () => void shutdown().then(() => process.exit(0)));

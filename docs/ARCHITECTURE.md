@@ -25,6 +25,12 @@ change authoritative positions. `RoomScene.playReplay` renders recorded public
 events through the same path as live updates without loading the simulation or
 AI provider.
 
+The local live-room API runs a fenced worker and a cursor-based WebSocket
+gateway against a dedicated Firestore emulator. UTC-day episodes currently
+select the sole authored office scenario. The gateway reads committed public
+events; reconnecting clients resume by sequence or reload a snapshot after an
+episode change. See [ADR 0004](adr/0004-local-live-room.md).
+
 ## Deployment
 Local development uses in-memory adapters and Firebase emulator. Production candidates: Firebase Auth/Firestore, Cloud Run API and a continuously allocated worker with explicit restart/lease recovery, Firebase Hosting or Next.js-compatible hosting. Benchmark WebSocket fan-out; use shared pub/sub when scaling gateway replicas. Secrets via managed secret storage. No reliance on request-scoped background execution.
 
