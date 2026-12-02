@@ -52,9 +52,15 @@ export type DirectorJob = z.infer<typeof DirectorJobSchema>;
 
 const ActiveEpisodeSchema = z.object({ episode: PublicEpisodeSchema }).strict();
 const SimulationControlStateSchema = z
-  .object({ running: z.boolean(), revision: z.number().int().nonnegative() })
+  .object({
+    running: z.boolean(),
+    revision: z.number().int().nonnegative(),
+    viewersPresent: z.boolean().optional(),
+  })
   .strict();
-function simulationControlState(value: unknown) {
+function simulationControlState(
+  value: unknown,
+): z.infer<typeof SimulationControlStateSchema> {
   return value === undefined
     ? { running: true, revision: 0 }
     : SimulationControlStateSchema.parse(value);
@@ -229,13 +235,27 @@ export class FirestoreSimulationRepository
 {
   private readonly firestore: Firestore;
   private readonly enforceCurrentEpisode: boolean;
+  private readonly requireViewers: boolean;
 
   constructor(
     firestore: Firestore,
-    options?: { enforceCurrentEpisode?: boolean },
+    options?: { enforceCurrentEpisode?: boolean; requireViewers?: boolean },
   ) {
     this.firestore = firestore;
     this.enforceCurrentEpisode = options?.enforceCurrentEpisode === true;
+    this.requireViewers = options?.requireViewers === true;
+    if (this.requireViewers && !this.enforceCurrentEpisode)
+      throw new TypeError('Viewer gating requires live episode enforcement');
+  }
+
+  private effectiveControl(value: unknown) {
+    const state = simulationControlState(value);
+    return {
+      running:
+        state.running &&
+        (!this.requireViewers || state.viewersPresent === true),
+      revision: state.revision,
+    };
   }
 
   async currentLiveEpisode(
@@ -266,9 +286,32 @@ export class FirestoreSimulationRepository
     return this.firestore.runTransaction(async (transaction) => {
       const state = simulationControlState((await transaction.get(ref)).data());
       if (state.running !== running) {
-        transaction.set(ref, { running, revision: state.revision + 1 });
+        transaction.set(ref, {
+          ...state,
+          running,
+          revision: state.revision + 1,
+        });
       }
       return { running };
+    });
+  }
+
+  async setViewersPresent(
+    viewersPresent: boolean,
+    invalidate = false,
+  ): Promise<void> {
+    if (typeof viewersPresent !== 'boolean')
+      throw new TypeError('Invalid audience state');
+    const ref = this.firestore.collection('liveRoom').doc('control');
+    await this.firestore.runTransaction(async (transaction) => {
+      const state = simulationControlState((await transaction.get(ref)).data());
+      if (invalidate || (state.viewersPresent ?? false) !== viewersPresent) {
+        transaction.set(ref, {
+          ...state,
+          viewersPresent,
+          revision: state.revision + 1,
+        });
+      }
     });
   }
 
@@ -596,7 +639,7 @@ export class FirestoreSimulationRepository
         fencingToken,
         now,
         this.enforceCurrentEpisode
-          ? simulationControlState(controlSnapshot?.data())
+          ? this.effectiveControl(controlSnapshot?.data())
           : undefined,
       );
       if (eventSnapshot.exists) {
@@ -815,7 +858,7 @@ export class FirestoreSimulationRepository
         fencingToken,
         now,
         this.enforceCurrentEpisode
-          ? simulationControlState(controlSnapshot?.data())
+          ? this.effectiveControl(controlSnapshot?.data())
           : undefined,
       );
       const queue = DirectorQueueSchema.parse(queueSnapshot.data());
@@ -1055,7 +1098,7 @@ export class FirestoreSimulationRepository
         fencingToken,
         now,
         this.enforceCurrentEpisode
-          ? simulationControlState(controlSnapshot?.data())
+          ? this.effectiveControl(controlSnapshot?.data())
           : undefined,
       );
       const episodeData = episodeSnapshot.data();
@@ -1153,7 +1196,7 @@ export class FirestoreSimulationRepository
         return undefined;
       const current = snapshot.data() as WorkerLease | undefined;
       const control = this.enforceCurrentEpisode
-        ? simulationControlState(controlSnapshot?.data())
+        ? this.effectiveControl(controlSnapshot?.data())
         : undefined;
       if (control && !control.running) return undefined;
       if (
@@ -1208,7 +1251,7 @@ export class FirestoreSimulationRepository
         return undefined;
       const current = snapshot.data() as WorkerLease | undefined;
       const control = this.enforceCurrentEpisode
-        ? simulationControlState(controlSnapshot?.data())
+        ? this.effectiveControl(controlSnapshot?.data())
         : undefined;
       if (
         !current ||

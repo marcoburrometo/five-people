@@ -514,6 +514,10 @@ export const SimulationControlSchema = z
   .object({ running: z.boolean() })
   .strict();
 
+export const PublicSimulationStatusSchema = SimulationControlSchema.extend({
+  waitingForViewers: z.boolean(),
+});
+
 export const PrivateSnapshotSchema = z
   .object({
     version: ContractVersionSchema,

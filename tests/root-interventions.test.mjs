@@ -320,7 +320,7 @@ test('simulation status is public but only root can pause and resume', async () 
     {
       async restartEpisode() {},
       async simulationControl() {
-        return { running };
+        return { running, waitingForViewers: true };
       },
       async setSimulationRunning(value) {
         running = value;
@@ -335,7 +335,7 @@ test('simulation status is public but only root can pause and resume', async () 
     '/api/simulation',
     'GET',
   );
-  assert.deepEqual(status.result, { running: true });
+  assert.deepEqual(status.result, { running: true, waitingForViewers: true });
   assert.equal(status.headers['Cache-Control'], 'no-store');
   const change = (token, body = { running: false }) =>
     dispatch(handler, token, body, '/api/root/simulation', 'POST');
@@ -1094,6 +1094,73 @@ test(
       const episode = await room.currentEpisode();
       await room.setSimulationRunning(false);
       await room.setSimulationRunning(true);
+      release({
+        outcome: 'change',
+        change: { type: 'fire', position: { x: 1, y: 1 }, smoke: true },
+      });
+      await room.stop();
+      assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 1);
+      assert.equal((await repository.nextDirectorJob(episode.id)).sequence, 1);
+    } finally {
+      release({ outcome: 'none' });
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'losing all viewers fences an in-flight director without consuming its job',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST, timeout: 15000 },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-director-viewers-${Date.now()}` },
+      `director-viewers-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+      requireViewers: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    let started;
+    let release;
+    const didStart = new Promise((resolve) => {
+      started = resolve;
+    });
+    const response = new Promise((resolve) => {
+      release = resolve;
+    });
+    const room = new LiveRoom(repository, clock, settings.provider, 'worker', {
+      ...settings,
+      rootInterventions: true,
+      simulationControls: true,
+      requireViewers: true,
+      async directorProvider() {
+        started();
+        return response;
+      },
+    });
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'A fire starts.',
+      });
+      await room.setViewersPresent(true);
+      await room.tick();
+      await didStart;
+      const episode = await room.currentEpisode();
+      const left = room.setViewersPresent(false);
+      const joined = room.setViewersPresent(true);
+      await Promise.all([left, joined]);
       release({
         outcome: 'change',
         change: { type: 'fire', position: { x: 1, y: 1 }, smoke: true },

@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 test(
-  'root can pause and resume the live API without resetting the episode',
-  { skip: !process.env.LIVE_CONTROL_E2E, timeout: 20000 },
+  'audience and root controls pause and resume the live worker independently',
+  { skip: !process.env.LIVE_CONTROL_E2E, timeout: 35000 },
   async () => {
     const api = new URL(process.env.LIVE_ROOM_E2E_URL);
     const host = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -44,30 +44,97 @@ test(
         body: JSON.stringify({ running }),
       });
     const room = async () => (await fetch(new URL('/api/room', api))).json();
+    const status = async () =>
+      (await fetch(new URL('/api/simulation', api))).json();
+    const waitFor = async (check) => {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.fail('Timed out waiting for live room state');
+    };
+    const sockets = new Set();
+    const connect = async (episodeId) => {
+      const url = new URL('/api/events', api);
+      url.protocol = 'ws:';
+      url.searchParams.set('episode', episodeId);
+      url.searchParams.set('after', '0');
+      const socket = new WebSocket(url);
+      sockets.add(socket);
+      await new Promise((resolve, reject) => {
+        socket.onopen = resolve;
+        socket.onerror = reject;
+      });
+      return socket;
+    };
+    const close = async (socket) => {
+      const closed = new Promise((resolve) => {
+        socket.onclose = resolve;
+      });
+      socket.close();
+      await closed;
+      sockets.delete(socket);
+    };
     try {
+      const initial = await room();
+      assert.deepEqual(await status(), {
+        running: true,
+        waitingForViewers: true,
+      });
+      const invalid = await connect('not-the-current-episode');
+      await new Promise((resolve) => {
+        invalid.onclose = resolve;
+      });
+      sockets.delete(invalid);
+      assert.equal((await status()).waitingForViewers, true);
+      const first = await connect(initial.episode.id);
+      const second = await connect(initial.episode.id);
+      await waitFor(async () => !(await status()).waitingForViewers);
+      await close(first);
+      assert.equal((await status()).waitingForViewers, false);
       assert.equal((await command(registered.idToken, false)).status, 403);
       await auth.setCustomUserClaims(registered.localId, { root: true });
       const root = await authenticate('signInWithPassword');
       assert.equal((await command(root.idToken, false)).status, 200);
       assert.deepEqual(
         await (await fetch(new URL('/api/simulation', api))).json(),
-        { running: false },
+        { running: false, waitingForViewers: false },
       );
       const paused = await room();
       await new Promise((resolve) => setTimeout(resolve, 4500));
       const stillPaused = await room();
       assert.equal(stillPaused.episode.id, paused.episode.id);
       assert.equal(stillPaused.snapshot.sequence, paused.snapshot.sequence);
+      await close(second);
+      await waitFor(async () => (await status()).waitingForViewers);
+      const reconnected = await connect(initial.episode.id);
+      await waitFor(async () => !(await status()).waitingForViewers);
+      assert.equal((await status()).running, false);
       assert.equal((await command(root.idToken, true)).status, 200);
       let resumed;
-      for (let attempt = 0; attempt < 60; attempt += 1) {
+      await waitFor(async () => {
         resumed = await room();
-        if (resumed.snapshot.sequence > paused.snapshot.sequence) break;
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
+        return resumed.snapshot.sequence > paused.snapshot.sequence;
+      });
       assert.equal(resumed.episode.id, paused.episode.id);
       assert.ok(resumed.snapshot.sequence > paused.snapshot.sequence);
+      await close(reconnected);
+      await waitFor(async () => (await status()).waitingForViewers);
+      const noViewers = await room();
+      await new Promise((resolve) => setTimeout(resolve, 4500));
+      assert.equal(
+        (await room()).snapshot.sequence,
+        noViewers.snapshot.sequence,
+      );
+      const returned = await connect(initial.episode.id);
+      await waitFor(async () => !(await status()).waitingForViewers);
+      await waitFor(
+        async () =>
+          (await room()).snapshot.sequence > noViewers.snapshot.sequence,
+      );
+      await close(returned);
     } finally {
+      for (const socket of sockets) socket.close();
       await auth.deleteUser(registered.localId);
     }
   },

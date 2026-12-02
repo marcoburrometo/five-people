@@ -690,6 +690,184 @@ test('an in-flight decision is discarded after the lease is lost', async () => {
   }
 });
 
+test('viewer synchronization fails closed and retries before starting work', async () => {
+  const repository = concurrentRepository();
+  const writes = [];
+  let fails = true;
+  repository.setViewersPresent = async (present, invalidate) => {
+    writes.push([present, invalidate]);
+    if (fails) throw new Error('presence unavailable');
+  };
+  let calls = 0;
+  const room = new LiveRoom(
+    repository,
+    { now: () => new Date('2035-05-01T12:00:00.000Z') },
+    {
+      async decide() {
+        calls += 1;
+        return {
+          output: { action: { type: 'WAIT', seconds: 1 } },
+          usage: { inputTokens: 0, outputTokens: 0 },
+        };
+      },
+    },
+    'worker',
+    { requireViewers: true },
+  );
+  await assert.rejects(room.setViewersPresent(true), /presence unavailable/);
+  await assert.rejects(room.tick(), /presence unavailable/);
+  assert.equal(calls, 0);
+  fails = false;
+  await room.tick();
+  assert.equal(calls, 1);
+  await room.setViewersPresent(false);
+  await room.tick();
+  assert.equal(calls, 1);
+  assert.ok(writes.some(([present, invalidated]) => !present && invalidated));
+  await room.stop();
+});
+
+test('a failed departure fence is retried even if a viewer immediately returns', async () => {
+  const repository = concurrentRepository();
+  const writes = [];
+  let failDeparture = true;
+  repository.setViewersPresent = async (present, invalidate) => {
+    writes.push([present, invalidate]);
+    if (invalidate && failDeparture) throw new Error('presence unavailable');
+  };
+  let calls = 0;
+  const room = new LiveRoom(
+    repository,
+    { now: () => new Date('2035-05-01T12:00:00.000Z') },
+    {
+      async decide() {
+        calls += 1;
+        return {
+          output: { action: { type: 'WAIT', seconds: 1 } },
+          usage: { inputTokens: 0, outputTokens: 0 },
+        };
+      },
+    },
+    'worker',
+    { requireViewers: true },
+  );
+  await room.setViewersPresent(true);
+  const left = room.setViewersPresent(false);
+  const returned = room.setViewersPresent(true);
+  const results = await Promise.allSettled([left, returned]);
+  assert.ok(results.every((result) => result.status === 'rejected'));
+  await assert.rejects(room.tick(), /presence unavailable/);
+  assert.equal(calls, 0);
+  failDeparture = false;
+  await room.tick();
+  assert.equal(calls, 1);
+  assert.deepEqual(writes.slice(-2), [
+    [false, true],
+    [true, undefined],
+  ]);
+  await room.stop();
+});
+
+test(
+  'audience departure fences old decisions even after immediate reconnection',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST, timeout: 15000 },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { randomUUID } = await import('node:crypto');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-viewers-${Date.now()}` },
+      `viewers-${randomUUID()}`,
+    );
+    const firestore = getFirestore(app);
+    const repository = new FirestoreSimulationRepository(firestore, {
+      enforceCurrentEpisode: true,
+      requireViewers: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const episode = episodeAt(clock.now());
+    const started = deferred();
+    const response = deferred();
+    let calls = 0;
+    const room = new LiveRoom(
+      repository,
+      clock,
+      {
+        async decide() {
+          calls += 1;
+          if (calls === 1) {
+            started.resolve();
+            await response.promise;
+          }
+          return {
+            output: { action: { type: 'WAIT', seconds: 1 } },
+            usage: { inputTokens: 0, outputTokens: 0 },
+          };
+        },
+      },
+      'worker',
+      { requireViewers: true, simulationControls: true },
+    );
+    let task;
+    try {
+      await repository.setViewersPresent(true);
+      await room.tick();
+      assert.equal(calls, 0);
+      assert.equal(
+        (await firestore.collection('liveRoom').doc('control').get()).data()
+          .viewersPresent,
+        false,
+      );
+      await room.setViewersPresent(true);
+      task = room.tick();
+      await started.promise;
+      const leaseRef = firestore
+        .collection('episodes')
+        .doc(episode.id)
+        .collection('leases')
+        .doc('simulation');
+      const lease = (await leaseRef.get()).data();
+      const left = room.setViewersPresent(false);
+      const joined = room.setViewersPresent(true);
+      await Promise.all([left, joined]);
+      assert.equal(
+        await repository.renewWorkerLease(
+          episode.id,
+          'worker',
+          lease.fencingToken,
+          15000,
+          clock.now().getTime(),
+        ),
+        undefined,
+      );
+      response.resolve();
+      await task;
+      assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 0);
+      await room.setSimulationRunning(false);
+      await room.setViewersPresent(false);
+      await room.setViewersPresent(true);
+      await room.tick();
+      assert.equal(calls, 1);
+      assert.equal((await room.simulationControl()).running, false);
+      await room.setSimulationRunning(true);
+      await room.tick();
+      assert.equal(calls, 2);
+      assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 1);
+    } finally {
+      response.resolve();
+      if (task) await Promise.allSettled([task]);
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
 test(
   'paused worker survives restart, preserves the queue and fences old decisions',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST, timeout: 15000 },
@@ -767,7 +945,10 @@ test(
       );
       await restarted.tick();
       await restarted.stop();
-      assert.deepEqual(await restarted.simulationControl(), { running: false });
+      assert.deepEqual(await restarted.simulationControl(), {
+        running: false,
+        waitingForViewers: false,
+      });
       assert.equal(
         (await repository.publicSuggestionQueue()).entries.length,
         1,

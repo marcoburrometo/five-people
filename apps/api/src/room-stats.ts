@@ -5,8 +5,10 @@ export function trackRoomViewer(
   socket: WebSocket,
   viewers: Set<WebSocket>,
   heartbeatMs = 15_000,
+  onPresenceChange?: (present: boolean) => void,
 ) {
   viewers.add(socket);
+  if (viewers.size === 1) onPresenceChange?.(true);
   let alive = true;
   socket.on('pong', () => {
     alive = true;
@@ -21,7 +23,7 @@ export function trackRoomViewer(
     socket.ping();
   }, heartbeatMs);
   socket.on('close', () => {
-    viewers.delete(socket);
+    if (viewers.delete(socket) && viewers.size === 0) onPresenceChange?.(false);
     clearInterval(heartbeat);
   });
 }
