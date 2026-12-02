@@ -23,7 +23,26 @@ importers:
 
   apps/api: {}
 
-  apps/simulation: {}
+  apps/simulation:
+    dependencies:
+      '@five-people/agent-engine':
+        specifier: workspace:*
+        version: link:../../packages/agent-engine
+      '@five-people/ai-provider':
+        specifier: workspace:*
+        version: link:../../packages/ai-provider
+      '@five-people/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@five-people/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@five-people/scenarios':
+        specifier: workspace:*
+        version: link:../../packages/scenarios
+      '@five-people/world-engine':
+        specifier: workspace:*
+        version: link:../../packages/world-engine
 
   apps/web:
     dependencies:
@@ -77,7 +96,11 @@ importers:
 
   packages/game-engine: {}
 
-  packages/scenarios: {}
+  packages/scenarios:
+    dependencies:
+      '@five-people/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/ui: {}
 

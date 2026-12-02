@@ -1,1 +1,165 @@
-export {};
+import type { WorldState } from '@five-people/contracts';
+import { WorldStateSchema } from '@five-people/contracts';
+
+export interface OfficeCharacter {
+  id: string;
+  name: string;
+  age: number;
+  role: string;
+  goal: string;
+  secret: string;
+  goalSignal: string;
+}
+
+export interface DirectorBeat {
+  id: string;
+  minute: number;
+  title: string;
+  prompt: string;
+}
+
+export const officeScenario = {
+  id: 'the-open-office',
+  title: 'The Open Office',
+  setting:
+    'A small product company has one hour to settle a launch date, ownership, quality, and a disputed budget.',
+  cast: [
+    {
+      id: 'mara-chen',
+      name: 'Mara Chen',
+      age: 38,
+      role: 'Operations director',
+      goal: 'Win a promotion by securing approval for the launch plan.',
+      secret: 'She moved the client deadline forward without approval.',
+      goalSignal: 'promotion',
+    },
+    {
+      id: 'inez-ortega',
+      name: 'Inez Ortega',
+      age: 34,
+      role: 'Internal auditor',
+      goal: 'Trace the spreadsheet override before signing off.',
+      secret: 'She has already found the account that made the override.',
+      goalSignal: 'override',
+    },
+    {
+      id: 'jules-bennett',
+      name: 'Jules Bennett',
+      age: 29,
+      role: 'Product designer',
+      goal: 'Get named as the lead on the launch prototype.',
+      secret: 'The prototype includes an uncredited accessibility fix.',
+      goalSignal: 'prototype',
+    },
+    {
+      id: 'noah-patel',
+      name: 'Noah Patel',
+      age: 32,
+      role: 'Reliability engineer',
+      goal: 'Avoid signing off until the launch quality issue is fixed.',
+      secret: 'He has drafted a resignation letter but has not sent it.',
+      goalSignal: 'launch',
+    },
+    {
+      id: 'leah-williams',
+      name: 'Leah Williams',
+      age: 41,
+      role: 'Finance lead',
+      goal: 'Freeze the launch budget until the costs reconcile.',
+      secret: 'She approved an emergency vendor invoice last week.',
+      goalSignal: 'budget',
+    },
+  ] satisfies readonly OfficeCharacter[],
+  conflicts: [
+    {
+      characters: ['mara-chen', 'inez-ortega'],
+      tension:
+        'Mara wants launch approval; Inez will not sign before tracing the override.',
+    },
+    {
+      characters: ['mara-chen', 'leah-williams'],
+      tension:
+        'Mara needs the launch budget approved; Leah is freezing it pending reconciliation.',
+    },
+    {
+      characters: ['jules-bennett', 'noah-patel'],
+      tension:
+        'Jules wants the prototype launched under their name; Noah refuses to sign off before quality issues are fixed.',
+    },
+  ],
+  directorBeats: [
+    {
+      id: 'review-advanced',
+      minute: 10,
+      title: 'The client moves the review',
+      prompt:
+        'The client moves the launch review to noon, leaving less time to agree on the plan.',
+    },
+    {
+      id: 'spreadsheet-override',
+      minute: 20,
+      title: 'An unexplained spreadsheet override',
+      prompt:
+        'An unexplained change appears in the shared launch-cost spreadsheet.',
+    },
+    {
+      id: 'resignation-draft',
+      minute: 40,
+      title: 'A draft resignation appears',
+      prompt: 'A draft resignation letter appears beside the office printer.',
+    },
+    {
+      id: 'budget-mismatch',
+      minute: 50,
+      title: 'The requisition does not match',
+      prompt: 'A signed requisition does not match the latest launch estimate.',
+    },
+  ] satisfies readonly DirectorBeat[],
+} as const;
+
+const officePositions = [
+  { x: 2, y: 1 },
+  { x: 5, y: 1 },
+  { x: 8, y: 1 },
+  { x: 11, y: 1 },
+  { x: 14, y: 1 },
+] as const;
+
+export function createOfficeWorld(
+  episodeId: string,
+  updatedAt: string,
+): WorldState {
+  return WorldStateSchema.parse({
+    version: 1,
+    episodeId,
+    sequence: 0,
+    updatedAt,
+    map: { id: officeScenario.id, width: 18, height: 10 },
+    agents: officeScenario.cast.map((character, index) => {
+      const position = officePositions[index];
+      if (!position) throw new Error('Office cast position is missing');
+      return {
+        id: character.id,
+        name: character.name,
+        position,
+        status: 'idle',
+        private: {
+          goals: [character.goal],
+          secrets: [character.secret],
+          memories: [],
+        },
+      };
+    }),
+    objects: [
+      { id: 'desk-mara', kind: 'desk', position: { x: 2, y: 3 } },
+      { id: 'desk-inez', kind: 'desk', position: { x: 5, y: 3 } },
+      { id: 'desk-jules', kind: 'desk', position: { x: 8, y: 3 } },
+      { id: 'desk-noah', kind: 'desk', position: { x: 11, y: 3 } },
+      { id: 'desk-leah', kind: 'desk', position: { x: 14, y: 3 } },
+      { id: 'meeting-table', kind: 'table', position: { x: 8, y: 7 } },
+      { id: 'office-phone', kind: 'phone', position: { x: 15, y: 7 } },
+      { id: 'office-printer', kind: 'other', position: { x: 2, y: 7 } },
+      { id: 'office-plant', kind: 'plant', position: { x: 5, y: 7 } },
+    ],
+  });
+}

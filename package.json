@@ -12,7 +12,8 @@
     "test:emulator": "node scripts/firebase-emulators.mjs test",
     "firebase:emulators": "node scripts/firebase-emulators.mjs start",
     "firebase:seed": "node packages/database/scripts/seed-emulator.mjs",
-    "typecheck": "turbo run typecheck"
+    "typecheck": "turbo run typecheck",
+    "simulation:office": "node --conditions=development --experimental-strip-types apps/simulation/src/index.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",
