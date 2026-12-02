@@ -14,3 +14,21 @@ A public, continuously running AI reality show. Each 24-hour episode features ex
 
 ## Development
 Start with the headless simulation proof of concept. See [architecture](docs/ARCHITECTURE.md), [simulation](docs/SIMULATION.md), [audience](docs/AUCTIONS.md) and [roadmap](docs/ROADMAP.md).
+
+### Local setup
+
+Requires Node.js 22 or newer and Corepack. From the repository root, enable pnpm and install the workspace:
+
+```sh
+corepack enable
+pnpm install
+```
+
+Run the same checks as CI:
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
