@@ -199,6 +199,26 @@ export const PublicSnapshotSchema = z
     });
   });
 
+export const PublicEpisodeSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    scenarioId: z.string().min(1).max(64),
+    scenario: z.string().min(1).max(120),
+    startsAt: z.string().datetime(),
+    endsAt: z.string().datetime(),
+  })
+  .strict();
+
+export const PublicRoomSchema = z
+  .object({
+    episode: PublicEpisodeSchema,
+    snapshot: PublicSnapshotSchema,
+  })
+  .strict()
+  .refine((room) => room.episode.id === room.snapshot.episodeId, {
+    message: 'Snapshot must belong to the episode',
+  });
+
 export const PrivateSnapshotSchema = z
   .object({
     version: ContractVersionSchema,

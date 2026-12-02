@@ -4,6 +4,25 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "dev": "node --conditions=development --experimental-strip-types src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@five-people/agent-engine": "workspace:*",
+    "@five-people/ai-provider": "workspace:*",
+    "@five-people/contracts": "workspace:*",
+    "@five-people/database": "workspace:*",
+    "@five-people/scenarios": "workspace:*",
+    "@five-people/world-engine": "workspace:*",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-express": "^12.6.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2"
   }
 }

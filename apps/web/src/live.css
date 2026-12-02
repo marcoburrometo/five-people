@@ -1,0 +1,29 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #171b25;
+  color: #f4e9d2;
+  font-family: system-ui, sans-serif;
+}
+main {
+  max-width: 1100px;
+  margin: auto;
+  padding: 1.5rem;
+}
+h1 {
+  margin: 0;
+}
+header p {
+  margin: 0.4rem 0;
+}
+#status {
+  color: #9cdbb1;
+}
+#room {
+  width: 100%;
+  height: min(65vh, 650px);
+  min-height: 320px;
+  margin-top: 1rem;
+}
