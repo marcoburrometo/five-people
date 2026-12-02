@@ -217,7 +217,6 @@ export {
   CreditLedgerError,
   type CreditLedgerErrorCode,
   FirestoreCreditLedger,
-  INITIAL_CREDIT_GRANT,
 } from './credits.ts';
 export {
   type DirectorJob,
@@ -232,10 +231,13 @@ export {
 } from './firebase.ts';
 export {
   CHECKOUT_LIFETIME_MS,
-  FirestoreSuggestionPayments,
+  FirestoreWallet,
   MODERATION_POLICY,
-  SuggestionPaymentConflict,
-  type SuggestionPurchase,
-  suggestionPurchaseId,
-  type VerifiedSuggestionPayment,
-} from './suggestion-payments.ts';
+  SESSION_CREATION_WINDOW_MS,
+  type VerifiedTopUpPayment,
+  WalletConflict,
+  type WalletSuggestion,
+  type WalletTopUp,
+  walletSuggestionId,
+  walletTopUpId,
+} from './wallet.ts';
