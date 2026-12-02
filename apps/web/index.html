@@ -4,35 +4,49 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Five People - Live room</title>
+    <script src="/theme-bootstrap.js"></script>
   </head>
-  <body>
+  <body class="live-view">
     <a class="skip-link" href="#live-room">Skip to live room</a>
     <main class="live-page">
       <header class="live-header">
         <div class="brand">
-          <h1>Five People</h1>
-          <p>Five lives. One room. Endless possibilities.</p>
+          <a class="brand-mark" href="/" aria-label="Five People home">5<span>●</span></a>
+          <div>
+            <h1>Five People</h1>
+            <p>An unfolding story</p>
+          </div>
         </div>
         <nav aria-label="Room navigation">
-          <a href="/replay/">Replay story</a>
-          <a href="#cast-heading">Cast</a>
-          <button id="suggestions-open" class="nav-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Suggestions</button>
+          <a href="#live-room">Watch</a>
+          <a href="#cast-heading">The cast</a>
+          <a href="/replay/">Replay</a>
           <a href="#account-heading">Account</a>
+          <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" hidden>Dark theme <span id="theme-state" aria-hidden="true">Off</span></button>
         </nav>
-        <div class="live-meta">
-          <p id="status" role="status" data-state="connecting">Connecting</p>
-          <p id="simulation-state">Simulation status unavailable.</p>
-          <p id="episode">Connecting to the local room...</p>
-        </div>
       </header>
+      <section class="show-intro" aria-labelledby="show-heading">
+        <div>
+          <p class="show-label">A shared world, in real time</p>
+          <h2 id="show-heading">Five lives.<br />One unfolding story.</h2>
+          <p class="show-description">Meet five characters sharing a room. Watch what happens, catch up on the story, and make a suggestion of your own.</p>
+        </div>
+        <div class="show-actions">
+          <button id="suggestions-open" class="participate-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Make a suggestion <span aria-hidden="true">↗</span></button>
+          <p>Characters decide what happens next.</p>
+        </div>
+      </section>
       <div class="room-layout">
         <section id="live-room" class="room-stage" aria-labelledby="live-room-heading" tabindex="-1">
           <div class="stage-heading">
             <div>
-              <h2 id="live-room-heading">The live room</h2>
-              <p>Five lives, unfolding together.</p>
+              <p class="section-number">01 / WATCH</p>
+              <h2 id="live-room-heading">Inside the room</h2>
             </div>
-            <a href="/replay/">Watch from the beginning <span aria-hidden="true">↗</span></a>
+            <div class="live-meta">
+              <p id="status" role="status" data-state="connecting">Connecting</p>
+              <p id="simulation-state">Simulation status unavailable.</p>
+            </div>
           </div>
           <div class="stage-frame">
             <div id="room"></div>
@@ -41,12 +55,19 @@
               <span>Connecting to the live story...</span>
             </div>
           </div>
+          <div class="episode-bar">
+            <p id="episode">Connecting to the local room...</p>
+            <a href="/replay/">Watch from the beginning <span aria-hidden="true">↗</span></a>
+          </div>
         </section>
         <section class="history" aria-labelledby="history-heading">
           <div class="history-feed">
             <div class="history-heading">
-              <h2 id="history-heading">Episode feed</h2>
-              <span>Public history</span>
+              <div>
+                <p class="section-number">THE STORY / SO FAR</p>
+                <h2 id="history-heading">What happened</h2>
+              </div>
+              <span>Public feed</span>
             </div>
             <p id="history-status" role="status">Waiting for the room...</p>
             <ol id="history-list" aria-label="Public episode events" tabindex="0"></ol>
@@ -101,6 +122,7 @@
         </dl>
       </aside>
       <section class="cast" aria-labelledby="cast-heading">
+        <p class="section-number">02 / THE PEOPLE</p>
         <h2 id="cast-heading">Meet the cast</h2>
         <p>Hover over a character in the room for a recap, or tap to inspect. Select a cast member below for their full story.</p>
         <div id="cast-list" aria-label="Characters"></div>
@@ -174,6 +196,7 @@
         </div>
       </dialog>
         <section class="account" aria-labelledby="account-heading">
+          <p class="section-number">03 / PARTICIPATE</p>
           <h2 id="account-heading" tabindex="-1">Spectator account</h2>
           <div id="account-guest">
             <form id="account-form">
