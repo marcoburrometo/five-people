@@ -309,7 +309,15 @@ async function run() {
         for (const agent of characters) {
           const button = characterButtons.get(agent.id);
           if (!button) continue;
-          button.textContent = `${agent.name} · ${agent.condition ? describeCondition(agent.condition) : 'Current mood and needs unavailable'}`;
+          const name = document.createElement('span');
+          name.className = 'cast-name';
+          name.textContent = agent.name;
+          const condition = document.createElement('span');
+          condition.className = 'cast-condition';
+          condition.textContent = agent.condition
+            ? describeCondition(agent.condition)
+            : 'Current mood and needs unavailable';
+          button.replaceChildren(name, condition);
         }
       };
       for (const agent of characters) {
