@@ -15,7 +15,7 @@
     "typecheck": "turbo run typecheck",
     "simulation:office": "node --conditions=development --experimental-strip-types apps/simulation/src/index.ts",
     "live:emulator": "firebase emulators:start --only auth,firestore --project demo-five-people-live --config firebase.live.json",
-    "live:api": "node --conditions=development --experimental-strip-types apps/api/src/index.ts",
+    "live:api": "node --env-file-if-exists=.env.local --conditions=development --experimental-strip-types apps/api/src/index.ts",
     "live:web": "pnpm --filter @five-people/web dev",
     "test:live:e2e": "LIVE_ROOM_E2E=1 node --conditions=development --experimental-strip-types --test tests/live-room-e2e.test.mjs"
   },

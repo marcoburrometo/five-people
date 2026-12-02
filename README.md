@@ -304,6 +304,13 @@ export LIVE_AI_OUTPUT_USD_PER_MILLION=2
 pnpm live:api
 ```
 
+Alternatively, `pnpm live:api` also loads these variables from `.env.local`
+(which is gitignored) when the file exists; variables exported in the shell
+take precedence over the file. All five `LIVE_AI_*` / `GEMINI_*` variables
+above are required when `LIVE_AI_PROVIDER=gemini`; a missing one stops startup
+with its name. Firebase emulator hosts from `.env.local` are still ignored by
+the live room.
+
 The two token prices above are **illustrative, not quotes**. Replace them with
 the current applicable USD-per-million-token rates from
 [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing), including
