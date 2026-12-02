@@ -25,21 +25,32 @@ This increases the risk of production configuration and data changes.
 Emulator-based tests cannot fully validate managed services, quotas, network
 behavior, IAM, or production billing.
 
+For initial preparation, the owner requested deferring additional budget and
+content-moderation work. Existing estimated accounting and suggestion
+moderation are not production guarantees. Their absence and the associated
+spend and content risks must be explicitly reviewed before public exposure.
+
 ## Architecture
 
 - Serve the Vite build on Firebase Hosting and its CDN. Do not migrate to
   Next.js or Firebase App Hosting solely for deployment.
-- Run the API and WebSocket gateway on Cloud Run, separate from the simulation
-  worker. Configure a production API origin for the web client; its current
-  relative URLs and local Vite proxy are not production routing. The selected
-  initial region is `europe-west1`. Prefer source-based deployment without
-  maintaining Dockerfiles; Cloud Run still runs a built container image.
-- Run the worker as a separate continuously allocated Cloud Run service,
-  subject to a deployment proof that it can acquire CPU, recover from
-  termination, and maintain availability when no request is active. Minimum
-  instances and instance-based billing do not guarantee an immortal process.
-  If this cannot be demonstrated, choose another managed worker runtime before
-  launch.
+- For the first launch, run the API, WebSocket gateway and worker in one Cloud
+  Run instance rather than separate services. Configure a maximum of one
+  instance and continuously allocated CPU. This limits capacity and
+  availability and must be validated with a managed-service deployment proof:
+  the worker must acquire CPU, recover after termination, and reconnect
+  viewers. A maximum of one instance is not a global singleton across
+  overlapping revisions. Each starting instance claims a unique owner in the
+  Firestore control transaction and increments its revision. Presence writes,
+  worker lease checks and event commits require that owner. A superseded
+  instance must stop serving streams when ownership is lost or cannot be
+  verified; an ownership check times out after five seconds, and the instance
+  must never reclaim ownership without restarting. Overlapping
+  instances may still disconnect viewers or interrupt service, so deployment
+  and rollback behavior must be tested rather than assumed.
+- Configure a production API origin for the web client. The selected initial
+  region is `europe-west1`. Prefer source-based deployment without maintaining
+  Dockerfiles; Cloud Run still runs a built container image.
 - Use the existing Firestore database and Firebase Auth with least-privilege
   service identities. Keep public projections separate from private state,
   memories, prompts, credentials, and payment records. Audit the deployed
@@ -55,13 +66,12 @@ fencing. A replacement worker restores checkpoints and recorded events without
 calling an LLM for replay. Restarts, rollovers, duplicate deliveries, and
 in-flight results must not duplicate or commit stale world changes.
 
-Replace process-local presence with shared, expiring viewer presence that
-works across gateway instances and failures. The worker must fail closed when
-presence cannot be verified. The design must fence in-flight work after the
-last viewer leaves or presence expires; transactions must validate the current
-gate and revision before committing. Presence expiry and heartbeat frequency
-must be chosen and load-tested, including their Firestore cost. Manual pause
-remains independent from audience presence.
+For the first single-instance deployment, reuse process-local WebSocket
+presence and the existing persisted control revision to fence in-flight work.
+Startup and shutdown fail closed; manual pause remains independent from
+audience presence. The owner fence protects state when instances overlap but
+does not provide distributed viewer counting or seamless availability.
+Validate deployment overlap, crashes and recovery before launch.
 
 An emulator-only split-process experiment may use a bounded map of gateway
 presence leases in the Firestore control document, renewed every 10 seconds
@@ -91,6 +101,14 @@ the supported audience.
 
 ## Security, safety, and cost controls
 
+- The production pause/resume endpoint is a separate implementation from the
+  local root API. It requires a verified, non-revoked Firebase ID token with
+  the boolean `admin` custom claim. Record the actor, requested state and
+  timestamp in a private Firestore audit record in the same transaction as
+  the control change; reject the request if either write fails. The claim is
+  assigned out of band by an authorized operator, never by the client. This
+  endpoint alone does not provide production restart, suggestion submission
+  or diagnostics.
 - Keep local-only root endpoints disabled in production. Separately implement
   administrative pause and resume, episode restart, moderated suggestions,
   and operational diagnostics using verified Firebase ID tokens and a
@@ -113,10 +131,8 @@ the supported audience.
   Google Cloud. The initial proposed AI budget is EUR 20 per day. Use
   explicitly configured pricing and currency conversion where needed; do
   not treat euros as dollars. Alerts and estimated budgets alone are not
-  hard spending caps. Do not enable real model calls before the budget and
-  moderation controls are implemented and configured. The selected model is
-  `gemini-3.1-flash-lite` for simulation and moderation, subject to safety
-  evaluation and availability.
+  hard spending caps. The selected model is `gemini-3.1-flash-lite` for
+  simulation and moderation, subject to safety evaluation and availability.
 - Test Firestore backup restoration, document recovery and rollback, and
   retain durable event and payment records according to an approved policy.
 
@@ -144,9 +160,9 @@ reviewed and tested:
 
 1. Implement against the agreed architecture while resolving the open
    decisions before their respective launch gates.
-2. Introduce production configuration and separate API and worker entry
-   points while preserving guarded local development. Implement shared
-   presence, recovery, authorization, safety, and cost controls.
+2. Introduce a single-instance production entry point while preserving
+   guarded local development. Implement recovery, authorization, safety,
+   and cost controls; shared presence remains a requirement for later scaling.
 3. Validate with unit, integration, emulator-backed, and relevant end-to-end
    tests, including concurrent gateways, worker crashes and fencing,
    reconnects, expired presence, and public/private data separation.
@@ -177,10 +193,11 @@ reviewed and tested:
 
 ## Consequences
 
-Firebase Hosting is simpler for the current static web build, while Cloud Run
-provides independently deployable API and worker services. Multiple services,
-shared presence, moderation, and observability introduce operational cost and
-complexity. Running directly against production without staging leaves
+Firebase Hosting is simpler for the current static web build, while a single
+Cloud Run service simplifies the first launch at the expense of redundancy and
+capacity. Future multi-instance operation requires shared presence and
+additional validation. Moderation and observability introduce operational cost
+and complexity. Running directly against production without staging leaves
 residual risk even after local tests and restricted verification. Existing
 local-only ADRs and safeguards remain in force until deliberately superseded
 by an accepted production design and implementation.

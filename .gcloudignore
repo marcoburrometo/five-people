@@ -1,0 +1,14 @@
+.gcloudignore
+.git/
+#!include:.gitignore
+.env*
+**/.env*
+.agents/
+.claude/
+.copilot/
+.projects/
+.artifacts/
+.vscode/
+*.pem
+*.key
+*.log

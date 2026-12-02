@@ -10,12 +10,13 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import 'reflect-metadata';
-import { WebSocket, WebSocketServer } from 'ws';
+import { type WebSocket, WebSocketServer } from 'ws';
 import { createAccountApi } from './account-api.ts';
 import { EventFanout } from './event-fanout.ts';
+import { initializeEventStream } from './event-stream.ts';
 import { createGeminiBudget, createLiveProvider } from './provider.ts';
 import { LiveRoom } from './room.ts';
-import { createRoomStatsApi, trackRoomViewer } from './room-stats.ts';
+import { createRoomStatsApi } from './room-stats.ts';
 import {
   assertLocalRootEnvironment,
   createRootApi,
@@ -257,46 +258,25 @@ const tick = () =>
       ),
     );
 sockets.on('connection', (socket, request) => {
-  void initializeStream(socket, request.url);
-});
-async function initializeStream(
-  socket: WebSocket,
-  requestUrl: string | undefined,
-) {
-  const url = new URL(requestUrl ?? '/', 'http://localhost');
-  const episode = url.searchParams.get('episode');
-  const rawCursor = url.searchParams.get('after');
-  const cursor =
-    rawCursor !== null && /^\d+$/.test(rawCursor) ? Number(rawCursor) : NaN;
-  if (!episode || !Number.isSafeInteger(cursor)) {
-    socket.close(1008, 'Invalid episode or cursor');
-    return;
-  }
-  try {
-    if ((await room.currentEpisode()).id !== episode) {
-      socket.close(4001, 'Episode changed');
-      return;
-    }
-  } catch (error) {
-    console.error('Event stream initialization failed:', error);
-    socket.close(1011, 'Event stream unavailable');
-    return;
-  }
-  if (socket.readyState !== WebSocket.OPEN || shuttingDown) return;
-  trackRoomViewer(socket, viewers, 15_000, (present) => {
-    if (publisher) {
-      publisher.request();
-      return;
-    }
-    void room.setViewersPresent(present).then(
-      () => {
-        if (present && !shuttingDown) tick();
-      },
-      () => console.error('Viewer presence synchronization failed.'),
-    );
+  void initializeEventStream(socket, request.url, {
+    room,
+    fanout,
+    viewers,
+    shuttingDown: () => shuttingDown,
+    onPresenceChange(present) {
+      if (publisher) {
+        publisher.request();
+        return;
+      }
+      void room.setViewersPresent(present).then(
+        () => {
+          if (present && !shuttingDown) tick();
+        },
+        () => console.error('Viewer presence synchronization failed.'),
+      );
+    },
   });
-  fanout.add(socket, episode, cursor);
-}
+});
 if (!splitGateway) tick();
 const timer = splitGateway ? undefined : setInterval(tick, settings.tickMs);
 const shutdown = async () => {

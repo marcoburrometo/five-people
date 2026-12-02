@@ -25,7 +25,7 @@ export interface TokenVerifier {
   verifyIdToken(
     token: string,
     checkRevoked?: boolean,
-  ): Promise<{ uid: string; root?: unknown }>;
+  ): Promise<{ uid: string; root?: unknown; admin?: unknown }>;
 }
 
 type CreditLedger = Pick<
