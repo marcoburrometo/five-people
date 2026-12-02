@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  findPresentationPath,
+  getResponsiveCameraZoom,
+  validatePublicReplay,
+} from '../packages/game-engine/src/index.ts';
+
+const timestamp = '2026-01-01T00:00:00.000Z';
+
+function makeSnapshot() {
+  return {
+    version: 1,
+    episodeId: 'episode-1',
+    sequence: 0,
+    capturedAt: timestamp,
+    map: { id: 'office', width: 5, height: 4 },
+    agents: Array.from({ length: 5 }, (_, index) => ({
+      id: `agent-${index + 1}`,
+      name: `Agent ${index + 1}`,
+      position: { x: index, y: 3 },
+      status: 'idle',
+    })),
+    objects: [{ id: 'desk-1', kind: 'desk', position: { x: 2, y: 2 } }],
+  };
+}
+
+function makeEvent(sequence, type, payload) {
+  return {
+    version: 1,
+    episodeId: 'episode-1',
+    eventId: `event-${sequence}`,
+    sequence,
+    occurredAt: timestamp,
+    type,
+    payload,
+  };
+}
+
+test('presentation paths avoid furniture and occupied tiles deterministically', () => {
+  const path = findPresentationPath(
+    { id: 'office', width: 5, height: 4 },
+    { x: 0, y: 1 },
+    { x: 4, y: 1 },
+    [
+      { x: 2, y: 1 },
+      { x: 1, y: 1 },
+    ],
+  );
+
+  assert.deepEqual(path, [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 2, y: 0 },
+    { x: 3, y: 0 },
+    { x: 4, y: 0 },
+    { x: 4, y: 1 },
+  ]);
+  assert.deepEqual(
+    findPresentationPath(
+      { id: 'hall', width: 3, height: 1 },
+      { x: 0, y: 0 },
+      { x: 2, y: 0 },
+      [{ x: 1, y: 0 }],
+    ),
+    [],
+  );
+});
+
+test('responsive camera fits large rooms and scales down for narrow viewports', () => {
+  assert.equal(getResponsiveCameraZoom(1920, 1080, 18, 10), 3);
+  assert.ok(getResponsiveCameraZoom(240, 640, 18, 10) < 1);
+  assert.throws(() => getResponsiveCameraZoom(0, 640, 18, 10), RangeError);
+});
+
+test('public replay validates contiguous movement, dialogue, and hidden events', () => {
+  const snapshot = makeSnapshot();
+  const replay = validatePublicReplay(snapshot, [
+    makeEvent(1, 'action.applied', {
+      agentId: 'agent-1',
+      action: { type: 'MOVE_TO', position: { x: 1, y: 1 } },
+    }),
+    makeEvent(2, 'action.applied', {
+      agentId: 'agent-2',
+      action: { type: 'SPEAK', text: 'The meeting starts now.' },
+    }),
+    makeEvent(3, 'agent.action_hidden', {}),
+  ]);
+
+  assert.equal(replay.length, 3);
+  assert.equal(replay[0]?.payload.action.type, 'MOVE_TO');
+  assert.equal(replay[1]?.payload.action.type, 'SPEAK');
+  assert.equal(replay[2]?.type, 'agent.action_hidden');
+  assert.throws(
+    () =>
+      validatePublicReplay(snapshot, [
+        makeEvent(2, 'action.applied', {
+          agentId: 'agent-1',
+          action: { type: 'WAIT', seconds: 2 },
+        }),
+      ]),
+    /event sequence/,
+  );
+  assert.throws(() =>
+    validatePublicReplay(
+      {
+        ...snapshot,
+        agents: snapshot.agents.map((agent, index) =>
+          index === 0 ? { ...agent, private: { secrets: ['hidden'] } } : agent,
+        ),
+      },
+      [],
+    ),
+  );
+});

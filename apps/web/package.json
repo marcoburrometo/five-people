@@ -7,6 +7,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@five-people/game-engine": "workspace:*",
     "firebase": "^13.4.0"
   },
   "devDependencies": {

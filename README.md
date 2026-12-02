@@ -25,6 +25,17 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - Every browser renders the same ordered event stream locally rather than receiving a separate generated video.
 - The room displays the current episode, setting, cast and viewer count.
 
+The Phaser rendering foundation lives in `@five-people/game-engine`. Mount
+`createRoomGame(parent, publicSnapshot)` from its `./scene` entry point, then
+pass contiguous public events to `RoomScene.playReplay(events)` or
+`RoomScene.applyPublicEvent(event)`. The scene builds original pixel-art tiles,
+furniture and character animations from runtime-drawn primitives; playback
+uses only public snapshots and events, with no model-provider calls. Its
+collision-aware grid paths and responsive camera are presentation-only and
+never modify server-authoritative world state. See
+[renderer architecture](docs/ARCHITECTURE.md) and
+[ADR 0003](docs/adr/0003-phaser-presentation-renderer.md).
+
 ## Scenario catalogue
 
 | Scenario | Narrative premise |
