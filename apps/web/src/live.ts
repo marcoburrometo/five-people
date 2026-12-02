@@ -3,9 +3,11 @@ import {
   PublicWorldEventSchema,
 } from '@five-people/contracts';
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
+import { initializeAccountUi } from './account.js';
 import { describePublicEvent, PublicEventCursor } from './history.js';
 import './live.css';
 
+initializeAccountUi();
 const parent = document.querySelector<HTMLElement>('#room');
 const episodeLabel = document.querySelector<HTMLElement>('#episode');
 const status = document.querySelector<HTMLElement>('#status');
