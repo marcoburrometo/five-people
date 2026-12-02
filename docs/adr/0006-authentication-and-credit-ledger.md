@@ -22,7 +22,8 @@ Firebase ID tokens in bearer headers and verifies them with the Admin SDK;
 client-provided user IDs are never trusted. Public room reads stay anonymous.
 
 On the first authenticated account read, create the account and issue a single
-grant of 1,000 free credits in one Firestore transaction. Keep account balances,
+grant of 1,000 free credits in one Firestore transaction (removed by
+[ADR 0027](0027-spectator-credit-wallet.md): new accounts start at 0). Keep account balances,
 reservations, idempotency records, and an append-only ledger in server-owned
 Firestore documents. The client cannot read or write these documents directly.
 

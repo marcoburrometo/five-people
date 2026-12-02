@@ -1,25 +1,43 @@
-import { SuggestionPurchaseIdSchema } from '@five-people/contracts';
+import {
+  SuggestionPurchaseIdSchema,
+  type WalletConfig,
+  WalletPackSchema,
+} from '@five-people/contracts';
 import {
   CHECKOUT_LIFETIME_MS,
-  type SuggestionPurchase,
-  type VerifiedSuggestionPayment,
+  type VerifiedTopUpPayment,
+  type WalletTopUp,
 } from '@five-people/database';
 import Stripe from 'stripe';
 import { z } from 'zod';
 
-export interface StripeSuggestionSettings {
+export interface StripeWalletSettings {
   secretKey: string;
   webhookSecret: string;
-  amount: number;
   currency: string;
+  packs: WalletConfig['packs'];
+  suggestionCost: number;
   webOrigin: string;
   moderationApiKey: string;
   moderationModel: string;
 }
 
-export function stripeSuggestionSettings(
+function parsePacks(raw: string | undefined): WalletConfig['packs'] {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw ?? '');
+  } catch {
+    throw new Error('STRIPE_TEST_TOPUP_PACKS must be a JSON array');
+  }
+  const packs = z.array(WalletPackSchema).min(1).max(10).parse(value);
+  if (new Set(packs.map((pack) => pack.id)).size !== packs.length)
+    throw new Error('Top-up pack IDs must be unique');
+  return packs;
+}
+
+export function stripeWalletSettings(
   env: NodeJS.ProcessEnv,
-): StripeSuggestionSettings | undefined {
+): StripeWalletSettings | undefined {
   if (
     env.STRIPE_TEST_ENABLED === undefined ||
     env.STRIPE_TEST_ENABLED === 'false'
@@ -27,8 +45,8 @@ export function stripeSuggestionSettings(
     return undefined;
   if (env.STRIPE_TEST_ENABLED !== 'true')
     throw new Error('STRIPE_TEST_ENABLED must be true or false');
-  const amount = Number(env.STRIPE_TEST_SUGGESTION_AMOUNT);
-  const currency = env.STRIPE_TEST_SUGGESTION_CURRENCY ?? '';
+  const currency = env.STRIPE_TEST_TOPUP_CURRENCY ?? '';
+  const suggestionCost = Number(env.SUGGESTION_CREDIT_COST);
   const secretKey = env.STRIPE_TEST_SECRET_KEY ?? '';
   const webhookSecret = env.STRIPE_TEST_WEBHOOK_SECRET ?? '';
   const moderationApiKey = env.GEMINI_API_KEY ?? '';
@@ -36,16 +54,13 @@ export function stripeSuggestionSettings(
   if (
     !/^sk_test_[A-Za-z0-9]+$/.test(secretKey) ||
     !/^whsec_[A-Za-z0-9]+$/.test(webhookSecret) ||
-    !/^[1-9][0-9]*$/.test(env.STRIPE_TEST_SUGGESTION_AMOUNT ?? '') ||
-    !Number.isSafeInteger(amount) ||
-    amount > 99_999_999 ||
+    !/^[1-9][0-9]{0,8}$/.test(env.SUGGESTION_CREDIT_COST ?? '') ||
+    !Number.isSafeInteger(suggestionCost) ||
     !/^[a-z]{3}$/.test(currency) ||
     !moderationApiKey.trim() ||
     !moderationModel.trim()
   )
-    throw new Error(
-      'Incomplete or invalid Stripe test suggestion configuration',
-    );
+    throw new Error('Incomplete or invalid Stripe test wallet configuration');
   const origin = new URL(env.STRIPE_TEST_WEB_ORIGIN ?? '');
   if (
     origin.protocol !== 'http:' ||
@@ -60,8 +75,9 @@ export function stripeSuggestionSettings(
   return {
     secretKey,
     webhookSecret,
-    amount,
     currency,
+    packs: parsePacks(env.STRIPE_TEST_TOPUP_PACKS),
+    suggestionCost,
     webOrigin: origin.origin,
     moderationApiKey,
     moderationModel,
@@ -73,54 +89,53 @@ const SessionSchema = z.object({
   livemode: z.literal(false),
   mode: z.literal('payment'),
   client_reference_id: SuggestionPurchaseIdSchema,
-  metadata: z.object({ purchaseId: SuggestionPurchaseIdSchema }),
+  metadata: z.object({ topUpId: SuggestionPurchaseIdSchema }),
   amount_total: z.number().int().positive(),
   currency: z.string().regex(/^[a-z]{3}$/),
   payment_status: z.enum(['paid', 'unpaid', 'no_payment_required']),
   status: z.enum(['open', 'complete', 'expired']),
 });
 
-export interface SuggestionCheckoutProvider {
-  create(purchase: SuggestionPurchase): Promise<{ id: string; url: string }>;
-  verify(
-    body: Buffer,
-    signature: string,
-  ): VerifiedSuggestionPayment | undefined;
+export interface WalletCheckoutProvider {
+  create(topUp: WalletTopUp): Promise<{ id: string; url: string }>;
+  verify(body: Buffer, signature: string): VerifiedTopUpPayment | undefined;
 }
 
-export function createStripeSuggestionProvider(
-  settings: StripeSuggestionSettings,
+export function createStripeWalletProvider(
+  settings: StripeWalletSettings,
   stripe = new Stripe(settings.secretKey, {
     timeout: 10_000,
     maxNetworkRetries: 1,
   }),
-): SuggestionCheckoutProvider {
+): WalletCheckoutProvider {
   return {
-    async create(purchase) {
-      const returnUrl = `${settings.webOrigin}/?suggestion_purchase=${purchase.id}`;
+    async create(topUp) {
+      const returnUrl = `${settings.webOrigin}/?wallet_topup=${topUp.id}`;
       const session = await stripe.checkout.sessions.create(
         {
           mode: 'payment',
           allowed_payment_method_types: ['card'],
-          client_reference_id: purchase.id,
-          metadata: { purchaseId: purchase.id },
+          client_reference_id: topUp.id,
+          metadata: { topUpId: topUp.id },
           line_items: [
             {
               quantity: 1,
               price_data: {
-                unit_amount: purchase.amount,
-                currency: purchase.currency,
-                product_data: { name: 'One moderated story suggestion (TEST)' },
+                unit_amount: topUp.amount,
+                currency: topUp.currency,
+                product_data: {
+                  name: `${topUp.credits} spectator credits (TEST)`,
+                },
               },
             },
           ],
           expires_at: Math.floor(
-            (purchase.createdAt + CHECKOUT_LIFETIME_MS) / 1000,
+            (topUp.createdAt + CHECKOUT_LIFETIME_MS) / 1000,
           ),
           success_url: `${returnUrl}&checkout=returned`,
           cancel_url: `${returnUrl}&checkout=cancelled`,
         },
-        { idempotencyKey: `suggestion-${purchase.id}` },
+        { idempotencyKey: `wallet-topup-${topUp.id}` },
       );
       if (
         session.livemode ||
@@ -153,8 +168,8 @@ export function createStripeSuggestionProvider(
               : undefined;
       if (!outcome) return undefined;
       const session = SessionSchema.parse(event.data.object);
-      if (session.metadata.purchaseId !== session.client_reference_id)
-        throw new Error('Checkout purchase mismatch');
+      if (session.metadata.topUpId !== session.client_reference_id)
+        throw new Error('Checkout top-up mismatch');
       if (
         outcome === 'paid' &&
         (session.payment_status !== 'paid' || session.status !== 'complete')
@@ -166,7 +181,7 @@ export function createStripeSuggestionProvider(
         throw new Error('Invalid checkout failure');
       return {
         eventId: event.id,
-        purchaseId: session.client_reference_id,
+        topUpId: session.client_reference_id,
         sessionId: session.id,
         amount: session.amount_total,
         currency: session.currency,

@@ -123,7 +123,7 @@ suitable for production.
 Characters may react rather than blindly executing a suggestion. The outcome
 remains unpredictable. The existing free-credit ledger is separate and is not
 used by the queue. Non-root spectators can optionally use the separate
-[Stripe test checkout](docs/STRIPE_TEST_SUGGESTIONS.md), with automatic
+[Stripe test credit wallet](docs/STRIPE_TEST_SUGGESTIONS.md), with automatic
 moderation before checkout and signed server payment confirmation before
 enqueueing. There are no live payments. See
 [audience interaction](docs/AUCTIONS.md).
