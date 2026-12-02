@@ -8,11 +8,15 @@
   "scripts": {
     "build": "turbo run build",
     "lint": "biome check .",
-    "test": "node --experimental-strip-types --test",
+    "test": "node --conditions=development --experimental-strip-types --test",
+    "test:emulator": "node scripts/firebase-emulators.mjs test",
+    "firebase:emulators": "node scripts/firebase-emulators.mjs start",
+    "firebase:seed": "node packages/database/scripts/seed-emulator.mjs",
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",
+    "firebase-tools": "^15.37.0",
     "turbo": "2.6.3",
     "typescript": "5.9.3"
   }

@@ -381,6 +381,87 @@ export const WorldEventSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
+const PublicAgentActionSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('MOVE_TO'),
+      position: PositionSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('SPEAK'),
+      text: z.string().min(1).max(500),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('USE_OBJECT'),
+      objectId: ObjectIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('WAIT'),
+      seconds: z.number().int().min(1).max(300),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('SIT'),
+      objectId: ObjectIdSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal('SLEEP') }).strict(),
+  z
+    .object({
+      type: z.literal('REACT'),
+      reaction: z.enum(['happy', 'sad', 'angry', 'surprised', 'neutral']),
+    })
+    .strict(),
+]);
+
+export const PublicWorldEventSchema = z.discriminatedUnion('type', [
+  EventMetadataSchema.extend({
+    type: z.literal('action.applied'),
+    payload: z
+      .object({
+        agentId: AgentIdSchema,
+        action: PublicAgentActionSchema,
+      })
+      .strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('agent.action_hidden'),
+    payload: z.object({}).strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('world.object_added'),
+    payload: z.object({ object: MapObjectSchema }).strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('world.object_removed'),
+    payload: z.object({ objectId: ObjectIdSchema }).strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('world.weather_changed'),
+    payload: z
+      .object({
+        weather: z.enum(['clear', 'rain', 'storm', 'snow']),
+      })
+      .strict(),
+  }),
+  EventMetadataSchema.extend({
+    type: z.literal('agent.status_changed'),
+    payload: z
+      .object({
+        agentId: AgentIdSchema,
+        status: AgentStatusSchema,
+      })
+      .strict(),
+  }),
+]);
+
 export const WorldEventLogSchema = z
   .array(WorldEventSchema)
   .superRefine((events, context) => {
@@ -458,7 +539,27 @@ export function toPrivateSnapshot(
   });
 }
 
+export function toPublicWorldEvent(event: WorldEvent): PublicWorldEvent {
+  const validatedEvent = WorldEventSchema.parse(event);
+  if (
+    validatedEvent.type === 'action.applied' &&
+    validatedEvent.payload.action.type === 'WHISPER'
+  ) {
+    return PublicWorldEventSchema.parse({
+      version: validatedEvent.version,
+      episodeId: validatedEvent.episodeId,
+      eventId: validatedEvent.eventId,
+      sequence: validatedEvent.sequence,
+      occurredAt: validatedEvent.occurredAt,
+      type: 'agent.action_hidden',
+      payload: {},
+    });
+  }
+  return PublicWorldEventSchema.parse(validatedEvent);
+}
+
 export type AgentId = z.infer<typeof AgentIdSchema>;
+export type AgentPrivateState = z.infer<typeof AgentPrivateStateSchema>;
 export type Position = z.infer<typeof PositionSchema>;
 export type MapObject = z.infer<typeof MapObjectSchema>;
 export type AgentAction = z.infer<typeof AgentActionSchema>;
@@ -467,3 +568,4 @@ export type WorldState = z.infer<typeof WorldStateSchema>;
 export type PublicSnapshot = z.infer<typeof PublicSnapshotSchema>;
 export type PrivateSnapshot = z.infer<typeof PrivateSnapshotSchema>;
 export type WorldEvent = z.infer<typeof WorldEventSchema>;
+export type PublicWorldEvent = z.infer<typeof PublicWorldEventSchema>;

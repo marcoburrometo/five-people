@@ -223,3 +223,42 @@ pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+### Firebase emulators
+
+Copy `.env.example` to `.env.local` and fill in the Firebase web app's public
+configuration values. Do not add service-account keys; the Admin SDK uses
+Application Default Credentials against a real project and automatically
+connects to the local emulator when its host variables are set.
+
+Start the local Firestore and Auth emulators:
+
+```sh
+pnpm firebase:emulators
+```
+
+In another terminal, seed a public sample episode:
+
+```sh
+pnpm firebase:seed
+```
+
+Stop the interactive emulators before running the emulator-backed persistence
+and security tests; this command starts its own emulator instance and shuts it
+down afterward:
+
+```sh
+pnpm test:emulator
+```
+
+The emulator command defaults to the `demo-five-people` project in CI. Locally,
+it uses `FIREBASE_PROJECT_ID` from `.env.local` but only starts local emulators;
+it does not provision or deploy Firebase resources.
+
+To connect API or worker processes to the real project later, enable Firestore
+and the intended Firebase Auth providers in the console, choose a Firestore
+location, and use Google Application Default Credentials (`gcloud auth
+application-default login`) with a least-privilege runtime identity. Local
+emulator use needs no Google credentials. Never download or commit a service
+account key; production provisioning and deployment are intentionally not
+configured by these scripts.
