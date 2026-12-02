@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CreditBalanceSchema } from './credits.ts';
 
 export const ContractVersionSchema = z.literal(1);
 export const AgentIdSchema = z
@@ -745,33 +746,86 @@ export type SuggestionCheckoutRequest = z.infer<
   typeof SuggestionCheckoutRequestSchema
 >;
 export const SuggestionPurchaseIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
-export const SuggestionPurchaseViewSchema = z
+
+const WalletCreditsSchema = z.number().int().positive().max(1_000_000_000);
+const CurrencySchema = z.string().regex(/^[a-z]{3}$/);
+
+export const WalletPackSchema = z
   .object({
-    id: SuggestionPurchaseIdSchema,
-    status: z.enum([
-      'pending',
-      'paid',
-      'expired',
-      'failed',
-      'applied',
-      'discarded',
-    ]),
-    amount: z.number().int().positive(),
-    currency: z.string().regex(/^[a-z]{3}$/),
-    checkoutUrl: z.url().nullable(),
-    sequence: z.number().int().positive().nullable(),
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
+    credits: WalletCreditsSchema,
+    amount: z.number().int().positive().max(99_999_999),
   })
   .strict();
-export type SuggestionPurchaseView = z.infer<
-  typeof SuggestionPurchaseViewSchema
->;
-export const SuggestionPriceSchema = z
+export type WalletPack = z.infer<typeof WalletPackSchema>;
+
+export const WalletConfigSchema = z
   .object({
     enabled: z.literal(true),
-    amount: z.number().int().positive(),
-    currency: z.string().regex(/^[a-z]{3}$/),
+    currency: CurrencySchema,
+    suggestionCost: WalletCreditsSchema,
+    packs: z.array(WalletPackSchema).min(1).max(10),
   })
   .strict();
+export type WalletConfig = z.infer<typeof WalletConfigSchema>;
+
+export const WalletTransactionSchema = z
+  .object({
+    id: z.string().min(1).max(256),
+    kind: z.enum([
+      'grant',
+      'topup',
+      'suggestion-hold',
+      'suggestion-release',
+      'suggestion-capture',
+      'other',
+    ]),
+    amount: z.number().int().positive(),
+    availableDelta: z.number().int(),
+    reservedDelta: z.number().int(),
+    createdAt: z.string().datetime(),
+  })
+  .strict();
+export type WalletTransaction = z.infer<typeof WalletTransactionSchema>;
+
+export const WalletViewSchema = z
+  .object({
+    balance: CreditBalanceSchema,
+    transactions: z.array(WalletTransactionSchema).max(100),
+  })
+  .strict();
+export type WalletView = z.infer<typeof WalletViewSchema>;
+
+export const WalletTopUpRequestSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    packId: WalletPackSchema.shape.id,
+  })
+  .strict();
+export type WalletTopUpRequest = z.infer<typeof WalletTopUpRequestSchema>;
+
+export const WalletTopUpViewSchema = z
+  .object({
+    id: SuggestionPurchaseIdSchema,
+    status: z.enum(['pending', 'paid', 'expired', 'failed']),
+    credits: WalletCreditsSchema,
+    amount: z.number().int().positive(),
+    currency: CurrencySchema,
+    checkoutUrl: z.url().nullable(),
+  })
+  .strict();
+export type WalletTopUpView = z.infer<typeof WalletTopUpViewSchema>;
+
+export const WalletSuggestionViewSchema = z
+  .object({
+    id: SuggestionPurchaseIdSchema,
+    status: z.enum(['queued', 'applied', 'released']),
+    cost: WalletCreditsSchema,
+    sequence: z.number().int().positive(),
+    balance: CreditBalanceSchema,
+  })
+  .strict();
+export type WalletSuggestionView = z.infer<typeof WalletSuggestionViewSchema>;
 
 export const PublicSuggestionQueueSchema = z
   .object({

@@ -1,216 +1,198 @@
 import {
   type SuggestionCheckoutRequest,
   SuggestionCheckoutRequestSchema,
-  SuggestionPriceSchema,
   SuggestionPurchaseIdSchema,
-  type SuggestionPurchaseView,
-  SuggestionPurchaseViewSchema,
+  WalletConfigSchema,
+  WalletSuggestionViewSchema,
+  WalletTopUpViewSchema,
+  WalletViewSchema,
 } from '@five-people/contracts';
 import type { User } from './live-auth.js';
 
-export function initializePaidSuggestions() {
-  const panel = document.querySelector<HTMLElement>('#paid-suggestions');
-  const form = document.querySelector<HTMLFormElement>('#paid-suggestion-form');
-  const text = document.querySelector<HTMLTextAreaElement>(
-    '#paid-suggestion-text',
-  );
-  const status = document.querySelector<HTMLElement>('#paid-suggestion-status');
-  const price = document.querySelector<HTMLElement>('#paid-suggestion-price');
-  const checkout = document.querySelector<HTMLAnchorElement>(
-    '#paid-suggestion-checkout',
-  );
-  const submit = document.querySelector<HTMLButtonElement>(
-    '#paid-suggestion-submit',
-  );
-  const fresh = document.querySelector<HTMLButtonElement>(
-    '#paid-suggestion-new',
-  );
-  if (
-    !panel ||
-    !form ||
-    !text ||
-    !status ||
-    !price ||
-    !checkout ||
-    !submit ||
-    !fresh
-  )
-    throw new Error('Paid suggestion controls are missing');
-  const elements = {
-    panel,
-    form,
-    text,
-    status,
-    price,
-    checkout,
-    submit,
-    fresh,
-  };
+function element<T extends HTMLElement>(id: string): T {
+  const found = document.querySelector<T>(`#${id}`);
+  if (!found) throw new Error(`Wallet element #${id} is missing`);
+  return found;
+}
+
+export function initializeWalletSuggestions() {
+  const panel = element<HTMLElement>('paid-suggestions');
+  const summary = element<HTMLElement>('wallet-summary');
+  const packs = element<HTMLElement>('wallet-packs');
+  const topUpStatus = element<HTMLElement>('wallet-topup-status');
+  const checkout = element<HTMLAnchorElement>('wallet-checkout');
+  const history = element<HTMLOListElement>('wallet-history');
+  const form = element<HTMLFormElement>('paid-suggestion-form');
+  const text = element<HTMLTextAreaElement>('paid-suggestion-text');
+  const status = element<HTMLElement>('paid-suggestion-status');
+  const submit = element<HTMLButtonElement>('paid-suggestion-submit');
+  const fresh = element<HTMLButtonElement>('paid-suggestion-new');
   let user: User | undefined;
   let revision = 0;
   let request: SuggestionCheckoutRequest | undefined;
-  let purchaseId: string | undefined;
+  let suggestionId: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
-  const key = (kind: string) => `five-people:suggestion:${user?.uid}:${kind}`;
-  const render = (purchase: SuggestionPurchaseView) => {
-    purchaseId = purchase.id;
-    sessionStorage.setItem(key('purchase'), purchase.id);
-    elements.checkout.hidden = true;
-    if (purchase.status === 'pending') {
-      elements.status.textContent =
-        'Awaiting signed payment confirmation. Returning or cancelling in the browser does not confirm payment.';
-      if (purchase.checkoutUrl) {
-        const url = new URL(purchase.checkoutUrl);
-        if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com')
-          throw new Error('Invalid checkout URL');
-        elements.checkout.href = url.href;
-        elements.checkout.hidden = false;
-      }
-    } else {
-      const messages = {
-        paid: `Test payment verified. Queued once as #${purchase.sequence}; waiting for the worker.`,
-        applied:
-          'Suggestion introduced once. Follow its response status in the suggestion queue.',
-        discarded:
-          'The root restarted the episode and discarded this queued test suggestion. It will not be regranted.',
-        failed: 'Test payment failed. No suggestion was queued.',
-        expired: 'Test checkout expired. No suggestion was queued.',
-      };
-      elements.status.textContent = messages[purchase.status];
-      elements.checkout.removeAttribute('href');
-      window.dispatchEvent(new Event('suggestion-queued'));
-    }
-    elements.submit.disabled = true;
-    elements.text.disabled = true;
-  };
-  const poll = async (currentRevision: number) => {
+  let cost = 0;
+  let available = 0;
+  const key = (kind: string) => `five-people:wallet:${user?.uid}:${kind}`;
+
+  const api = async (path: string, init: RequestInit = {}) => {
     const account = user;
-    const id = purchaseId;
-    if (!account || !id) return;
+    if (!account) throw new Error('Signed out');
+    return fetch(path, {
+      ...init,
+      cache: 'no-store',
+      headers: {
+        ...init.headers,
+        Authorization: `Bearer ${await account.getIdToken()}`,
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+    });
+  };
+  const updateSubmit = () => {
+    submit.disabled = busy || Boolean(suggestionId) || available < cost;
+  };
+  const refreshWallet = async (currentRevision: number) => {
     try {
-      const response = await fetch(`/api/suggestions/purchases/${id}`, {
-        headers: { Authorization: `Bearer ${await account.getIdToken()}` },
-        cache: 'no-store',
-      });
+      const response = await api('/api/wallet');
+      if (!response.ok) throw new Error('Wallet unavailable');
+      const wallet = WalletViewSchema.parse(await response.json());
       if (currentRevision !== revision) return;
-      if (!response.ok) throw new Error('Purchase status unavailable');
-      const purchase = SuggestionPurchaseViewSchema.parse(
-        await response.json(),
+      available = wallet.balance.availableCredits;
+      summary.textContent = `Balance: ${available} available · ${wallet.balance.reservedCredits} held. One suggestion costs ${cost} credits. Credits are non-transferable and have no cash value.`;
+      history.replaceChildren(
+        ...wallet.transactions.map((entry) => {
+          const item = document.createElement('li');
+          const change = entry.availableDelta || -entry.reservedDelta;
+          item.textContent = `${entry.createdAt} · ${entry.kind} · ${change > 0 ? '+' : ''}${change}`;
+          return item;
+        }),
       );
-      if (currentRevision !== revision) return;
-      render(purchase);
-      if (!['pending', 'paid'].includes(purchase.status)) return;
+      updateSubmit();
     } catch {
       if (currentRevision !== revision) return;
-      elements.checkout.hidden = true;
-      elements.status.textContent =
-        'Purchase status unavailable; retrying. Do not start another purchase to retry this payment.';
+      summary.textContent = 'Wallet unavailable. Retry shortly.';
     }
-    if (currentRevision === revision)
-      timer = setTimeout(() => void poll(currentRevision), 3000);
   };
-  elements.form.addEventListener('submit', (event) => {
+  const pollTopUp = async (id: string, currentRevision: number) => {
+    try {
+      const response = await api(`/api/wallet/topups/${id}`);
+      if (!response.ok) throw new Error('Top-up status unavailable');
+      const topUp = WalletTopUpViewSchema.parse(await response.json());
+      if (currentRevision !== revision) return;
+      if (topUp.status === 'pending') {
+        topUpStatus.textContent =
+          'Waiting for signed payment confirmation. Returning from or cancelling Checkout does not add credits.';
+        timer = setTimeout(() => void pollTopUp(id, currentRevision), 3000);
+        return;
+      }
+      sessionStorage.removeItem(key('topup'));
+      checkout.hidden = true;
+      topUpStatus.textContent =
+        topUp.status === 'paid'
+          ? `Test payment verified: ${topUp.credits} credits added once.`
+          : `Test checkout ${topUp.status}. No credits were added.`;
+      await refreshWallet(currentRevision);
+    } catch {
+      if (currentRevision !== revision) return;
+      topUpStatus.textContent = 'Top-up status unavailable; retrying.';
+      timer = setTimeout(() => void pollTopUp(id, currentRevision), 3000);
+    }
+  };
+  const pollSuggestion = async (id: string, currentRevision: number) => {
+    try {
+      const response = await api(`/api/wallet/suggestions/${id}`);
+      if (!response.ok) throw new Error('Suggestion status unavailable');
+      const view = WalletSuggestionViewSchema.parse(await response.json());
+      if (currentRevision !== revision) return;
+      suggestionId = view.id;
+      sessionStorage.setItem(key('suggestion'), view.id);
+      window.dispatchEvent(new Event('suggestion-queued'));
+      status.textContent = {
+        queued: `Queued as #${view.sequence}; ${view.cost} credits are held until it is applied.`,
+        applied: `Suggestion introduced; ${view.cost} credits spent.`,
+        released: `The episode restarted and discarded this suggestion; ${view.cost} credits were returned.`,
+      }[view.status];
+      await refreshWallet(currentRevision);
+      if (view.status === 'queued')
+        timer = setTimeout(
+          () => void pollSuggestion(id, currentRevision),
+          3000,
+        );
+    } catch {
+      if (currentRevision !== revision) return;
+      status.textContent = 'Suggestion status unavailable; retrying.';
+      timer = setTimeout(() => void pollSuggestion(id, currentRevision), 3000);
+    }
+  };
+
+  form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const account = user;
-    if (!account || busy || purchaseId) return;
+    if (!user || busy || suggestionId) return;
     const currentRevision = revision;
     const command = SuggestionCheckoutRequestSchema.safeParse(
-      request ?? {
-        idempotencyKey: crypto.randomUUID(),
-        text: elements.text.value,
-      },
+      request ?? { idempotencyKey: crypto.randomUUID(), text: text.value },
     );
     if (!command.success) {
-      elements.status.textContent =
+      status.textContent =
         'Enter 1-500 characters without line breaks or control characters.';
       return;
     }
     request = command.data;
     busy = true;
-    elements.submit.disabled = true;
-    elements.text.disabled = true;
-    elements.fresh.disabled = true;
-    elements.status.textContent = 'Moderating before test checkout...';
+    updateSubmit();
+    text.disabled = true;
+    status.textContent = 'Moderating before holding credits...';
     void (async () => {
       try {
         sessionStorage.setItem(key('request'), JSON.stringify(command.data));
-        const response = await fetch('/api/suggestions/checkout', {
+        const response = await api('/api/wallet/suggestions', {
           method: 'POST',
-          headers: {
-            Authorization: `Bearer ${await account.getIdToken()}`,
-            'Content-Type': 'application/json',
-          },
           body: JSON.stringify(command.data),
         });
         if (currentRevision !== revision) return;
-        if (response.status === 422) {
+        if (response.status === 402 || response.status === 422) {
           sessionStorage.removeItem(key('request'));
           request = undefined;
-          elements.text.disabled = false;
-          elements.status.textContent =
-            'Moderation rejected this suggestion. No checkout was created. Edit the text and retry.';
+          text.disabled = false;
+          status.textContent =
+            response.status === 402
+              ? 'Not enough credits. Top up first; nothing was held.'
+              : 'Moderation rejected this suggestion. No credits were held. Edit the text and retry.';
           return;
         }
         if (response.status === 503) {
-          const body: unknown = await response.json();
-          if (currentRevision !== revision) return;
-          if (
-            typeof body === 'object' &&
-            body !== null &&
-            'error' in body &&
-            body.error === 'Moderation unavailable; no checkout created'
-          ) {
-            elements.status.textContent =
-              'AI moderation is unavailable. No checkout was created; retry this request when moderation is running.';
-            return;
-          }
+          status.textContent =
+            'The suggestion could not be queued (moderation, queue or wallet unavailable). No credits were spent; retry this same request.';
+          return;
         }
-        if (!response.ok) throw new Error('Checkout unavailable');
-        const purchase = SuggestionPurchaseViewSchema.parse(
-          await response.json(),
-        );
-        if (currentRevision !== revision) return;
-        render(purchase);
-        void poll(currentRevision);
+        if (!response.ok) throw new Error('Suggestion unavailable');
+        const view = WalletSuggestionViewSchema.parse(await response.json());
+        suggestionId = view.id;
+        void pollSuggestion(view.id, currentRevision);
       } catch {
         if (currentRevision !== revision) return;
-        elements.status.textContent =
-          'Could not open checkout. Retry this same request; its text is locked to prevent duplicate purchases.';
+        status.textContent =
+          'Could not submit. Retry this same request; its text is locked to prevent duplicate charges.';
       } finally {
         if (currentRevision === revision) {
           busy = false;
-          elements.submit.disabled = Boolean(purchaseId);
-          elements.fresh.disabled = false;
+          updateSubmit();
         }
       }
     })();
   });
-  elements.fresh.addEventListener('click', () => {
+  fresh.addEventListener('click', () => {
     if (!user || busy) return;
-    revision += 1;
-    if (timer) clearTimeout(timer);
-    try {
-      sessionStorage.removeItem(key('request'));
-      sessionStorage.removeItem(key('purchase'));
-    } catch {
-      elements.status.textContent =
-        'Browser session storage is required for safe checkout retries.';
-      return;
-    }
+    sessionStorage.removeItem(key('request'));
+    sessionStorage.removeItem(key('suggestion'));
     request = undefined;
-    purchaseId = undefined;
-    elements.form.reset();
-    elements.text.disabled = false;
-    elements.submit.disabled = false;
-    elements.checkout.hidden = true;
-    elements.checkout.removeAttribute('href');
-    elements.status.textContent =
-      'A new submission is a separate test purchase. Earlier Stripe checkouts are not cancelled by this button.';
-    const url = new URL(location.href);
-    url.searchParams.delete('suggestion_purchase');
-    url.searchParams.delete('checkout');
-    history.replaceState(null, '', url);
+    suggestionId = undefined;
+    form.reset();
+    text.disabled = false;
+    status.textContent = '';
+    updateSubmit();
   });
 
   return async (account?: User, isRoot = false) => {
@@ -219,51 +201,93 @@ export function initializePaidSuggestions() {
     if (timer) clearTimeout(timer);
     user = account;
     request = undefined;
-    purchaseId = undefined;
+    suggestionId = undefined;
     busy = false;
-    elements.panel.hidden = !account || isRoot;
-    elements.form.reset();
-    elements.price.textContent = '';
-    elements.status.textContent = '';
-    elements.checkout.hidden = true;
-    elements.checkout.removeAttribute('href');
-    elements.text.disabled = true;
-    elements.submit.disabled = true;
-    elements.fresh.disabled = true;
+    available = 0;
+    panel.hidden = !account || isRoot;
+    form.reset();
+    summary.textContent = '';
+    packs.replaceChildren();
+    status.textContent = '';
+    topUpStatus.textContent = '';
+    history.replaceChildren();
+    checkout.hidden = true;
+    checkout.removeAttribute('href');
+    text.disabled = true;
+    submit.disabled = true;
+    fresh.disabled = true;
     if (!account || isRoot) return;
     try {
-      const response = await fetch('/api/suggestions/price', {
-        cache: 'no-store',
-      });
+      const response = await fetch('/api/wallet/config', { cache: 'no-store' });
       if (currentRevision !== revision) return;
-      if (!response.ok) throw new Error('Test suggestions disabled');
-      const quote = SuggestionPriceSchema.parse(await response.json());
-      if (currentRevision !== revision) return;
-      elements.price.textContent = `One suggestion: ${quote.amount} minor units (${quote.currency.toUpperCase()}), Stripe TEST mode only. No credit packages.`;
-      elements.status.textContent =
-        'AI moderation runs before checkout. Nothing enters the queue until the server verifies payment.';
+      if (!response.ok) throw new Error('Wallet disabled');
+      const config = WalletConfigSchema.parse(await response.json());
+      cost = config.suggestionCost;
+      packs.replaceChildren(
+        ...config.packs.map((pack) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = `Add ${pack.credits} credits (${pack.amount} minor units ${config.currency.toUpperCase()}, TEST)`;
+          button.addEventListener('click', () => {
+            button.disabled = true;
+            void (async () => {
+              try {
+                const created = await api('/api/wallet/topups', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    idempotencyKey: crypto.randomUUID(),
+                    packId: pack.id,
+                  }),
+                });
+                if (!created.ok) throw new Error('Top-up unavailable');
+                const topUp = WalletTopUpViewSchema.parse(await created.json());
+                if (currentRevision !== revision || !topUp.checkoutUrl) return;
+                const url = new URL(topUp.checkoutUrl);
+                if (
+                  url.protocol !== 'https:' ||
+                  url.hostname !== 'checkout.stripe.com'
+                )
+                  throw new Error('Invalid checkout URL');
+                sessionStorage.setItem(key('topup'), topUp.id);
+                checkout.href = url.href;
+                checkout.hidden = false;
+                topUpStatus.textContent =
+                  'Open the test Checkout, then wait for signed confirmation.';
+                void pollTopUp(topUp.id, currentRevision);
+              } catch {
+                topUpStatus.textContent =
+                  'Could not start a test top-up. No credits were added.';
+              } finally {
+                button.disabled = false;
+              }
+            })();
+          });
+          return button;
+        }),
+      );
       const savedRequest = sessionStorage.getItem(key('request'));
       request = savedRequest
         ? SuggestionCheckoutRequestSchema.parse(JSON.parse(savedRequest))
         : undefined;
-      const returned = new URL(location.href).searchParams.get(
-        'suggestion_purchase',
-      );
-      const savedPurchase = returned ?? sessionStorage.getItem(key('purchase'));
-      purchaseId = savedPurchase
-        ? SuggestionPurchaseIdSchema.parse(savedPurchase)
+      const savedSuggestion = sessionStorage.getItem(key('suggestion'));
+      suggestionId = savedSuggestion
+        ? SuggestionPurchaseIdSchema.parse(savedSuggestion)
         : undefined;
-      elements.text.value = request?.text ?? '';
-      elements.text.disabled = Boolean(request || purchaseId);
-      elements.submit.disabled = Boolean(purchaseId);
-      elements.fresh.disabled = false;
-      if (purchaseId) void poll(currentRevision);
+      text.value = request?.text ?? '';
+      text.disabled = Boolean(request || suggestionId);
+      fresh.disabled = false;
+      await refreshWallet(currentRevision);
+      if (suggestionId) void pollSuggestion(suggestionId, currentRevision);
+      const returned =
+        new URL(location.href).searchParams.get('wallet_topup') ??
+        sessionStorage.getItem(key('topup'));
+      if (returned) {
+        const id = SuggestionPurchaseIdSchema.safeParse(returned);
+        if (id.success) void pollTopUp(id.data, currentRevision);
+      }
     } catch {
       if (currentRevision !== revision) return;
-      elements.price.textContent =
-        'Test checkout unavailable or not configured.';
-      elements.status.textContent =
-        'A configured local test server and browser session storage are required.';
+      summary.textContent = 'Test wallet unavailable or not configured.';
     }
   };
 }

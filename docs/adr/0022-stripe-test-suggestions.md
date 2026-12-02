@@ -2,6 +2,9 @@
 
 ## Status
 
+Superseded by [ADR 0027](0027-spectator-credit-wallet.md) (credit wallet
+replaces per-suggestion checkout; this record is historical).
+
 Accepted for opt-in local emulator testing only, implementing issue #31.
 No live payments or production deployment are approved.
 

@@ -14,7 +14,7 @@ import {
   signOutAccount,
   type User,
 } from './live-auth.js';
-import { initializePaidSuggestions } from './suggestions.js';
+import { initializeWalletSuggestions } from './suggestions.js';
 
 function requiredElement<T extends HTMLElement>(id: string): T {
   const element = document.querySelector<T>(`#${id}`);
@@ -23,7 +23,7 @@ function requiredElement<T extends HTMLElement>(id: string): T {
 }
 
 export function initializeAccountUi() {
-  const setPaidSuggestionAccount = initializePaidSuggestions();
+  const setPaidSuggestionAccount = initializeWalletSuggestions();
   const form = requiredElement<HTMLFormElement>('account-form');
   const guestPanel = requiredElement<HTMLElement>('account-guest');
   const suggestionAccountPrompt = requiredElement<HTMLElement>(
@@ -277,7 +277,8 @@ export function initializeAccountUi() {
       renderControl();
       if (payload.isRoot === true) void loadDiagnostics(user, currentRevision);
       balance.textContent = `${accountBalance.availableCredits} available · ${accountBalance.reservedCredits} reserved`;
-      status.textContent = 'Free, non-transferable credits';
+      status.textContent =
+        'Non-transferable test credits (see wallet in Suggestions)';
     } catch (error) {
       if (currentRevision !== revision) return;
       console.error('Account balance unavailable:', error);
@@ -304,7 +305,7 @@ export function initializeAccountUi() {
     if (!user) {
       guestPanel.hidden = false;
       signedInPanel.hidden = true;
-      status.textContent = 'Sign in to receive free participation credits.';
+      status.textContent = 'Sign in to use a spectator credit wallet.';
       return;
     }
 

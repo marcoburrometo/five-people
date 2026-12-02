@@ -7,13 +7,13 @@ import {
   CreditHoldRequestSchema,
   type CreditOperationResult,
   CreditOperationResultSchema,
+  type WalletTransaction,
+  WalletTransactionSchema,
 } from '@five-people/contracts';
 import type { Firestore } from 'firebase-admin/firestore';
 import { z } from 'zod';
 
-export const INITIAL_CREDIT_GRANT = 1_000;
-
-const StoredAccountSchema = z
+export const StoredAccountSchema = z
   .object({
     availableCredits: z
       .number()
@@ -30,7 +30,7 @@ const StoredAccountSchema = z
   })
   .strict();
 
-const StoredReservationSchema = z
+export const StoredReservationSchema = z
   .object({
     amount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     status: z.enum(['held', 'released', 'captured']),
@@ -39,15 +39,31 @@ const StoredReservationSchema = z
   })
   .strict();
 
-const StoredOperationSchema = z
+export const StoredOperationSchema = z
   .object({
     idempotencyKey: z.string(),
-    action: z.enum(['grant', 'hold', 'release', 'capture']),
+    action: z.enum(['grant', 'topup', 'hold', 'release', 'capture']),
     amount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     reservationId: z.string().nullable(),
+    reference: z.string().min(1).max(256).optional(),
     createdAt: z.string().datetime(),
   })
   .strict();
+
+const StoredLedgerEntrySchema = StoredOperationSchema.extend({
+  availableDelta: z.number().int(),
+  reservedDelta: z.number().int(),
+}).strict();
+
+function transactionKind(
+  entry: z.infer<typeof StoredLedgerEntrySchema>,
+): WalletTransaction['kind'] {
+  if (entry.action === 'grant' || entry.action === 'topup') return entry.action;
+  if (entry.reference?.startsWith('suggestion:')) {
+    return `suggestion-${entry.action}` as WalletTransaction['kind'];
+  }
+  return 'other';
+}
 
 export type CreditLedgerErrorCode =
   | 'insufficient-credits'
@@ -66,14 +82,14 @@ export class CreditLedgerError extends Error {
   }
 }
 
-function documentId(value: string, label: string): string {
+export function documentId(value: string, label: string): string {
   if (!value) {
     throw new TypeError(`${label} must be a non-empty string`);
   }
   return encodeURIComponent(value);
 }
 
-function balanceFromStoredAccount(value: unknown): CreditBalance {
+export function balanceFromStoredAccount(value: unknown): CreditBalance {
   const account = StoredAccountSchema.parse(value);
   return CreditBalanceSchema.parse({
     availableCredits: account.availableCredits,
@@ -82,27 +98,57 @@ function balanceFromStoredAccount(value: unknown): CreditBalance {
   });
 }
 
-function toStoredOperation(
+export function toStoredOperation(
   idempotencyKey: string,
   action: z.infer<typeof StoredOperationSchema>['action'],
   amount: number,
   reservationId: string | null,
   createdAt: string,
+  reference?: string,
 ) {
   return StoredOperationSchema.parse({
     idempotencyKey,
     action,
     amount,
     reservationId,
+    ...(reference === undefined ? {} : { reference }),
     createdAt,
   });
 }
 
 export class FirestoreCreditLedger {
   private readonly firestore: Firestore;
+  private readonly initialGrant: number;
 
-  constructor(firestore: Firestore) {
+  constructor(firestore: Firestore, options: { initialGrant?: number } = {}) {
+    const initialGrant = options.initialGrant ?? 0;
+    if (!Number.isSafeInteger(initialGrant) || initialGrant < 0) {
+      throw new TypeError('Initial grant must be a nonnegative integer');
+    }
     this.firestore = firestore;
+    this.initialGrant = initialGrant;
+  }
+
+  async history(userId: string, limit = 50): Promise<WalletTransaction[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new TypeError('History limit must be between 1 and 100');
+    }
+    const snapshot = await this.accountRef(userId)
+      .collection('ledger')
+      .orderBy('createdAt', 'desc')
+      .limit(limit)
+      .get();
+    return snapshot.docs.map((entry) => {
+      const stored = StoredLedgerEntrySchema.parse(entry.data());
+      return WalletTransactionSchema.parse({
+        id: entry.id,
+        kind: transactionKind(stored),
+        amount: stored.amount,
+        availableDelta: stored.availableDelta,
+        reservedDelta: stored.reservedDelta,
+        createdAt: stored.createdAt,
+      });
+    });
   }
 
   async getOrCreateAccount(
@@ -131,33 +177,27 @@ export class FirestoreCreditLedger {
       }
 
       const account = {
-        availableCredits: INITIAL_CREDIT_GRANT,
+        availableCredits: this.initialGrant,
         reservedCredits: 0,
         createdAt: timestamp,
         updatedAt: timestamp,
       };
       transaction.create(accountRef, account);
-      transaction.create(
-        operationRef,
-        toStoredOperation(
+      if (this.initialGrant > 0) {
+        const grant = toStoredOperation(
           'initial-grant',
           'grant',
-          INITIAL_CREDIT_GRANT,
+          this.initialGrant,
           null,
           timestamp,
-        ),
-      );
-      transaction.create(ledgerRef, {
-        ...toStoredOperation(
-          'initial-grant',
-          'grant',
-          INITIAL_CREDIT_GRANT,
-          null,
-          timestamp,
-        ),
-        availableDelta: INITIAL_CREDIT_GRANT,
-        reservedDelta: 0,
-      });
+        );
+        transaction.create(operationRef, grant);
+        transaction.create(ledgerRef, {
+          ...grant,
+          availableDelta: this.initialGrant,
+          reservedDelta: 0,
+        });
+      }
       return balanceFromStoredAccount(account);
     });
   }
@@ -350,7 +390,7 @@ export class FirestoreCreditLedger {
     });
   }
 
-  private accountRef(userId: string) {
+  accountRef(userId: string) {
     return this.firestore
       .collection('accounts')
       .doc(documentId(userId, 'User ID'));

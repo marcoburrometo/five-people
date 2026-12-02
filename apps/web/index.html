@@ -149,22 +149,28 @@
           <p id="root-status" role="status"></p>
         </section>
         <section id="paid-suggestions" hidden aria-labelledby="paid-suggestions-heading">
-          <h3 id="paid-suggestions-heading">Spectator suggestion (test only)</h3>
-          <p id="paid-suggestion-price"></p>
+          <h3 id="paid-suggestions-heading">Spectator wallet (test only)</h3>
+          <p id="wallet-summary"></p>
+          <div id="wallet-packs" role="group" aria-label="Test credit top-ups"></div>
+          <p id="wallet-topup-status" role="status"></p>
+          <a id="wallet-checkout" hidden rel="noreferrer">Open Stripe test Checkout</a>
+          <details>
+            <summary>Wallet history</summary>
+            <ol id="wallet-history" aria-label="Wallet transactions"></ol>
+          </details>
           <p>AI-moderated fictional text: humor, light flirting, innuendo and non-graphic conflict are welcome. No explicit sex, graphic violence, hate, targeted harassment, personal data, self-harm or real-world harm instructions. AI moderation can make mistakes.</p>
-          <p>Approved pending and applied text is public. Text is sent to Google for moderation and, if enabled, simulation. Use only fictional test data. Characters respond independently; unfinished suggestions remain pending after a root restart. Never enter real card details.</p>
+          <p>Credits are held when a moderated suggestion is queued, spent only when it is applied to the story, and returned in full if it is discarded. Approved pending and applied text is public. Text is sent to Google for moderation and, if enabled, simulation. Use only fictional test data. Never enter real card details.</p>
           <form id="paid-suggestion-form">
             <label for="paid-suggestion-text">One story suggestion</label>
             <textarea id="paid-suggestion-text" maxlength="500" required></textarea>
-            <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Moderate and prepare test Checkout</button>
+            <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Moderate and spend credits</button>
           </form>
           <p id="paid-suggestion-status" role="status"></p>
-          <a id="paid-suggestion-checkout" hidden rel="noreferrer">Open Stripe test Checkout for this suggestion</a>
-          <button id="paid-suggestion-new" type="button" disabled>Start another suggestion (separate test purchase)</button>
+          <button id="paid-suggestion-new" type="button" disabled>Write another suggestion</button>
         </section>
         <section class="suggestion-queue" aria-labelledby="suggestion-queue-heading">
         <h3 id="suggestion-queue-heading">Suggestion queue</h3>
-        <p>Root and verified paid test suggestions are applied in order, at least 30 seconds apart. Their text stays public in the episode history. Characters may react in their own way.</p>
+        <p>Root and credit-funded test suggestions are applied in order, at least 30 seconds apart. Their text stays public in the episode history. Characters may react in their own way.</p>
         <p id="suggestions-status" role="status">Loading queue...</p>
         <ol id="suggestions-list" aria-label="Pending suggestions"></ol>
         <h3>Recent suggestion responses</h3>
@@ -245,7 +251,7 @@
             </form>
           </div>
           <p id="account-status" role="status">
-            Sign in to receive free participation credits.
+            Sign in to use a spectator credit wallet.
           </p>
         </section>
       </div>

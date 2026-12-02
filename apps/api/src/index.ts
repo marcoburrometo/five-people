@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   FirestoreCreditLedger,
   FirestoreSimulationRepository,
-  FirestoreSuggestionPayments,
+  FirestoreWallet,
   initializeFirebaseAdmin,
   initializeFirebaseAdminAuth,
 } from '@five-people/database';
@@ -22,11 +22,11 @@ import {
 } from './root-api.ts';
 import { createRootDiagnostics } from './root-diagnostics.ts';
 import {
-  createStripeSuggestionProvider,
-  stripeSuggestionSettings,
-} from './stripe-suggestions.ts';
-import { createSuggestionApi } from './suggestion-api.ts';
+  createStripeWalletProvider,
+  stripeWalletSettings,
+} from './stripe-wallet.ts';
 import { createSuggestionModerator } from './suggestion-moderation.ts';
+import { createWalletApi } from './wallet-api.ts';
 
 process.env.FIRESTORE_EMULATOR_HOST = localEmulatorHost(
   process.env.LIVE_FIRESTORE_EMULATOR_PORT ?? '8180',
@@ -81,7 +81,7 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, {
 });
 app.useBodyParser('json', { limit: '16kb' });
 const auth = initializeFirebaseAdminAuth(projectId);
-const paymentSettings = stripeSuggestionSettings(process.env);
+const paymentSettings = stripeWalletSettings(process.env);
 const moderationModel =
   process.env.SUGGESTION_MODERATION_MODEL?.trim() ||
   process.env.GEMINI_MODEL?.trim();
@@ -134,21 +134,34 @@ const moderator =
         },
       )
     : undefined;
+let walletSweep: ReturnType<typeof setInterval> | undefined;
 if (paymentSettings) {
+  const wallet = new FirestoreWallet(firestore, credits);
   app.use(
-    createSuggestionApi(
+    createWalletApi(
       auth,
-      new FirestoreSuggestionPayments(firestore),
-      createStripeSuggestionProvider(paymentSettings),
+      wallet,
+      credits,
+      createStripeWalletProvider(paymentSettings),
       moderator ??
         (async () => {
           throw new Error('Suggestion moderation unavailable');
         }),
-      { amount: paymentSettings.amount, currency: paymentSettings.currency },
+      {
+        currency: paymentSettings.currency,
+        suggestionCost: paymentSettings.suggestionCost,
+        packs: paymentSettings.packs,
+      },
       localRootSettings,
       clock,
     ),
   );
+  // Settles held suggestion credits even when the owner is not polling.
+  walletSweep = setInterval(() => {
+    wallet.settlePending().catch(() => {
+      console.error('Wallet settlement sweep failed; it will retry.');
+    });
+  }, 5000);
 }
 app.use(createAccountApi(auth, credits, true));
 app.use(
@@ -296,6 +309,7 @@ const timer = setInterval(tick, settings.tickMs);
 const shutdown = async () => {
   shuttingDown = true;
   clearInterval(timer);
+  if (walletSweep) clearInterval(walletSweep);
   for (const socket of sockets.clients) socket.terminate();
   sockets.close();
   await room.setViewersPresent(false);
