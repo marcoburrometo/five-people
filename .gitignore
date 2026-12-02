@@ -3,3 +3,9 @@ node_modules/
 dist/
 .next/
 coverage/
+.env*
+!.env.example
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

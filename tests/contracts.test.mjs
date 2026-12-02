@@ -4,8 +4,10 @@ import {
   AgentActionSchema,
   PrivateSnapshotSchema,
   PublicSnapshotSchema,
+  PublicWorldEventSchema,
   toPrivateSnapshot,
   toPublicSnapshot,
+  toPublicWorldEvent,
   validateActionCommand,
   WorldEventLogSchema,
   WorldStateSchema,
@@ -179,4 +181,29 @@ test('event log requires contiguous ordered events for one episode', () => {
     ]).success,
     false,
   );
+});
+
+test('public event projection hides whisper text and its recipient', () => {
+  const whisper = {
+    version: 1,
+    episodeId: 'episode-1',
+    eventId: 'event-whisper',
+    sequence: 1,
+    occurredAt: timestamp,
+    type: 'action.applied',
+    payload: {
+      agentId: 'agent-1',
+      action: {
+        type: 'WHISPER',
+        targetAgentId: 'agent-2',
+        text: 'Keep this secret',
+      },
+    },
+  };
+
+  const publicEvent = toPublicWorldEvent(whisper);
+  assert.equal(PublicWorldEventSchema.safeParse(publicEvent).success, true);
+  assert.equal(publicEvent.type, 'agent.action_hidden');
+  assert.equal(JSON.stringify(publicEvent).includes('Keep this secret'), false);
+  assert.equal(JSON.stringify(publicEvent).includes('agent-2'), false);
 });

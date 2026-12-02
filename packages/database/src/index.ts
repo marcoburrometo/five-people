@@ -18,10 +18,16 @@ export interface SimulationCheckpoint<State extends SequencedState> {
 export interface SimulationRepository<
   State extends SequencedState,
   Event extends SequencedEvent,
-> {
+> extends SimulationReader<State, Event> {
   appendEvent(event: Event): Promise<boolean>;
-  readEventsAfter(episodeId: string, sequence: number): Promise<Event[]>;
   saveCheckpoint(checkpoint: SimulationCheckpoint<State>): Promise<void>;
+}
+
+export interface SimulationReader<
+  State extends SequencedState,
+  Event extends SequencedEvent,
+> {
+  readEventsAfter(episodeId: string, sequence: number): Promise<Event[]>;
   loadCheckpoint(
     episodeId: string,
   ): Promise<SimulationCheckpoint<State> | undefined>;
@@ -191,7 +197,7 @@ export async function restoreFromRepository<
   State extends SequencedState,
   Event extends SequencedEvent,
 >(
-  repository: SimulationRepository<State, Event>,
+  repository: SimulationReader<State, Event>,
   episodeId: string,
   initialState: State,
   replay: (state: State, events: readonly Event[]) => State,
@@ -206,3 +212,12 @@ export async function restoreFromRepository<
   const events = await repository.readEventsAfter(episodeId, state.sequence);
   return replay(clone(state), events);
 }
+
+export {
+  type FencedSimulationRepository,
+  FirestoreSimulationRepository,
+  initializeFirebaseAdmin,
+  initializeFirebaseAdminApp,
+  initializeFirebaseAdminAuth,
+  type WorkerLease,
+} from './firebase.ts';
