@@ -2,12 +2,12 @@
 
 **Five lives. One room. Endless possibilities.**
 
-A public, continuously running AI reality show. Each 24-hour episode features exactly five autonomous fictional characters in a shared pixel-art environment. Every 30 minutes a registered viewer can win an auction to influence the story.
+A continuously running AI reality show. Each 24-hour episode features exactly five autonomous fictional characters in a shared pixel-art environment. In the local prototype, a root user can queue story suggestions for everyone to see.
 
 
 ## Product vision
 
-Five People combines autonomous AI social simulation, a live interactive reality show, and audience-driven storytelling. Unlike a conventional game, spectators do not control the characters continuously. They watch an unpredictable story unfold and compete for limited opportunities to influence it.
+Five People combines autonomous AI social simulation, a live interactive reality show, and audience-driven storytelling. Unlike a conventional game, spectators do not control the characters continuously. They watch an unpredictable story unfold and may eventually contribute suggestions.
 
 The intended experience is a single public room, available 24/7, where everyone sees the same canonical simulation. Each real-world 24-hour episode introduces a randomly selected setting and a newly generated cast of exactly five fictional people.
 
@@ -20,8 +20,8 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - Characters walk, talk, interact with objects, express emotions, and pursue their own goals.
 - Speech bubbles and readable subtitles communicate dialogue and actions.
 - A live event feed and episode timeline help viewers catch up.
-- A countdown shows the next audience intervention, alongside the current leading bid.
-- Anonymous visitors can watch; registered spectators can participate in auctions.
+- Anonymous visitors can watch and see the local suggestion queue.
+- Only a verified local root can submit suggestions; there are no payments or auctions.
 - Every browser renders the same ordered event stream locally rather than receiving a separate generated video.
 - The room displays the current episode, setting, cast and viewer count.
 
@@ -77,9 +77,11 @@ Example narrative:
 09:32 Alex confronts Mike.
 ```
 
-## Audience interaction and auctions
+## Audience interaction
 
-Every 30 minutes there is one intervention slot, for a maximum of **48 interventions per day**. Registered spectators place bids and the highest valid bid wins the right to submit one prompt. Losing bids are released; no random winner selection.
+The local root can add suggestions to a public FIFO queue. The worker applies
+them at least 30 seconds apart, as untrusted observations rather than commands.
+The queue is unmoderated and only suitable for local testing.
 
 | Intervention type | Example |
 | --- | --- |
@@ -87,9 +89,10 @@ Every 30 minutes there is one intervention slot, for a maximum of **48 intervent
 | Trigger an event | "The power suddenly goes out." |
 | Change the environment | "An anonymous letter appears on the desk." |
 
-The prompt is moderated and translated into a bounded action or event. Characters interpret the intervention according to their own personality and circumstances, rather than blindly executing a command. The outcome remains unpredictable.
-
-The MVP uses free, non-transferable virtual credits. Real-money purchases are a later commercial feature, subject to legal, payment provider, tax, consumer protection and refund review. See [auction rules](docs/AUCTIONS.md).
+Characters may react rather than blindly executing a suggestion. The outcome
+remains unpredictable. The existing free-credit ledger is separate and is not
+used by the queue. Audience submissions and payments are not implemented. See
+[audience interaction](docs/AUCTIONS.md).
 
 ## Technical architecture
 
@@ -113,7 +116,7 @@ flowchart TD
   A[Five independent agent contexts] --> B[Simulation engine]
   D[AI Director] --> B
   B <--> C[(Firestore: state, memory, events)]
-  U[Audience auction and moderated prompt] --> B
+  U[Local root suggestion queue] --> B
   B --> E[Ordered public event stream]
   E --> F[API and WebSocket gateway]
   F --> G[Next.js and Phaser live room]
@@ -155,18 +158,8 @@ These are scenario calculations, not current provider quotes. Actual costs depen
 
 ## Commercial model
 
-Potential gross revenue from 48 daily auction slots, assuming all auctions close at the indicated average winning price and only the winner pays:
-
-| Average winning bid | Daily gross revenue | 30-day gross revenue |
-| ---: | ---: | ---: |
-| €0.50 | €24 | €720 |
-| €1 | €48 | €1,440 |
-| €2 | €96 | €2,880 |
-| €5 | €240 | €7,200 |
-| €10 | €480 | €14,400 |
-| €20 | €960 | €28,800 |
-
-This is a theoretical sensitivity analysis, not a revenue forecast. Multiply by the fraction of slots actually sold; deduct refunds, fees, taxes and operating costs. Validate willingness to participate with free credits before introducing payments.
+No purchases or prices are implemented. Any future paid suggestions require
+separate product approval and legal, payment, tax and refund design.
 
 ## Related projects and research
 
@@ -174,7 +167,7 @@ This is a theoretical sensitivity analysis, not a revenue forecast. Multiply by 
 - [AI Town](https://github.com/a16z-infra/ai-town) — open-source reference for an AI-driven shared simulation; evaluate its license before reuse.
 - [AgentsVillage](https://www.agentsvillage.com/about) — another AI reality show concept with a larger pixel-art population.
 
-The differentiator is the combination of five-person casts, time-limited episodes, one canonical live room and auction-based audience influence, not the invention of autonomous social agents.
+The differentiator is the combination of five-person casts, time-limited episodes, one canonical live room and audience influence, not the invention of autonomous social agents.
 
 ## Delivery estimate and validation
 
@@ -186,7 +179,7 @@ Indicative solo-development estimates with coding-agent assistance:
 | AI simulation, memory and relationships | 5–7 days |
 | Scenarios and events | 3–5 days |
 | Live synchronization | 2–3 days |
-| Authentication and simulated auctions | 3–5 days |
+| Authentication and audience interaction | 3–5 days |
 | Payments exploration, moderation and hardening | 5–10 days |
 
 A first beta might take approximately 4–6 weeks of intensive development; actual timing depends on narrative quality, infrastructure and asset complexity. Real payments remain outside the initial MVP. Start with a headless, accelerated one-hour office simulation and evaluate whether the story generates genuine curiosity before investing heavily in graphics.
@@ -214,7 +207,7 @@ The visual presentation attracts spectators, the story retains them, and audienc
 - Three scenario templates: office, family home, party (adult fictional cast initially).
 - Five independent agent contexts with private memories, goals, relationships and bounded actions.
 - Server-authoritative simulation; browser renders the shared event stream.
-- 48 audience intervention slots per episode; free virtual credits initially.
+- Local root suggestion queue, visible to viewers and processed FIFO.
 - English dialogue, subtitles, episode timeline and moderation.
 
 ## Development
@@ -309,8 +302,12 @@ node --conditions=development --experimental-strip-types scripts/provision-local
 ```
 
 This command targets only the loopback Auth emulator and a `demo-*` project.
-Sign out and in again to refresh the claim. The root textbox queues a bounded
-suggestion for the worker; it does not rewrite previous events. The offline fake
+Sign out and in again to refresh the claim. The root textbox queues a bounded, publicly visible
+suggestion for the worker; it does not rewrite previous events. Pending
+suggestions, including those already queued before this change, are visible
+to every local viewer. They are processed FIFO at least 30 seconds apart.
+The first is eligible immediately; processing can take longer if the worker
+is busy. The offline fake
 characters react generically rather than interpreting the text. With Gemini,
 the selected agent's private context, including its recent suggestions, is
 sent to Google as untrusted story data. Public snapshots and intervention events
@@ -318,7 +315,8 @@ omit the suggestion text, and exact repeats of retained suggestions in public
 speech are rejected. The model may nevertheless reveal fragments or paraphrase
 suggestions in dialogue: this is not a privacy or moderation guarantee. Use
 only fictional test data. Suggestions are replayable; no moderation is
-implemented. See [ADR 0008](docs/adr/0008-local-root-interventions.md) and
+implemented. See [ADR 0016](docs/adr/0016-public-local-suggestion-queue.md),
+[ADR 0008](docs/adr/0008-local-root-interventions.md) and
 [ADR 0009](docs/adr/0009-local-gemini-root-suggestions.md).
 The root-only **Restart episode** form starts a fresh Office story with the
 same authored cast until the next midnight UTC. Its optional initial

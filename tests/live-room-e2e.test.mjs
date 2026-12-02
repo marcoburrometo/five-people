@@ -137,6 +137,28 @@ test(
       const retry = await submit(root.idToken);
       assert.equal(retry.status, 200);
       assert.equal((await retry.json()).duplicate, true);
+      const secondBody = {
+        idempotencyKey: randomUUID(),
+        text: 'A fictional package arrives.',
+      };
+      const secondSuggestion = await fetch(
+        new URL('/api/root/interventions', api),
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${root.idToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(secondBody),
+        },
+      );
+      assert.equal(secondSuggestion.status, 200);
+      const publicQueue = await fetch(new URL('/api/suggestions/queue', api));
+      assert.equal(publicQueue.status, 200);
+      assert.equal(publicQueue.headers.get('cache-control'), 'no-store');
+      const queue = await publicQueue.json();
+      assert.ok(queue.entries.some((entry) => entry.text === secondBody.text));
+      assert.doesNotMatch(JSON.stringify(queue), /idempotencyKey|userId/);
 
       const previous = await (await fetch(new URL('/api/room', api))).json();
       const streamUrl = new URL('/api/events', api);
@@ -174,6 +196,10 @@ test(
       const current = await (await fetch(new URL('/api/room', api))).json();
       assert.equal(current.episode.id, result.episodeId);
       assert.notEqual(current.episode.id, previous.episode.id);
+      const afterRestart = await (
+        await fetch(new URL('/api/suggestions/queue', api))
+      ).json();
+      assert.equal(afterRestart.entries.length, 0);
       assert.doesNotMatch(
         JSON.stringify(current),
         /new fictional starting suggestion/,

@@ -4,6 +4,9 @@
 
 Accepted for local emulator testing only
 
+The pending queue visibility and timing are superseded by
+[ADR 0016](0016-public-local-suggestion-queue.md).
+
 ## Context
 
 Root spectators need to introduce free-text story suggestions. No prompt

@@ -50,6 +50,7 @@ export function createRootApi(
       userId: string,
       value: unknown,
     ): Promise<{ sequence: number; duplicate: boolean }>;
+    publicSuggestionQueue(): Promise<unknown>;
   },
   settings: Parameters<typeof assertLocalRootEnvironment>[0],
   diagnostics?: RootDiagnostics,
@@ -77,6 +78,19 @@ export function createRootApi(
   ) => {
     const path = new URL(request.originalUrl ?? '/', 'http://localhost')
       .pathname;
+    if (path === '/api/suggestions/queue') {
+      if (request.method?.toUpperCase() !== 'GET')
+        return response.status(405).json({ error: 'Method not allowed' });
+      response.setHeader?.('Cache-Control', 'no-store');
+      try {
+        return response.json(await queue.publicSuggestionQueue());
+      } catch {
+        console.error('Suggestion queue unavailable.');
+        return response
+          .status(503)
+          .json({ error: 'Suggestion queue unavailable' });
+      }
+    }
     if (
       path !== '/api/root/interventions' &&
       path !== '/api/root/diagnostics' &&

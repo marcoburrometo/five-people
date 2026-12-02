@@ -260,6 +260,7 @@ export function initializeAccountUi() {
         if (rootText.value.trim() === request.text) rootForm.reset();
         pending = undefined;
         rootStatus.textContent = 'Suggestion queued for a future event.';
+        window.dispatchEvent(new Event('suggestion-queued'));
       } catch (error) {
         if (revision !== currentRevision) return;
         console.error('Root intervention failed:', error);

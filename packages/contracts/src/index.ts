@@ -561,6 +561,22 @@ export const RootInterventionRequestSchema = z
   })
   .strict();
 
+export const PublicSuggestionQueueSchema = z
+  .object({
+    entries: z
+      .array(
+        z
+          .object({
+            sequence: z.number().int().positive(),
+            text: RootInterventionRequestSchema.shape.text,
+          })
+          .strict(),
+      )
+      .max(100),
+    nextEligibleAt: z.string().datetime().nullable(),
+  })
+  .strict();
+
 export const RootEpisodeRestartRequestSchema = z
   .object({
     idempotencyKey: z.uuid(),

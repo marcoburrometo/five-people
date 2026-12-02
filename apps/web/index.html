@@ -46,9 +46,9 @@
             <form id="root-form">
               <label for="root-text">Local root story suggestion</label>
               <textarea id="root-text" name="text" maxlength="500" required></textarea>
-              <button type="submit">Introduce suggestion</button>
+              <button type="submit">Add to queue</button>
             </form>
-            <p>Local testing only; text is not moderated. If Gemini is enabled, suggestions are sent to Google and generated dialogue may reveal details. The offline provider reacts without interpreting the text.</p>
+            <p>Queued text is visible to everyone and is not moderated. Local testing only; use fictional test data. If Gemini is enabled, suggestions are sent to Google and generated dialogue may reveal details. The offline provider reacts without interpreting the text.</p>
             <p id="root-status" role="status"></p>
             <form id="root-restart-form">
               <h3>Restart episode</h3>
@@ -73,6 +73,12 @@
           <ol id="history-list" aria-label="Public episode events"></ol>
         </section>
       </div>
+      <section class="suggestions" aria-labelledby="suggestions-heading">
+        <h2 id="suggestions-heading">Suggestion queue</h2>
+        <p>Root suggestions are applied in order, at least 30 seconds apart. Characters may react in their own way.</p>
+        <p id="suggestions-status" role="status">Loading queue...</p>
+        <ol id="suggestions-list" aria-label="Pending suggestions"></ol>
+      </section>
       <section class="cast" aria-labelledby="cast-heading">
         <h2 id="cast-heading">Meet the characters</h2>
         <p>Hover, focus or select a character to see their story.</p>

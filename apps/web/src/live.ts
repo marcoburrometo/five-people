@@ -1,5 +1,6 @@
 import {
   PublicRoomSchema,
+  PublicSuggestionQueueSchema,
   PublicWorldEventSchema,
 } from '@five-people/contracts';
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
@@ -17,6 +18,57 @@ import {
 import './live.css';
 
 initializeAccountUi();
+const suggestionList =
+  document.querySelector<HTMLOListElement>('#suggestions-list');
+const suggestionStatus = document.querySelector<HTMLElement>(
+  '#suggestions-status',
+);
+if (!suggestionList || !suggestionStatus)
+  throw new Error('Suggestion queue elements are missing');
+const queueList = suggestionList;
+const queueStatus = suggestionStatus;
+let queueLoading = false;
+async function refreshSuggestions() {
+  if (queueLoading) return;
+  queueLoading = true;
+  try {
+    const response = await fetch('/api/suggestions/queue', {
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`Queue HTTP ${response.status}`);
+    const queue = PublicSuggestionQueueSchema.parse(await response.json());
+    const fragment = document.createDocumentFragment();
+    for (const [index, entry] of queue.entries.entries()) {
+      const item = document.createElement('li');
+      const position = document.createElement('strong');
+      position.textContent = index === 0 ? 'Next' : `#${index + 1}`;
+      const text = document.createElement('span');
+      text.textContent = entry.text;
+      item.append(position, text);
+      fragment.append(item);
+    }
+    queueList.replaceChildren(fragment);
+    if (queue.entries.length === 0) {
+      queueStatus.textContent = 'No suggestions waiting.';
+    } else if (
+      queue.nextEligibleAt &&
+      Date.parse(queue.nextEligibleAt) > Date.now()
+    ) {
+      queueStatus.textContent = `${queue.entries.length} waiting · next eligible after ${new Date(queue.nextEligibleAt).toLocaleTimeString()}`;
+    } else {
+      queueStatus.textContent = `${queue.entries.length} waiting · next eligible now`;
+    }
+  } catch (error) {
+    console.error('Suggestion queue unavailable:', error);
+    queueList.replaceChildren();
+    queueStatus.textContent = 'Queue unavailable; retrying...';
+  } finally {
+    queueLoading = false;
+  }
+}
+window.addEventListener('suggestion-queued', () => void refreshSuggestions());
+void refreshSuggestions();
+setInterval(() => void refreshSuggestions(), 2000);
 const parent = document.querySelector<HTMLElement>('#room');
 const episodeLabel = document.querySelector<HTMLElement>('#episode');
 const status = document.querySelector<HTMLElement>('#status');

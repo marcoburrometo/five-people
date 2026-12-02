@@ -4,6 +4,7 @@ import {
   PublicEpisodeSchema,
   type PublicSnapshot,
   PublicSnapshotSchema,
+  PublicSuggestionQueueSchema,
   type PublicWorldEvent,
   PublicWorldEventSchema,
   type RootEpisodeRestartRequest,
@@ -26,6 +27,7 @@ const QueueStateSchema = z
   .object({
     lastEnqueued: z.number().int().nonnegative(),
     lastApplied: z.number().int().nonnegative(),
+    lastAppliedAt: z.number().int().nonnegative().optional(),
   })
   .strict()
   .refine((state) => state.lastApplied <= state.lastEnqueued);
@@ -36,6 +38,7 @@ const QueuedInterventionSchema = RootInterventionRequestSchema.extend({
 }).strict();
 export type QueuedIntervention = z.infer<typeof QueuedInterventionSchema>;
 type PublicEpisode = z.infer<typeof PublicEpisodeSchema>;
+const SUGGESTION_INTERVAL_MS = 30_000;
 
 const ActiveEpisodeSchema = z.object({ episode: PublicEpisodeSchema }).strict();
 const RestartOperationSchema = RootEpisodeRestartRequestSchema.extend({
@@ -542,11 +545,16 @@ export class FirestoreSimulationRepository
         const entry = QueuedInterventionSchema.parse(entrySnapshot?.data());
         if (
           queue.lastApplied + 1 !== intervention.sequence ||
-          !structurallyEqual(entry, intervention)
+          !structurallyEqual(entry, intervention) ||
+          (queue.lastAppliedAt !== undefined &&
+            now < queue.lastAppliedAt + SUGGESTION_INTERVAL_MS)
         ) {
-          throw new Error('Intervention queue cursor or entry changed');
+          throw new Error('Intervention queue cursor, entry or timing changed');
         }
-        transaction.update(queueRef, { lastApplied: intervention.sequence });
+        transaction.update(queueRef, {
+          lastApplied: intervention.sequence,
+          lastAppliedAt: now,
+        });
       }
 
       const latestSequence = episodeSnapshot.data()?.latestSequence ?? 0;
@@ -636,7 +644,11 @@ export class FirestoreSimulationRepository
     });
   }
 
-  async nextRootIntervention(): Promise<QueuedIntervention | undefined> {
+  async nextRootIntervention(
+    now = Date.now(),
+  ): Promise<QueuedIntervention | undefined> {
+    if (!Number.isSafeInteger(now) || now < 0)
+      throw new TypeError('Invalid current time');
     const queueRef = this.firestore
       .collection('rootInterventionQueue')
       .doc('state');
@@ -644,11 +656,57 @@ export class FirestoreSimulationRepository
     if (!snapshot.exists) return undefined;
     const queue = QueueStateSchema.parse(snapshot.data());
     if (queue.lastApplied === queue.lastEnqueued) return undefined;
+    if (
+      queue.lastAppliedAt !== undefined &&
+      now < queue.lastAppliedAt + SUGGESTION_INTERVAL_MS
+    )
+      return undefined;
     const entry = await queueRef
       .collection('entries')
       .doc(checkpointId(queue.lastApplied + 1))
       .get();
     return QueuedInterventionSchema.parse(entry.data());
+  }
+
+  async publicSuggestionQueue() {
+    const queueRef = this.firestore
+      .collection('rootInterventionQueue')
+      .doc('state');
+    return this.firestore.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(queueRef);
+      if (!snapshot.exists)
+        return PublicSuggestionQueueSchema.parse({
+          entries: [],
+          nextEligibleAt: null,
+        });
+      const queue = QueueStateSchema.parse(snapshot.data());
+      if (queue.lastEnqueued - queue.lastApplied > 100)
+        throw new Error('Intervention queue exceeds its limit');
+      const refs = [];
+      for (
+        let sequence = queue.lastApplied + 1;
+        sequence <= queue.lastEnqueued;
+        sequence += 1
+      ) {
+        refs.push(queueRef.collection('entries').doc(checkpointId(sequence)));
+      }
+      const documents = refs.length ? await transaction.getAll(...refs) : [];
+      const entries = documents.map((document, index) => {
+        const entry = QueuedInterventionSchema.parse(document.data());
+        if (entry.sequence !== queue.lastApplied + index + 1)
+          throw new Error('Intervention queue sequence mismatch');
+        return { sequence: entry.sequence, text: entry.text };
+      });
+      return PublicSuggestionQueueSchema.parse({
+        entries,
+        nextEligibleAt:
+          queue.lastAppliedAt === undefined
+            ? null
+            : new Date(
+                queue.lastAppliedAt + SUGGESTION_INTERVAL_MS,
+              ).toISOString(),
+      });
+    });
   }
 
   async readEventsAfter(

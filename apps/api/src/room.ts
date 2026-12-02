@@ -242,7 +242,9 @@ export class LiveRoom {
           );
         }
         const intervention = this.rootInterventions
-          ? await this.repository.nextRootIntervention()
+          ? await this.repository.nextRootIntervention(
+              this.clock.now().getTime(),
+            )
           : undefined;
         if (intervention) {
           const current = this.clock.now();

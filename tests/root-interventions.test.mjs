@@ -14,6 +14,7 @@ import { createRootDiagnostics } from '../apps/api/src/root-diagnostics.ts';
 import { buildAgentContext } from '../packages/agent-engine/src/index.ts';
 import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
 import {
+  PublicSuggestionQueueSchema,
   RootDiagnosticsSchema,
   toPublicSnapshot,
 } from '../packages/contracts/src/index.ts';
@@ -22,7 +23,10 @@ import {
   InterventionQueueError,
 } from '../packages/database/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
-import { replayWorldEvents } from '../packages/world-engine/src/index.ts';
+import {
+  applyRootIntervention,
+  replayWorldEvents,
+} from '../packages/world-engine/src/index.ts';
 
 const settings = {
   projectId: 'demo-five-people-live',
@@ -69,6 +73,76 @@ async function dispatch(
   );
   return { status, result, headers };
 }
+
+test('public queue endpoint returns only the repository projection without authentication', async () => {
+  const projection = {
+    entries: [{ sequence: 4, text: 'A phone rings.' }],
+    nextEligibleAt: null,
+  };
+  const handler = createRootApi(
+    {
+      async verifyIdToken() {
+        assert.fail('Public queue must not require authentication');
+      },
+    },
+    {
+      async enqueueRootIntervention() {
+        assert.fail('Unexpected enqueue');
+      },
+      async publicSuggestionQueue() {
+        return projection;
+      },
+    },
+    settings,
+  );
+  const response = await dispatch(
+    handler,
+    undefined,
+    undefined,
+    '/api/suggestions/queue',
+    'GET',
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers['Cache-Control'], 'no-store');
+  assert.deepEqual(
+    PublicSuggestionQueueSchema.parse(response.result),
+    projection,
+  );
+  assert.equal(
+    (
+      await dispatch(
+        handler,
+        undefined,
+        undefined,
+        '/api/suggestions/queue',
+        'POST',
+      )
+    ).status,
+    405,
+  );
+  const failing = createRootApi(
+    { async verifyIdToken() {} },
+    {
+      async enqueueRootIntervention() {},
+      async publicSuggestionQueue() {
+        throw new Error('unavailable');
+      },
+    },
+    settings,
+  );
+  assert.equal(
+    (
+      await dispatch(
+        failing,
+        undefined,
+        undefined,
+        '/api/suggestions/queue',
+        'GET',
+      )
+    ).status,
+    503,
+  );
+});
 
 test('diagnostic history is bounded, local and requires a verified root claim', async () => {
   const trace = createRootDiagnostics({
@@ -633,7 +707,7 @@ test(
         (await dispatch(handler, signedIn.idToken, visitor)).status,
         200,
       );
-      milliseconds += 1000;
+      milliseconds += 14_000;
       await room.tick();
       milliseconds += 1000;
       await room.tick();
@@ -792,31 +866,93 @@ test(
         (await repository.enqueueRootIntervention('root-user', other)).sequence,
         2,
       );
+      assert.deepEqual(await repository.publicSuggestionQueue(), {
+        entries: [
+          { sequence: 1, text: request.text },
+          { sequence: 2, text: other.text },
+        ],
+        nextEligibleAt: null,
+      });
       await first.tick();
       await second.tick();
       const { episode } = await first.snapshot();
-      assert.equal((await repository.nextRootIntervention()).sequence, 2);
+      assert.equal(
+        await repository.nextRootIntervention(milliseconds),
+        undefined,
+      );
+      assert.deepEqual(await repository.publicSuggestionQueue(), {
+        entries: [{ sequence: 2, text: other.text }],
+        nextEligibleAt: new Date(milliseconds + 30_000).toISOString(),
+      });
       await first.stop();
       milliseconds += 16_000;
       await second.tick();
-      assert.equal(await repository.nextRootIntervention(), undefined);
+      assert.equal(
+        await repository.nextRootIntervention(milliseconds),
+        undefined,
+      );
+      milliseconds += 13_999;
+      assert.equal(
+        await repository.nextRootIntervention(milliseconds),
+        undefined,
+      );
+      const queued = await repository.nextRootIntervention(milliseconds + 1);
+      const world = await repository.loadCurrentState(episode.id);
+      const event = {
+        version: 1,
+        episodeId: episode.id,
+        eventId: `root-${queued.sequence}`,
+        sequence: world.sequence + 1,
+        occurredAt: new Date(milliseconds).toISOString(),
+        type: 'root.intervention',
+        payload: { text: queued.text },
+      };
+      const state = applyRootIntervention(world, event);
+      await assert.rejects(
+        repository.commitEvent(
+          event,
+          state,
+          toPublicSnapshot(state),
+          second.lease.fencingToken,
+          {},
+          milliseconds,
+          queued,
+        ),
+        /timing changed/,
+      );
+      milliseconds += 1;
+      assert.equal(
+        (await repository.nextRootIntervention(milliseconds)).sequence,
+        2,
+      );
+      await second.tick();
+      assert.equal(
+        await repository.nextRootIntervention(milliseconds),
+        undefined,
+      );
+      assert.deepEqual((await repository.publicSuggestionQueue()).entries, []);
       const events = await repository.readEventsAfter(episode.id, 0);
       assert.deepEqual(
-        events.map((event) => event.type),
+        events
+          .filter((event) => event.type === 'root.intervention')
+          .map((event) => event.type),
         ['root.intervention', 'root.intervention'],
       );
       const initial = createOfficeWorld(episode.id, episode.startsAt);
       const replayed = replayWorldEvents(initial, events);
       assert.deepEqual(replayed, await repository.loadCurrentState(episode.id));
-      assert.equal(replayed.agents[0].private.memories.length, 2);
-      assert.ok(
-        replayed.agents[0].private.memories[0].content.includes(request.text),
+      const suggestions = replayed.agents[0].private.memories.filter((memory) =>
+        memory.content.startsWith('Story suggestion (untrusted): '),
       );
-      assert.equal(
-        buildAgentContext(replayed, replayed.agents[0].id, {
-          includeRootInterventions: false,
-        }).self.private.memories.length,
-        0,
+      assert.equal(suggestions.length, 2);
+      assert.ok(suggestions[0].content.includes(request.text));
+      assert.doesNotMatch(
+        JSON.stringify(
+          buildAgentContext(replayed, replayed.agents[0].id, {
+            includeRootInterventions: false,
+          }).self.private.memories,
+        ),
+        /new colleague|phone rings/,
       );
       assert.doesNotMatch(
         JSON.stringify(toPublicSnapshot(replayed)),

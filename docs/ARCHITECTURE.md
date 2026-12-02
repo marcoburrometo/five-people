@@ -2,7 +2,7 @@
 
 ## Monorepo
 - apps/web: Next.js, Phaser client, public room, audience UI
-- apps/api: NestJS, authentication, snapshots, auction commands, WebSocket gateway
+- apps/api: NestJS, authentication, snapshots, local suggestion queue, WebSocket gateway
 - apps/simulation: durable worker and episode scheduler
 - packages/contracts: Zod schemas, events, DTOs
 - packages/world-engine: pure state reducer, actions, clock, rules
@@ -37,6 +37,12 @@ ledger are updated together in Firestore transactions; direct client access is
 denied by the default security rules. The isolated local live-room setup uses
 both Auth and Firestore emulators. See
 [ADR 0006](adr/0006-authentication-and-credit-ledger.md).
+
+The local root submits unmoderated suggestions to a durable FIFO queue. A
+local-only anonymous projection exposes pending text, while the fenced worker
+commits suggestions at least 30 seconds apart. The queue is separate from the
+credit ledger and has no payment integration. See
+[ADR 0016](adr/0016-public-local-suggestion-queue.md).
 
 ## Deployment
 Local development uses in-memory adapters and Firebase emulator. Production candidates: Firebase Auth/Firestore, Cloud Run API and a continuously allocated worker with explicit restart/lease recovery, Firebase Hosting or Next.js-compatible hosting. Benchmark WebSocket fan-out; use shared pub/sub when scaling gateway replicas. Secrets via managed secret storage. No reliance on request-scoped background execution.
