@@ -56,7 +56,10 @@ export type SimulationAction =
   | { type: 'WAIT'; seconds: number }
   | { type: 'SIT'; objectId: string }
   | { type: 'SLEEP' }
-  | { type: 'REACT'; reaction: 'happy' | 'sad' | 'angry' | 'surprised' | 'neutral' };
+  | {
+      type: 'REACT';
+      reaction: 'happy' | 'sad' | 'angry' | 'surprised' | 'neutral';
+    };
 
 export interface ActionCommand {
   agentId: string;
@@ -115,6 +118,20 @@ function hasKeys(value: Record<string, unknown>, keys: string[]) {
   );
 }
 
+function isBoundedString(
+  value: unknown,
+  min: number,
+  max: number,
+): value is string {
+  return (
+    typeof value === 'string' && value.length >= min && value.length <= max
+  );
+}
+
+function isContractId(value: unknown): value is string {
+  return isBoundedString(value, 1, 64) && /^[\w-]+$/.test(value);
+}
+
 function isPosition(value: unknown): value is Position {
   return (
     isRecord(value) &&
@@ -131,18 +148,37 @@ function isInsideMap(position: Position, world: SimulationWorld) {
 }
 
 function isValidWorld(value: unknown): value is SimulationWorld {
-  if (!isRecord(value) || value.version !== 1 || !isRecord(value.map)) {
+  if (
+    !isRecord(value) ||
+    !hasKeys(value, [
+      'version',
+      'episodeId',
+      'sequence',
+      'updatedAt',
+      'map',
+      'agents',
+      'objects',
+    ]) ||
+    value.version !== 1 ||
+    !isRecord(value.map) ||
+    !hasKeys(value.map, ['id', 'width', 'height'])
+  ) {
     return false;
   }
   const world = value as unknown as SimulationWorld;
   if (
-    typeof world.episodeId !== 'string' ||
-    !Number.isInteger(world.sequence) ||
+    !isBoundedString(world.episodeId, 1, 128) ||
+    !Number.isSafeInteger(world.sequence) ||
+    world.sequence < 0 ||
     typeof world.updatedAt !== 'string' ||
+    !Number.isFinite(Date.parse(world.updatedAt)) ||
+    !isBoundedString(world.map.id, 1, 64) ||
     !Number.isInteger(world.map.width) ||
     !Number.isInteger(world.map.height) ||
     world.map.width < 1 ||
+    world.map.width > 256 ||
     world.map.height < 1 ||
+    world.map.height > 256 ||
     !Array.isArray(world.agents) ||
     world.agents.length !== 5 ||
     !Array.isArray(world.objects)
@@ -154,12 +190,34 @@ function isValidWorld(value: unknown): value is SimulationWorld {
   for (const agent of world.agents) {
     if (
       !isRecord(agent) ||
-      typeof agent.id !== 'string' ||
+      !hasKeys(agent, ['id', 'name', 'position', 'status', 'private']) ||
+      !isContractId(agent.id) ||
       agentIds.has(agent.id) ||
+      !isBoundedString(agent.name, 1, 80) ||
       !isPosition(agent.position) ||
       !isInsideMap(agent.position, world) ||
       !['idle', 'moving', 'speaking', 'sitting', 'sleeping'].includes(
         String(agent.status),
+      ) ||
+      !isRecord(agent.private) ||
+      !hasKeys(agent.private, ['goals', 'secrets', 'memories']) ||
+      !Array.isArray(agent.private.goals) ||
+      agent.private.goals.length > 20 ||
+      !agent.private.goals.every((goal) => isBoundedString(goal, 1, 240)) ||
+      !Array.isArray(agent.private.secrets) ||
+      agent.private.secrets.length > 20 ||
+      !agent.private.secrets.every((secret) =>
+        isBoundedString(secret, 1, 500),
+      ) ||
+      !Array.isArray(agent.private.memories) ||
+      agent.private.memories.length > 100 ||
+      !agent.private.memories.every(
+        (memory) =>
+          isRecord(memory) &&
+          hasKeys(memory, ['recordedAt', 'content']) &&
+          typeof memory.recordedAt === 'string' &&
+          Number.isFinite(Date.parse(memory.recordedAt)) &&
+          isBoundedString(memory.content, 1, 1000),
       )
     ) {
       return false;
@@ -171,7 +229,8 @@ function isValidWorld(value: unknown): value is SimulationWorld {
   for (const object of world.objects) {
     if (
       !isRecord(object) ||
-      typeof object.id !== 'string' ||
+      !hasKeys(object, ['id', 'kind', 'position']) ||
+      !isContractId(object.id) ||
       objectIds.has(object.id) ||
       !isPosition(object.position) ||
       !isInsideMap(object.position, world) ||
@@ -210,8 +269,11 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
 
   const action = value.action;
   switch (action.type) {
-    case 'MOVE_TO':
-      if (!hasKeys(action, ['type', 'position']) || !isPosition(action.position)) {
+    case 'MOVE_TO': {
+      if (
+        !hasKeys(action, ['type', 'position']) ||
+        !isPosition(action.position)
+      ) {
         return 'MOVE_TO requires an integer map position';
       }
       const targetPosition = action.position;
@@ -229,6 +291,7 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
         return 'Target position is occupied by another agent';
       }
       break;
+    }
     case 'SPEAK':
       if (
         !hasKeys(action, ['type', 'text']) ||
@@ -266,7 +329,11 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
       if (!object) {
         return 'Object target does not exist in this world';
       }
-      if (action.type === 'SIT' && object.kind !== 'chair' && object.kind !== 'bed') {
+      if (
+        action.type === 'SIT' &&
+        object.kind !== 'chair' &&
+        object.kind !== 'bed'
+      ) {
         return 'SIT requires a chair or bed target';
       }
       const actor = world.agents.find((agent) => agent.id === value.agentId);
@@ -361,10 +428,29 @@ export function reduceWorld(
     return { ok: false, state: world, reason: 'World state is invalid' };
   }
   if (!(occurredAt instanceof Date) || !Number.isFinite(occurredAt.getTime())) {
-    return { ok: false, state: world, reason: 'Event time must be a valid date' };
+    return {
+      ok: false,
+      state: world,
+      reason: 'Event time must be a valid date',
+    };
   }
-  if (typeof eventId !== 'string' || eventId.length < 1 || eventId.length > 128) {
-    return { ok: false, state: world, reason: 'Event ID must be 1 to 128 characters' };
+  if (occurredAt.getTime() < Date.parse(world.updatedAt)) {
+    return {
+      ok: false,
+      state: world,
+      reason: 'Event time cannot precede the current world state',
+    };
+  }
+  if (
+    typeof eventId !== 'string' ||
+    eventId.length < 1 ||
+    eventId.length > 128
+  ) {
+    return {
+      ok: false,
+      state: world,
+      reason: 'Event ID must be 1 to 128 characters',
+    };
   }
 
   const validationError = validateActionCommand(command, world);
@@ -378,7 +464,11 @@ export function reduceWorld(
     (agent) => agent.id === acceptedCommand.agentId,
   );
   if (!actor) {
-    return { ok: false, state: world, reason: 'Agent does not exist in this world' };
+    return {
+      ok: false,
+      state: world,
+      reason: 'Agent does not exist in this world',
+    };
   }
 
   const status: AgentStatus =
@@ -391,19 +481,18 @@ export function reduceWorld(
           : action.type === 'SLEEP'
             ? 'sleeping'
             : 'idle';
+  const sitTarget =
+    action.type === 'SIT'
+      ? world.objects.find((object) => object.id === action.objectId)
+      : undefined;
   const position =
     action.type === 'MOVE_TO'
       ? { ...action.position }
-      : action.type === 'SIT'
-        ? {
-            ...world.objects.find((object) => object.id === action.objectId)!
-              .position,
-          }
+      : sitTarget
+        ? { ...sitTarget.position }
         : actor.position;
   const agents = world.agents.map((candidate) =>
-    candidate.id === actor.id
-      ? { ...candidate, position, status }
-      : candidate,
+    candidate.id === actor.id ? { ...candidate, position, status } : candidate,
   );
   const sequence = world.sequence + 1;
   const event: ActionAppliedEvent = {
@@ -505,7 +594,10 @@ export function stepSimulation(
 
   const result = reduceWorld(
     state.world,
-    { agentId: selected.id, action: dependencies.decide(selected, state.world) },
+    {
+      agentId: selected.id,
+      action: dependencies.decide(selected, state.world),
+    },
     now,
   );
   if (!result.ok) {
@@ -536,19 +628,33 @@ export function stepSimulation(
 
 export function replayWorldEvents(
   initialWorld: SimulationWorld,
-  events: readonly ActionAppliedEvent[],
+  events: readonly unknown[],
 ): SimulationWorld {
   let world = initialWorld;
+  const eventIds = new Set<string>();
   for (const event of events) {
     if (
+      !isRecord(event) ||
+      !hasKeys(event, [
+        'version',
+        'episodeId',
+        'eventId',
+        'sequence',
+        'occurredAt',
+        'type',
+        'payload',
+      ]) ||
       event.version !== 1 ||
       event.episodeId !== world.episodeId ||
       event.sequence !== world.sequence + 1 ||
       event.type !== 'action.applied' ||
-      typeof event.eventId !== 'string'
+      !isBoundedString(event.eventId, 1, 128) ||
+      eventIds.has(event.eventId) ||
+      typeof event.occurredAt !== 'string'
     ) {
       throw new Error('Event does not follow the current world state');
     }
+    eventIds.add(event.eventId);
     const result = reduceWorld(
       world,
       event.payload,

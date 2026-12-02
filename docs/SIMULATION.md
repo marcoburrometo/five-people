@@ -23,5 +23,14 @@ private fields in the public snapshot schema. Use `toPrivateSnapshot` to produce
 an agent-scoped private snapshot; it contains only that agent's goals, secrets
 and memories. Never send private snapshots to clients or other agents.
 
+The `@five-people/world-engine` package provides a pure `reduceWorld` transition
+for validated actions, including map bounds, occupied positions and nearby object
+interactions. `stepSimulation` selects an eligible agent using an injected clock
+and random source, then applies the agent's decision and schedules its cooldown;
+WAIT and SLEEP extend that cooldown. `createSeededRandom` supplies a repeatable
+random source for scripted runs. The reducer emits ordered `action.applied`
+events, which `replayWorldEvents` can apply to a checkpoint without rerunning
+agent decisions.
+
 ## Narrative evaluation
 Run 60-minute accelerated office experiments with fixed seeds. Evaluate coherence, repetitive dialogue, secret leakage, goal progression, meaningful conflict, intervention consequences, and cost. Store replayable event logs. No hidden reasoning exposed.
