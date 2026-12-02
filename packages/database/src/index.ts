@@ -54,8 +54,7 @@ function structurallyEqual(left: unknown, right: unknown): boolean {
       leftKeys.length === rightKeys.length &&
       leftKeys.every(
         (key, index) =>
-          key === rightKeys[index] &&
-          structurallyEqual(left[key], right[key]),
+          key === rightKeys[index] && structurallyEqual(left[key], right[key]),
       )
     );
   }
@@ -135,14 +134,12 @@ export class InMemorySimulationRepository<
     if (!Number.isSafeInteger(sequence) || sequence < 0) {
       throw new TypeError('Sequence must be a non-negative safe integer');
     }
-    return this.getEpisode(episodeId).events
-      .filter((event) => event.sequence > sequence)
+    return this.getEpisode(episodeId)
+      .events.filter((event) => event.sequence > sequence)
       .map(clone);
   }
 
-  async saveCheckpoint(
-    checkpoint: SimulationCheckpoint<State>,
-  ): Promise<void> {
+  async saveCheckpoint(checkpoint: SimulationCheckpoint<State>): Promise<void> {
     assertSequenceRecord(checkpoint, 'Checkpoint');
     assertSequenceRecord(checkpoint.state, 'Checkpoint state');
     if (

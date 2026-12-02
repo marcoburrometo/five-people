@@ -104,7 +104,10 @@ test('event appends are idempotent and preserve monotonic sequence order', async
     await repository.readEventsAfter(initialWorld.episodeId, 0),
     [first.event],
   );
-  await assert.rejects(repository.appendEvent(third.event), /Expected event sequence 2/);
+  await assert.rejects(
+    repository.appendEvent(third.event),
+    /Expected event sequence 2/,
+  );
   assert.equal(await repository.appendEvent(second.event), true);
   assert.equal(await repository.appendEvent(third.event), true);
   await assert.rejects(
