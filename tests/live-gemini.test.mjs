@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
 import { createLiveProvider } from '../apps/api/src/provider.ts';
 import { LiveRoom } from '../apps/api/src/room.ts';
 import { decideAgentAction } from '../packages/agent-engine/src/index.ts';
@@ -26,6 +27,90 @@ function reply(action) {
     }),
   );
 }
+
+test('diagnostics identify providers and suppress repeated safe error messages', async () => {
+  const messages = [];
+  const diagnostics = createLiveDiagnostics({
+    info: (message) => messages.push(message),
+    error: (message) => messages.push(message),
+  });
+  createLiveProvider({}, fetch, diagnostics);
+  assert.match(messages[0], /provider: fake \(offline\)/);
+  const settings = createLiveProvider(
+    env,
+    async () => new Response('private-response test-key', { status: 401 }),
+    diagnostics,
+  );
+  assert.ok(
+    messages.some((message) =>
+      /Gemini; model: gemini-3.1-flash-lite/.test(message),
+    ),
+  );
+  const world = createOfficeWorld('episode', time);
+  for (let i = 0; i < 2; i += 1) {
+    const result = await decideAgentAction(world, world.agents[0].id, {
+      ...settings,
+      clock,
+    });
+    assert.equal(result.reason, 'provider-error');
+    diagnostics.fallback(result.reason);
+  }
+  assert.equal(
+    messages.filter((message) => /HTTP 401/.test(message)).length,
+    1,
+  );
+  assert.equal(
+    messages.filter((message) => /fallback to WAIT/.test(message)).length,
+    1,
+  );
+  diagnostics.lease(false);
+  diagnostics.lease(false);
+  diagnostics.lease(true);
+  diagnostics.accepted('gemini', 'episode', 12);
+  diagnostics.accepted('gemini', 'episode', 13);
+  assert.equal(
+    messages.filter((message) => /waiting for the episode lease/.test(message))
+      .length,
+    1,
+  );
+  assert.ok(
+    messages.some((message) => /recovered from fallback/.test(message)),
+  );
+  assert.equal(
+    messages.filter((message) =>
+      /First new accepted gemini decision/.test(message),
+    ).length,
+    1,
+  );
+  assert.match(messages.at(-1), /sequence 12.*Earlier history/);
+  assert.doesNotMatch(
+    JSON.stringify(messages),
+    /test-key|private-response|Bearer|Win a promotion/,
+  );
+});
+
+test('model display cannot expose a key or control characters', () => {
+  const messages = [];
+  const diagnostics = createLiveDiagnostics({
+    info: (message) => messages.push(message),
+    error: (message) => messages.push(message),
+  });
+  createLiveProvider(
+    { ...env, GEMINI_MODEL: env.GEMINI_API_KEY },
+    fetch,
+    diagnostics,
+  );
+  createLiveProvider(
+    { ...env, GEMINI_MODEL: 'model\nprivate' },
+    fetch,
+    diagnostics,
+  );
+  assert.equal(
+    messages.filter((message) => /model: \[redacted\]/.test(message)).length,
+    2,
+  );
+  assert.doesNotMatch(JSON.stringify(messages), /test-key|model\\nprivate/);
+});
 
 test('fake remains offline by default and Gemini configuration fails closed', async () => {
   let called = false;
@@ -180,10 +265,19 @@ test(
     let milliseconds = Date.parse(time);
     const localClock = { now: () => new Date(milliseconds) };
     const contexts = [];
-    const settings = createLiveProvider(env, async (_url, init) => {
-      contexts.push(JSON.parse(JSON.parse(init.body).messages[1].content));
-      return reply({ type: 'SPEAK', text: 'Can we review the budget?' });
+    const messages = [];
+    const diagnostics = createLiveDiagnostics({
+      info: (message) => messages.push(message),
+      error: (message) => messages.push(message),
     });
+    const settings = createLiveProvider(
+      env,
+      async (_url, init) => {
+        contexts.push(JSON.parse(JSON.parse(init.body).messages[1].content));
+        return reply({ type: 'SPEAK', text: 'Can we review the budget?' });
+      },
+      diagnostics,
+    );
     const room = new LiveRoom(
       new FirestoreSimulationRepository(getFirestore(app)),
       localClock,
@@ -206,6 +300,16 @@ test(
         /test-key|private|secrets/,
       );
       assert.ok(settings.budget.total('2035-05-01') > 0);
+      assert.equal(
+        messages.filter((message) =>
+          /First new accepted gemini decision committed/.test(message),
+        ).length,
+        1,
+      );
+      assert.doesNotMatch(
+        JSON.stringify(messages),
+        /test-key|Can we review the budget/,
+      );
     } finally {
       await room.stop();
       await deleteApp(app);

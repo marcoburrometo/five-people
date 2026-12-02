@@ -18,6 +18,7 @@ import {
   createSimulationState,
   replayWorldEvents,
 } from '@five-people/world-engine';
+import type { LiveDiagnostics } from './diagnostics.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -46,13 +47,20 @@ export class LiveRoom {
   private readonly budget: DailyBudget;
   private readonly timeoutMs: number;
   private readonly leaseMs: number;
+  private readonly diagnostics: LiveDiagnostics | undefined;
+  private readonly providerKind: 'fake' | 'gemini';
 
   constructor(
     repository: FirestoreSimulationRepository,
     clock: Clock,
     provider: DecisionProvider,
     workerId: string,
-    options?: { budget: DailyBudget; timeoutMs: number },
+    options?: {
+      budget: DailyBudget;
+      timeoutMs: number;
+      kind?: 'fake' | 'gemini';
+      diagnostics?: LiveDiagnostics;
+    },
   ) {
     this.repository = repository;
     this.clock = clock;
@@ -69,6 +77,8 @@ export class LiveRoom {
       });
     this.timeoutMs = options?.timeoutMs ?? 2000;
     this.leaseMs = Math.max(15_000, this.timeoutMs + 10_000);
+    this.diagnostics = options?.diagnostics;
+    this.providerKind = options?.kind ?? 'fake';
   }
 
   async snapshot(): Promise<{
@@ -113,6 +123,7 @@ export class LiveRoom {
             this.leaseMs,
             now.getTime(),
           );
+      this.diagnostics?.lease(Boolean(this.lease));
       if (!this.lease) return;
 
       const initial = createOfficeWorld(episode.id, episode.startsAt);
@@ -148,7 +159,8 @@ export class LiveRoom {
         },
       );
       if (decision && decision.reason !== 'accepted') {
-        console.error(`Agent decision fallback: ${decision.reason}`);
+        if (this.diagnostics) this.diagnostics.fallback(decision.reason);
+        else console.error(`Agent decision fallback: ${decision.reason}`);
       }
       if (!step.result?.ok || episodeAt(this.clock.now()).id !== episode.id)
         return;
@@ -161,6 +173,13 @@ export class LiveRoom {
         {},
         this.clock.now().getTime(),
       );
+      if (decision?.reason === 'accepted') {
+        this.diagnostics?.accepted(
+          this.providerKind,
+          episode.id,
+          event.sequence,
+        );
+      }
       await this.repository.saveCheckpoint(
         {
           version: 1,

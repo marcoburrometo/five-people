@@ -317,7 +317,15 @@ Ctrl-C and `unset GEMINI_API_KEY` when done.
 
 Gemini polls at most once every 20 seconds, with a 30-second timeout; invalid
 responses, timeouts, errors, or budget exhaustion fall back to WAIT and report
-a reason in the API terminal. The estimated process-local budget resets on
+a reason in the API terminal. At startup the terminal identifies the provider
+and, for Gemini, the model; missing configuration stops startup with the
+variable name. A first committed decision log identifies the episode and
+sequence, so earlier history is not mistaken for new Gemini output. A lease
+warning means another worker may be running. Repeated identical fallback and
+HTTP errors are suppressed until the state changes. Logs omit credentials,
+prompts, private context and generated dialogue.
+
+The estimated process-local budget resets on
 restart and UTC day, does not coordinate across processes, and depends on
 prices and reported usage: **it is not a guaranteed spend cap**. Use Google
 account quotas and billing controls as well; requests may still incur charges

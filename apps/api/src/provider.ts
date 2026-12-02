@@ -2,7 +2,9 @@ import { DailyBudget } from '@five-people/agent-engine';
 import {
   createOpenAICompatibleProvider,
   createScriptedFakeProvider,
+  type DecisionProvider,
 } from '@five-people/ai-provider';
+import { createLiveDiagnostics, type LiveDiagnostics } from './diagnostics.ts';
 
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
@@ -10,9 +12,18 @@ const GEMINI_ENDPOINT =
 export function createLiveProvider(
   env: NodeJS.ProcessEnv,
   send: typeof fetch = fetch,
-) {
+  diagnostics = createLiveDiagnostics(),
+): {
+  kind: 'fake' | 'gemini';
+  diagnostics: LiveDiagnostics;
+  provider: DecisionProvider;
+  budget: DailyBudget;
+  timeoutMs: number;
+  tickMs: number;
+} {
   const kind = env.LIVE_AI_PROVIDER ?? 'fake';
   if (kind === 'fake') {
+    diagnostics.started('fake');
     const lines = [
       'We should review the launch plan together.',
       'Does anyone have an update for the meeting?',
@@ -21,6 +32,8 @@ export function createLiveProvider(
       'We can work this out as a team.',
     ];
     return {
+      kind,
+      diagnostics,
       provider: createScriptedFakeProvider((context) => ({
         output: {
           action:
@@ -77,7 +90,10 @@ export function createLiveProvider(
       'LIVE_AI_DAILY_BUDGET_USD is too small for one reservation',
     );
   }
+  diagnostics.started('gemini', model, apiKey);
   return {
+    kind,
+    diagnostics,
     provider: createOpenAICompatibleProvider({
       endpoint: GEMINI_ENDPOINT,
       apiKey,
@@ -85,8 +101,7 @@ export function createLiveProvider(
       reasoningEffort: 'minimal',
       async fetch(url, init) {
         const response = await send(url, init);
-        if (!response.ok)
-          console.error(`Gemini request HTTP ${response.status}`);
+        diagnostics.httpStatus(response.status);
         return response;
       },
     }),

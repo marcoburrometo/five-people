@@ -33,7 +33,7 @@ const room = new LiveRoom(
   clock,
   settings.provider,
   randomUUID(),
-  { budget: settings.budget, timeoutMs: settings.timeoutMs },
+  settings,
 );
 
 class AppModule {}
