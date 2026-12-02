@@ -40,7 +40,9 @@ export class LivePlaybackBacklog {
 
 export function showInHistory(event: PublicWorldEvent): boolean {
   return (
-    event.type !== 'action.applied' || event.payload.action.type !== 'WAIT'
+    event.type !== 'action.applied' ||
+    (event.payload.action.type !== 'WAIT' &&
+      event.payload.action.type !== 'MOVE_TO')
   );
 }
 

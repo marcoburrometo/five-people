@@ -14,19 +14,19 @@ category habit.
 
 ## Palette (CSS custom properties in `src/live.css`)
 
-| Token | Value | Role |
-| --- | --- | --- |
-| `--ink-0` | `#121008` warm near-black | page background |
-| `--ink-1` | `#1a1710` | raised panel |
-| `--ink-2` | `#231f15` | card / input wells use `#0e0c07` |
-| `--line` | `#3b3526` | hairline borders (1px only) |
-| `--cream` | `#f3ead6` | primary text |
-| `--cream-dim` | `#b9ae94` | secondary text (≥4.5:1 on ink) |
-| `--live` | `#ff5a36` | ON AIR: live dot, badge, new-event flash |
-| `--ok` | `#95d9a2` | healthy/success status |
-| `--warn` | `#eec27b` | connecting/attention + focus ring |
-| `--info` | `#9ad2e0` | scene/system events |
-| mood: calm `#d8e6e1`, positive `#b7efb2`, tense `#ffb2a1`, low `#b9d1ff`, alert `#ffe49a` | shared page ↔ Phaser |
+| Token                                                                                     | Value                     | Role                                     |
+| ----------------------------------------------------------------------------------------- | ------------------------- | ---------------------------------------- |
+| `--ink-0`                                                                                 | `#121008` warm near-black | page background                          |
+| `--ink-1`                                                                                 | `#1a1710`                 | raised panel                             |
+| `--ink-2`                                                                                 | `#231f15`                 | card / input wells use `#0e0c07`         |
+| `--line`                                                                                  | `#3b3526`                 | hairline borders (1px only)              |
+| `--cream`                                                                                 | `#f3ead6`                 | primary text                             |
+| `--cream-dim`                                                                             | `#b9ae94`                 | secondary text (≥4.5:1 on ink)           |
+| `--live`                                                                                  | `#ff5a36`                 | ON AIR: live dot, badge, new-event flash |
+| `--ok`                                                                                    | `#95d9a2`                 | healthy/success status                   |
+| `--warn`                                                                                  | `#eec27b`                 | connecting/attention + focus ring        |
+| `--info`                                                                                  | `#9ad2e0`                 | scene/system events                      |
+| mood: calm `#d8e6e1`, positive `#b7efb2`, tense `#ffb2a1`, low `#b9d1ff`, alert `#ffe49a` | shared page ↔ Phaser      |
 
 Red `--live` is spent only on liveness; it never styles generic emphasis.
 
@@ -84,7 +84,12 @@ meaning; only presentation improves.
 ## Phaser scene (presentation-only)
 
 Floor/walls move to the warm ink family so the canvas sits inside the page
-world; speech bubbles get 2px-radius panels with tails and ≥4.5:1 text; name
-labels render in small caps with mood-tinted underlines; subtitle panel uses
-`--ink-0` at 92% with cream text. Mood colors stay the shared tokens above.
-No semantic or replay-affecting changes.
+world. The enlarged scene uses fractional camera fitting rather than rounding
+down its zoom. Names sit below each sprite and mood labels above it. Dialogue
+never covers the characters: a persistent, wrapping caption below the canvas
+uses "Name: dialogue". A cream hover/tap tooltip shows the character's public
+traits, history, current mood and public "Current thought"
+with its recorded event reference; Escape or leaving the character/tooltip
+dismisses it. Cast buttons retain keyboard access to full character details.
+Mood colors stay the shared tokens above. No semantic or replay-affecting
+changes.

@@ -96,6 +96,15 @@ test('scene camera leaves room around edge characters and labels', () => {
   }
 });
 
+test('scene camera fills the available stage without integer zoom gaps', () => {
+  const zoom = getSceneCameraZoom(960, 650, 18, 10);
+  assert.ok(zoom > 1.5, `room should fill the stage, got zoom ${zoom}`);
+  assert.ok(18 * 32 * zoom <= 960 - 40 * zoom);
+  assert.ok(10 * 32 * zoom <= 650 - 96 * zoom);
+  assert.equal(getSceneCameraZoom(10000, 10000, 18, 10), 4);
+  assert.throws(() => getSceneCameraZoom(0, 650, 18, 10), RangeError);
+});
+
 test('public replay validates contiguous movement, dialogue, and hidden events', () => {
   const snapshot = makeSnapshot();
   const replay = validatePublicReplay(snapshot, [

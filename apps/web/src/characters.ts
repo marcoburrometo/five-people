@@ -1,27 +1,11 @@
 import type {
   CharacterCondition,
-  PublicReflection,
   PublicSnapshot,
   PublicWorldEvent,
 } from '@five-people/contracts';
 import { getCharacterMood } from '@five-people/game-engine';
 
-const reflections = {
-  safety: 'I should find a safe way out.',
-  help: 'I should check whether everyone needs help.',
-  danger: 'Something may be dangerous; I need to pay attention.',
-  work: 'I should stay focused on the work ahead.',
-  listen: 'I should listen to what the others are saying.',
-  uncertain: "I'm not sure what to do next.",
-  positive: 'Maybe things are starting to look up.',
-  calm: 'I need to stay calm and think clearly.',
-} as const;
-
-export function describeReflection(reflection: PublicReflection): string {
-  return 'text' in reflection
-    ? reflection.text
-    : reflections[reflection.thought];
-}
+export { describeReflection } from '@five-people/game-engine';
 
 export function describeCondition(condition: CharacterCondition): string {
   const mood = getCharacterMood(condition);

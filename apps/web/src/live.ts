@@ -266,7 +266,7 @@ async function run() {
         detailsElement.append(current);
         const reflection = document.createElement('p');
         const reflectionHeading = document.createElement('strong');
-        reflectionHeading.textContent = 'Current thought (AI interpretation): ';
+        reflectionHeading.textContent = 'Current thought: ';
         reflection.append(
           reflectionHeading,
           document.createTextNode(

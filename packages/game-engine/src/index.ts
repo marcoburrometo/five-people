@@ -1,6 +1,7 @@
 import {
   type CharacterCondition,
   type Position,
+  type PublicReflection,
   type PublicSnapshot,
   PublicSnapshotSchema,
   type PublicWorldEvent,
@@ -12,6 +13,23 @@ export const SCENE_HORIZONTAL_PADDING = 40;
 export const SCENE_VERTICAL_PADDING = 96;
 
 export type CharacterMood = 'calm' | 'positive' | 'tense' | 'low' | 'alert';
+
+const reflections = {
+  safety: 'I should find a safe way out.',
+  help: 'I should check whether everyone needs help.',
+  danger: 'Something may be dangerous; I need to pay attention.',
+  work: 'I should stay focused on the work ahead.',
+  listen: 'I should listen to what the others are saying.',
+  uncertain: "I'm not sure what to do next.",
+  positive: 'Maybe things are starting to look up.',
+  calm: 'I need to stay calm and think clearly.',
+} as const;
+
+export function describeReflection(reflection: PublicReflection): string {
+  return 'text' in reflection
+    ? reflection.text
+    : reflections[reflection.thought];
+}
 
 export function getCharacterMood(condition: CharacterCondition): CharacterMood {
   const { valence, arousal } = condition.mood;
@@ -140,8 +158,10 @@ export function getSceneCameraZoom(
   mapWidth: number,
   mapHeight: number,
 ) {
+  // Keep the shared dimension validation, but let the scene fill fractional zooms.
+  getResponsiveCameraZoom(viewportWidth, viewportHeight, mapWidth, mapHeight);
   return Math.min(
-    getResponsiveCameraZoom(viewportWidth, viewportHeight, mapWidth, mapHeight),
+    4,
     viewportWidth / (mapWidth * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING),
     viewportHeight / (mapHeight * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING),
   );

@@ -46,7 +46,7 @@ test('history resumes without duplicates and rejects gaps or another episode', (
   assert.equal(cursor.accept(event(2)), true);
 });
 
-test('history hides waits while preserving event sequence and other actions', () => {
+test('history hides waits and movements while preserving event sequence and other actions', () => {
   const cursor = new PublicEventCursor('episode-one');
   const events = [
     event(1),
@@ -64,7 +64,7 @@ test('history hides waits while preserving event sequence and other actions', ()
     events
       .filter((entry) => cursor.accept(entry) && showInHistory(entry))
       .map((entry) => entry.sequence),
-    [1, 3, 4],
+    [1, 3],
   );
   assert.equal(cursor.sequence, 4);
 });

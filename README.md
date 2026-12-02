@@ -18,7 +18,10 @@ The intended experience is a single public room, available 24/7, where everyone 
 The web interface uses original top-down 2D pixel art inspired by classic retro RPGs, with no copied game assets.
 
 - Characters walk, talk, interact with objects, express emotions, and pursue their own goals.
-- Speech bubbles and readable subtitles communicate dialogue and actions.
+- Speaker-labelled subtitles below the enlarged scene communicate dialogue
+  without speech bubbles covering the room. Names sit below each character;
+  hover or tap a character for their public recap. Full character details
+  remain accessible through the cast buttons.
 - A live event feed and episode timeline help viewers catch up.
 - The live room puts the scene and episode history first, with the story recap
   below the history; account controls and the suggestion queue remain available
