@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Five People - Replay</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Replay current story</h1>
+        <nav><a href="/">Back to live room</a></nav>
+        <p id="episode">Loading episode...</p>
+        <p id="status" role="status">Loading public history...</p>
+      </header>
+      <div id="room"></div>
+      <section class="replay-controls" aria-label="Replay controls">
+        <button id="play" type="button" disabled>Play</button>
+        <label for="timeline">Event timeline</label>
+        <input id="timeline" type="range" min="0" max="0" value="0" disabled />
+        <output id="position" for="timeline">Event 0 of 0</output>
+        <label for="speed">Speed</label>
+        <select id="speed" disabled>
+          <option value="1">1x</option>
+          <option value="2">2x</option>
+          <option value="4">4x</option>
+        </select>
+      </section>
+      <p id="event">Beginning of story</p>
+      <p>Replay is a fixed view of the current episode when opened. Pause takes effect after the current event; seeking pauses playback.</p>
+    </main>
+    <script type="module" src="/src/replay.ts"></script>
+  </body>
+</html>

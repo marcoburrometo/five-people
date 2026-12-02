@@ -64,6 +64,29 @@ test(
 );
 
 test(
+  'replay returns a public beginning and its recorded contiguous history',
+  { skip: !process.env.LIVE_ROOM_E2E, timeout: 15_000 },
+  async () => {
+    const response = await fetch(new URL('/api/replay', api));
+    assert.equal(response.status, 200);
+    const replay = await response.json();
+    assert.equal(replay.snapshot.sequence, 0);
+    assert.equal(replay.snapshot.episodeId, replay.episode.id);
+    const events = replay.throughSequence
+      ? await receive(replay.episode.id, 0, replay.throughSequence)
+      : [];
+    assert.deepEqual(
+      events.map((event) => event.sequence),
+      Array.from({ length: replay.throughSequence }, (_, index) => index + 1),
+    );
+    assert.doesNotMatch(
+      JSON.stringify({ replay, events }),
+      /"privateAgents"|"memories"|"secret"|"prompt"/,
+    );
+  },
+);
+
+test(
   'fake live worker staggers five characters across a 20-second cycle',
   { skip: !process.env.LIVE_SCHEDULER_E2E, timeout: 35_000 },
   async () => {

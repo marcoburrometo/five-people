@@ -1148,6 +1148,30 @@ export class FirestoreSimulationRepository
     };
   }
 
+  async loadInitialCheckpoint(
+    episodeId: string,
+  ): Promise<WorldState | undefined> {
+    const snapshot = await this.episodeRef(episodeId)
+      .collection('checkpoints')
+      .doc(checkpointId(0))
+      .get();
+    if (!snapshot.exists) return undefined;
+    const data = snapshot.data();
+    const state = WorldStateSchema.parse(data?.state);
+    if (
+      data?.version !== 1 ||
+      data.episodeId !== episodeId ||
+      data.sequence !== 0 ||
+      typeof data.capturedAt !== 'string' ||
+      !Number.isFinite(Date.parse(data.capturedAt)) ||
+      state.episodeId !== episodeId ||
+      state.sequence !== 0
+    ) {
+      throw new TypeError('Invalid initial checkpoint');
+    }
+    return state;
+  }
+
   async acquireWorkerLease(
     episodeId: string,
     workerId: string,

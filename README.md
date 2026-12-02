@@ -20,6 +20,10 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - Characters walk, talk, interact with objects, express emotions, and pursue their own goals.
 - Speech bubbles and readable subtitles communicate dialogue and actions.
 - A live event feed and episode timeline help viewers catch up.
+- The [current-story replay](/replay/) starts from the beginning with play,
+  pause, event seeking and playback speed controls. It captures the current
+  episode through the latest committed public event when opened; reload for a
+  newer view. Playback uses event order rather than original wall-clock gaps.
 - Anonymous visitors can watch and see the local suggestion queue.
 - Only a verified local root can submit suggestions; there are no payments or auctions.
 - A verified local root can pause and resume the simulation without resetting
