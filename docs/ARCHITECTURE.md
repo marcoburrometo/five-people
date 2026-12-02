@@ -31,6 +31,13 @@ select the sole authored office scenario. The gateway reads committed public
 events; reconnecting clients resume by sequence or reload a snapshot after an
 episode change. See [ADR 0004](adr/0004-local-live-room.md).
 
+Authenticated account and credit commands verify Firebase ID tokens in the API.
+Credit balances, reservations, operation idempotency, and the append-only
+ledger are updated together in Firestore transactions; direct client access is
+denied by the default security rules. The isolated local live-room setup uses
+both Auth and Firestore emulators. See
+[ADR 0006](adr/0006-authentication-and-credit-ledger.md).
+
 ## Deployment
 Local development uses in-memory adapters and Firebase emulator. Production candidates: Firebase Auth/Firestore, Cloud Run API and a continuously allocated worker with explicit restart/lease recovery, Firebase Hosting or Next.js-compatible hosting. Benchmark WebSocket fan-out; use shared pub/sub when scaling gateway replicas. Secrets via managed secret storage. No reliance on request-scoped background execution.
 
