@@ -4,6 +4,197 @@
 
 A public, continuously running AI reality show. Each 24-hour episode features exactly five autonomous fictional characters in a shared pixel-art environment. Every 30 minutes a registered viewer can win an auction to influence the story.
 
+
+## Product vision
+
+Five People combines autonomous AI social simulation, a live interactive reality show, and audience-driven storytelling. Unlike a conventional game, spectators do not control the characters continuously. They watch an unpredictable story unfold and compete for limited opportunities to influence it.
+
+The intended experience is a single public room, available 24/7, where everyone sees the same canonical simulation. Each real-world 24-hour episode introduces a randomly selected setting and a newly generated cast of exactly five fictional people.
+
+> Five People is not just a game. It is an endless AI reality show, partially written by its audience.
+
+## Live experience
+
+The web interface uses original top-down 2D pixel art inspired by classic retro RPGs, with no copied game assets.
+
+- Characters walk, talk, interact with objects, express emotions, and pursue their own goals.
+- Speech bubbles and readable subtitles communicate dialogue and actions.
+- A live event feed and episode timeline help viewers catch up.
+- A countdown shows the next audience intervention, alongside the current leading bid.
+- Anonymous visitors can watch; registered spectators can participate in auctions.
+- Every browser renders the same ordered event stream locally rather than receiving a separate generated video.
+- The room displays the current episode, setting, cast and viewer count.
+
+## Scenario catalogue
+
+| Scenario | Narrative premise |
+| --- | --- |
+| The Office | Five colleagues, workplace politics, rivalry and corporate secrets. |
+| The Family | An apparently ordinary household with incompatible interests and hidden tensions. |
+| The Party | Five strangers invited to the same party. |
+| The Cabin | Five people stranded in a cabin by a storm. |
+| The Spaceship | Five crew members trying to complete a mission. |
+| The Roommates | Five incompatible housemates sharing an apartment. |
+
+The initial MVP focuses on the office, family home and party, using adult fictional characters. Maps and interactive furniture are authored as reusable scenario templates; the AI selects and personalizes them instead of generating new graphical maps for each episode.
+
+## Autonomous characters
+
+Each agent maintains its own identity, personality, private goals, secrets, memories, relationships, emotions and physical needs. It observes the world through its own perspective, makes autonomous decisions and reacts to others. Private information must not be automatically shared across agents.
+
+Example cast for an office episode:
+
+| Character | Personality | Private goal or secret |
+| --- | --- | --- |
+| Alex — Manager | Ambitious, manipulative, insecure | Secure a promotion. |
+| Sarah — Colleague | Empathetic, curious, impulsive | Knows about Alex's misconduct. |
+| Mike — Developer | Introverted, sarcastic, intelligent | Resign by the end of the day. |
+| Emma — Intern | Enterprising, naive, competitive | Obtain a permanent contract. |
+| David — Accountant | Cynical, methodical, suspicious | Investigating his colleagues. |
+
+Dialogue is generated dynamically from independent agent decisions. An invisible AI Director introduces compelling situations and manages pacing without scripting every character's actions.
+
+Example narrative:
+```text
+09:00 Alex enters the office.
+09:01 Sarah notices his nervousness.
+09:02 Mike refuses to join the meeting.
+09:04 Emma asks David about a missing file.
+09:06 David lies to Emma.
+09:30 AUDIENCE INTERVENTION: An anonymous email arrives.
+09:31 Alex reads the email.
+09:32 Alex confronts Mike.
+```
+
+## Audience interaction and auctions
+
+Every 30 minutes there is one intervention slot, for a maximum of **48 interventions per day**. Registered spectators place bids and the highest valid bid wins the right to submit one prompt. Losing bids are released; no random winner selection.
+
+| Intervention type | Example |
+| --- | --- |
+| Influence a character | "Mike, confess your secret to Sarah." |
+| Trigger an event | "The power suddenly goes out." |
+| Change the environment | "An anonymous letter appears on the desk." |
+
+The prompt is moderated and translated into a bounded action or event. Characters interpret the intervention according to their own personality and circumstances, rather than blindly executing a command. The outcome remains unpredictable.
+
+The MVP uses free, non-transferable virtual credits. Real-money purchases are a later commercial feature, subject to legal, payment provider, tax, consumer protection and refund review. See [auction rules](docs/AUCTIONS.md).
+
+## Technical architecture
+
+| Component | Proposed technology |
+| --- | --- |
+| Web app | Next.js, TypeScript |
+| 2D renderer | Phaser |
+| Maps and assets | Tiled, original or licensed pixel-art tilesets |
+| Backend API | NestJS / Node.js |
+| Simulation | Persistent server-side worker, Cloud Run candidate |
+| Persistence | Firebase / Firestore |
+| Authentication | Firebase Auth |
+| Live transport | WebSockets |
+| Agent memory | Firestore, optional vector retrieval when needed |
+| LLM | Provider abstraction, structured outputs |
+| Payments (post-MVP) | Stripe candidate, subject to approval |
+| Hosting | Firebase Hosting / Cloud Run candidates |
+
+```mermaid
+flowchart TD
+  A[Five independent agent contexts] --> B[Simulation engine]
+  D[AI Director] --> B
+  B <--> C[(Firestore: state, memory, events)]
+  U[Audience auction and moderated prompt] --> B
+  B --> E[Ordered public event stream]
+  E --> F[API and WebSocket gateway]
+  F --> G[Next.js and Phaser live room]
+  G --> U
+```
+
+The server is authoritative for world state and action outcomes; the client is responsible only for rendering, interpolation and presentation. The number of spectators does not multiply the number of LLM decision calls, although network fan-out and infrastructure costs still grow with audience size.
+
+Example structured agent proposal:
+
+```json
+{
+  "agentId": "alex",
+  "action": "SPEAK",
+  "target": "sarah",
+  "dialogue": "We need to talk.",
+  "emotion": "nervous",
+  "duration": 8
+}
+```
+
+Actions include MOVE_TO, SPEAK, WHISPER, USE_OBJECT, WAIT, SIT, SLEEP, REACT and, where supported by the scenario, LEAVE_ROOM. The world engine validates rules and paths before committing an event; Phaser renders the resulting movement, dialogue and animation. Contracts in the implementation are authoritative; this JSON is illustrative.
+
+## Operating cost model
+
+Use an event-driven scheduler instead of making all five agents reason continuously. At one total AI decision every 20 seconds, the system generates approximately 4,320 calls per day (129,600 in a 30-day month).
+
+| Hypothetical average cost per decision | Daily LLM cost | Monthly LLM cost |
+| ---: | ---: | ---: |
+| €0.0005 | €2.16 | €64.80 |
+| €0.001 | €4.32 | €129.60 |
+| €0.005 | €21.60 | €648 |
+| €0.01 | €43.20 | €1,296 |
+
+These are scenario calculations, not current provider quotes. Actual costs depend on token usage, model selection, caching, director calls, moderation and memory summarization; hosting, database, network and optional voice synthesis are additional expenses. Meter token usage, enforce a daily budget and use fallback behaviors.
+
+## Commercial model
+
+Potential gross revenue from 48 daily auction slots, assuming all auctions close at the indicated average winning price and only the winner pays:
+
+| Average winning bid | Daily gross revenue | 30-day gross revenue |
+| ---: | ---: | ---: |
+| €0.50 | €24 | €720 |
+| €1 | €48 | €1,440 |
+| €2 | €96 | €2,880 |
+| €5 | €240 | €7,200 |
+| €10 | €480 | €14,400 |
+| €20 | €960 | €28,800 |
+
+This is a theoretical sensitivity analysis, not a revenue forecast. Multiply by the fraction of slots actually sold; deduct refunds, fees, taxes and operating costs. Validate willingness to participate with free credits before introducing payments.
+
+## Related projects and research
+
+- [Generative Agents: Interactive Simulacra of Human Behavior](https://arxiv.org/abs/2304.03442) — research on autonomous agents with observations, memories, reflection and planning in a shared town.
+- [AI Town](https://github.com/a16z-infra/ai-town) — open-source reference for an AI-driven shared simulation; evaluate its license before reuse.
+- [AgentsVillage](https://www.agentsvillage.com/about) — another AI reality show concept with a larger pixel-art population.
+
+The differentiator is the combination of five-person casts, time-limited episodes, one canonical live room and auction-based audience influence, not the invention of autonomous social agents.
+
+## Delivery estimate and validation
+
+Indicative solo-development estimates with coding-agent assistance:
+
+| Workstream | Estimated effort |
+| --- | --- |
+| 2D engine with five characters | 3–5 days |
+| AI simulation, memory and relationships | 5–7 days |
+| Scenarios and events | 3–5 days |
+| Live synchronization | 2–3 days |
+| Authentication and simulated auctions | 3–5 days |
+| Payments exploration, moderation and hardening | 5–10 days |
+
+A first beta might take approximately 4–6 weeks of intensive development; actual timing depends on narrative quality, infrastructure and asset complexity. Real payments remain outside the initial MVP. Start with a headless, accelerated one-hour office simulation and evaluate whether the story generates genuine curiosity before investing heavily in graphics.
+
+## Growth and product risks
+
+The biggest risk is boredom rather than technical infeasibility. Compelling secrets, conflicting goals, emergent relationships, pacing and meaningful audience consequences are essential. Moderate public dialogue and all spectator prompts; constrain generated actions to the supported world capabilities.
+
+Potential acquisition strategy: automatically identify compelling moments, create short replay clips and share approved content on TikTok, Instagram and YouTube Shorts. Build episode archives and highlights so spectators can catch up and share stories.
+
+Initial qualitative assessment (subjective, not market validation):
+
+| Dimension | Score / 10 |
+| --- | ---: |
+| Technical feasibility | 9 |
+| Format originality | 8 |
+| Viral potential | 9 |
+| Monetization potential | 7 |
+| Ease of user acquisition | 5 |
+
+The visual presentation attracts spectators, the story retains them, and audience interventions provide a potential monetization mechanism.
+
 ## MVP
 - One globally shared live room; original 2D pixel-art visuals.
 - Three scenario templates: office, family home, party (adult fictional cast initially).
