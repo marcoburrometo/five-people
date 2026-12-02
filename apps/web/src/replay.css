@@ -1,11 +1,31 @@
-.replay-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-  margin-top: 1rem;
+.replay-page {
+  max-width: 1100px;
+  padding-bottom: 3rem;
 }
 
-.replay-controls input {
-  flex: 1 1 16rem;
+.replay-controls label {
+  color: var(--cream-dim);
+  font-size: 0.85rem;
+}
+
+.replay-controls output {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-page .room-stage {
+  margin-top: 1.5rem;
+}
+
+.replay-event {
+  margin: 1rem 0 0;
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+
+.replay-note {
+  margin-top: 0.75rem;
+  color: var(--cream-dim);
+  font-size: 0.85rem;
 }

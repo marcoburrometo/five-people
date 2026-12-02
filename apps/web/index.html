@@ -33,7 +33,7 @@
           </div>
           <section class="scene-context" aria-labelledby="scene-context-heading">
             <div class="scene-context-heading">
-              <h2 id="scene-context-heading">In the room</h2>
+              <h2 id="scene-context-heading">On air</h2>
               <span>Public scene</span>
             </div>
             <ul id="scene-conditions" aria-label="Current scene conditions">
@@ -53,7 +53,7 @@
         </div>
         <section class="history" aria-labelledby="history-heading">
           <div class="history-feed">
-            <h2 id="history-heading">Episode history</h2>
+            <h2 id="history-heading">Episode feed</h2>
             <p id="history-status" role="status">Waiting for the room...</p>
             <ol id="history-list" aria-label="Public episode events"></ol>
           </div>
@@ -72,7 +72,7 @@
         </section>
       </div>
       <section class="cast" aria-labelledby="cast-heading">
-        <h2 id="cast-heading">Meet the characters</h2>
+        <h2 id="cast-heading">Meet the cast</h2>
         <p>Hover, focus or select a character to see their story.</p>
         <div id="cast-list" aria-label="Characters"></div>
         <div id="character-details" aria-live="polite">
@@ -128,7 +128,7 @@
                   required
                 />
               </label>
-              <button type="submit" name="action" value="sign-in">
+              <button type="submit" name="action" value="sign-in" class="primary">
                 Sign in
               </button>
               <button type="submit" name="action" value="register">
@@ -152,7 +152,7 @@
               <label for="root-text">Local root story suggestion</label>
               <textarea id="root-text" name="text" maxlength="500" required></textarea>
               <a class="scene-catalog-link" href="#supported-scene">See what can appear in the scene</a>
-              <button type="submit">Add to queue</button>
+              <button type="submit" class="primary">Add to queue</button>
             </form>
             <p>Queued text and its applied history are visible to everyone. Suggestions are sent to Google for AI moderation, which can make mistakes. Local testing only; use fictional test data. If moderation is unavailable, new suggestions cannot be submitted.</p>
             <p id="root-status" role="status"></p>
@@ -174,7 +174,7 @@
             <form id="paid-suggestion-form">
               <label for="paid-suggestion-text">One story suggestion</label>
               <textarea id="paid-suggestion-text" maxlength="500" required></textarea>
-              <button id="paid-suggestion-submit" type="submit" disabled>Moderate and prepare test Checkout</button>
+              <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Moderate and prepare test Checkout</button>
             </form>
             <p id="paid-suggestion-status" role="status"></p>
             <a id="paid-suggestion-checkout" hidden rel="noreferrer">Open Stripe test Checkout for this suggestion</a>

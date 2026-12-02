@@ -449,6 +449,8 @@ async function run() {
               sceneContext.add(event, event.sequence > snapshot.sequence);
               if (showInHistory(event)) {
                 const entry = document.createElement('li');
+                if (event.sequence > snapshot.sequence)
+                  entry.classList.add('history-entry-new');
                 const category = historyEventCategory(event);
                 const metadata = document.createElement('div');
                 metadata.className = 'history-meta';

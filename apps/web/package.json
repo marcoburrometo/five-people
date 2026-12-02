@@ -10,6 +10,8 @@
   "dependencies": {
     "@five-people/contracts": "workspace:*",
     "@five-people/game-engine": "workspace:*",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/space-grotesk": "^5.3.0",
     "firebase": "^13.4.0"
   },
   "devDependencies": {

@@ -489,15 +489,15 @@ export class RoomScene extends Phaser.Scene {
     const height = this.initialSnapshot.map.height * ROOM_TILE_SIZE;
     const panelWidth = Math.min(width - 20, 560);
     this.subtitlePanel = this.add
-      .rectangle(width / 2, height - 22, panelWidth, 30, ROOM_COLORS.ink, 0.94)
-      .setStrokeStyle(1, 0xf0d99b)
+      .rectangle(width / 2, height - 22, panelWidth, 30, 0x121008, 0.92)
+      .setStrokeStyle(1, 0xeec27b)
       .setDepth(UI_DEPTH)
       .setVisible(false);
     this.subtitleText = this.add
       .text(width / 2, height - 22, '', {
         fontFamily: 'monospace',
         fontSize: '10px',
-        color: '#fff8e6',
+        color: '#f3ead6',
         align: 'center',
         wordWrap: { width: panelWidth - 18 },
       })
@@ -638,16 +638,21 @@ export class RoomScene extends Phaser.Scene {
         wordWrap: { width: bubbleWidth - 14 },
       })
       .setOrigin(0.5);
+    const bubbleHeight = Math.max(24, bubbleText.height + 12);
     const bubbleBackground = this.add
-      .rectangle(
-        0,
-        0,
-        bubbleWidth,
-        Math.max(24, bubbleText.height + 12),
-        0xfff3d5,
-      )
+      .rectangle(0, 0, bubbleWidth, bubbleHeight, 0xf3ead6)
       .setStrokeStyle(1, ROOM_COLORS.ink);
-    bubble.add([bubbleBackground, bubbleText]);
+    const bubbleTail = this.add.graphics();
+    bubbleTail.fillStyle(0xf3ead6);
+    bubbleTail.fillTriangle(
+      -5,
+      bubbleHeight / 2 - 1,
+      6,
+      bubbleHeight / 2 - 1,
+      0,
+      bubbleHeight / 2 + 6,
+    );
+    bubble.add([bubbleBackground, bubbleTail, bubbleText]);
     bubble.setDepth(UI_DEPTH + 2);
     this.speechBubble = bubble;
 
@@ -934,7 +939,7 @@ export function createRoomGame(
   return new Phaser.Game({
     type: Phaser.CANVAS,
     parent,
-    backgroundColor: '#282b35',
+    backgroundColor: '#15120b',
     pixelArt: true,
     roundPixels: true,
     fps: { forceSetTimeOut: true },
