@@ -13,6 +13,7 @@ import {
   signOutAccount,
   type User,
 } from './live-auth.js';
+import { initializePaidSuggestions } from './suggestions.js';
 
 function requiredElement<T extends HTMLElement>(id: string): T {
   const element = document.querySelector<T>(`#${id}`);
@@ -21,6 +22,7 @@ function requiredElement<T extends HTMLElement>(id: string): T {
 }
 
 export function initializeAccountUi() {
+  const setPaidSuggestionAccount = initializePaidSuggestions();
   const form = requiredElement<HTMLFormElement>('account-form');
   const guestPanel = requiredElement<HTMLElement>('account-guest');
   const signedInPanel = requiredElement<HTMLElement>('account-signed-in');
@@ -258,6 +260,7 @@ export function initializeAccountUi() {
         payload.balance,
       );
       if (currentRevision !== revision) return;
+      void setPaidSuggestionAccount(user, payload.isRoot === true);
       rootControls.hidden = payload.isRoot !== true;
       rootDiagnostics.hidden = payload.isRoot !== true;
       renderControl();
@@ -273,6 +276,7 @@ export function initializeAccountUi() {
 
   onAuthStateChanged(auth, (user) => {
     revision += 1;
+    void setPaidSuggestionAccount();
     stopDiagnostics();
     rootControls.hidden = true;
     rootDiagnostics.hidden = true;

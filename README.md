@@ -21,7 +21,9 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - Speech bubbles and readable subtitles communicate dialogue and actions.
 - A live event feed and episode timeline help viewers catch up.
 - Anonymous visitors can watch and see the local suggestion queue.
-- Only a verified local root can submit suggestions; there are no payments or auctions.
+- Verified local roots can submit unmoderated suggestions. An opt-in,
+  test-mode-only Stripe flow lets authenticated non-root spectators submit
+  individually paid, AI-moderated suggestions. There are no auctions.
 - A verified local root can pause and resume the simulation without resetting
   the story or losing queued suggestions. In-flight model calls may finish and
   incur costs, but their results cannot commit after a pause.
@@ -98,7 +100,10 @@ The queue is unmoderated and only suitable for local testing.
 
 Characters may react rather than blindly executing a suggestion. The outcome
 remains unpredictable. The existing free-credit ledger is separate and is not
-used by the queue. Audience submissions and payments are not implemented. See
+used by the queue. Non-root spectators can optionally use the separate
+[Stripe test checkout](docs/STRIPE_TEST_SUGGESTIONS.md), with automatic
+moderation before checkout and signed server payment confirmation before
+enqueueing. There are no live payments. See
 [audience interaction](docs/AUCTIONS.md).
 
 The local director can turn supported developments into recorded physical
@@ -135,7 +140,7 @@ from recorded public state and events, not from model-generated UI code.
 | Live transport | WebSockets |
 | Agent memory | Firestore, optional vector retrieval when needed |
 | LLM | Provider abstraction, structured outputs |
-| Payments (post-MVP) | Stripe candidate, subject to approval |
+| Payments | Stripe test-mode-only local experiment; live payments unapproved |
 | Hosting | Firebase Hosting / Cloud Run candidates |
 
 ```mermaid
@@ -185,8 +190,10 @@ These are scenario calculations, not current provider quotes. Actual costs depen
 
 ## Commercial model
 
-No purchases or prices are implemented. Any future paid suggestions require
-separate product approval and legal, payment, tax and refund design.
+An opt-in local Stripe test-mode experiment supports one payment per moderated
+suggestion, with explicitly configured test pricing and no credit packages.
+Live payments require separate product approval and legal, payment, tax and
+refund design.
 
 ## Related projects and research
 
@@ -328,6 +335,10 @@ See [ADR 0004](docs/adr/0004-local-live-room.md) for the local architecture.
 
 #### Local-only root suggestions
 
+For moderated **non-root** suggestions, see
+[local Stripe test setup](docs/STRIPE_TEST_SUGGESTIONS.md). Root controls below
+remain separate, free and unmoderated.
+
 The local room supports unmoderated free-text suggestions with either provider
 for local testing only. They are **not suitable for public or production use**.
 Create a spectator account, find its UID in the local Auth emulator UI, and run:
@@ -352,8 +363,8 @@ speech are rejected. The model may nevertheless reveal fragments or paraphrase
 suggestions in dialogue: this is not a privacy or moderation guarantee. A
 visible environmental consequence can also reveal a private initial restart
 suggestion indirectly. Use
-only fictional test data. Suggestions are replayable; no moderation is
-implemented. See [ADR 0016](docs/adr/0016-public-local-suggestion-queue.md),
+only fictional test data. Root suggestions are replayable and unmoderated.
+See [ADR 0016](docs/adr/0016-public-local-suggestion-queue.md),
 [ADR 0008](docs/adr/0008-local-root-interventions.md) and
 [ADR 0009](docs/adr/0009-local-gemini-root-suggestions.md).
 The root-only **Restart episode** form starts a fresh Office story with the

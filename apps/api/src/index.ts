@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   FirestoreCreditLedger,
   FirestoreSimulationRepository,
+  FirestoreSuggestionPayments,
   initializeFirebaseAdmin,
   initializeFirebaseAdminAuth,
 } from '@five-people/database';
@@ -20,6 +21,12 @@ import {
   localEmulatorHost,
 } from './root-api.ts';
 import { createRootDiagnostics } from './root-diagnostics.ts';
+import {
+  createStripeSuggestionProvider,
+  stripeSuggestionSettings,
+} from './stripe-suggestions.ts';
+import { createSuggestionApi } from './suggestion-api.ts';
+import { createSuggestionModerator } from './suggestion-moderation.ts';
 
 process.env.FIRESTORE_EMULATOR_HOST = localEmulatorHost(
   process.env.LIVE_FIRESTORE_EMULATOR_PORT ?? '8180',
@@ -66,9 +73,27 @@ class AppModule {}
 Module({})(AppModule);
 const app = await NestFactory.create<NestExpressApplication>(AppModule, {
   bodyParser: false,
+  rawBody: true,
 });
-app.useBodyParser('json');
+app.useBodyParser('json', { limit: '16kb' });
 const auth = initializeFirebaseAdminAuth(projectId);
+const paymentSettings = stripeSuggestionSettings(process.env);
+if (paymentSettings) {
+  app.use(
+    createSuggestionApi(
+      auth,
+      new FirestoreSuggestionPayments(firestore),
+      createStripeSuggestionProvider(paymentSettings),
+      createSuggestionModerator({
+        apiKey: paymentSettings.moderationApiKey,
+        model: paymentSettings.moderationModel,
+      }),
+      { amount: paymentSettings.amount, currency: paymentSettings.currency },
+      localRootSettings,
+      clock,
+    ),
+  );
+}
 app.use(createAccountApi(auth, credits, true));
 app.use(
   createRootApi(auth, repository, localRootSettings, rootDiagnostics, room),
