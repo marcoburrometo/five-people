@@ -27,8 +27,11 @@ import {
 } from './history.js';
 import { formatWorkerUptime } from './stats.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
+import { initializeTheme } from './theme.js';
 import './live.css';
+import './experience.css';
 
+initializeTheme();
 initializeSuggestionDrawer();
 initializeAccountUi();
 const uptimeStat = document.querySelector<HTMLElement>('#stat-uptime');

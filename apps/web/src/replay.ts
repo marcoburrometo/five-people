@@ -12,8 +12,11 @@ import {
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
 import { describePublicEvent, PublicEventCursor } from './history.js';
 import { ReplayPlayer } from './replay-player.js';
+import { initializeTheme } from './theme.js';
 import './live.css';
 import './replay.css';
+
+initializeTheme();
 
 function element<T extends HTMLElement>(selector: string): T {
   const result = document.querySelector<T>(selector);
