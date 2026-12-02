@@ -25,7 +25,8 @@ is available, reconcile directly to that destination. Render only public
 SPEAK actions as subtitles and speech bubbles.
 
 Use nearest-neighbor pixel rendering and a resize-aware camera that fits the
-room in the available viewport.
+room in the available viewport. Use Phaser's Canvas 2D renderer for this
+small scene so embedded browsers and previews do not depend on WebGL support.
 
 ## Consequences
 
