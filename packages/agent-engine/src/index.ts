@@ -202,6 +202,36 @@ function describeProviderOutput(value: unknown): string {
     : serialized;
 }
 
+// Repairs common flattened provider output shapes without inventing values:
+// a type string in the action field with the action's fields alongside it,
+// or a bare action object missing the action wrapper. The rebuilt action is
+// still validated by the strict action schema and the world rules.
+function normalizeProviderOutput(output: unknown): unknown {
+  if (typeof output !== 'object' || output === null || Array.isArray(output)) {
+    return output;
+  }
+  const record = output as Record<string, unknown>;
+  const lift = (type: unknown) => {
+    const action: Record<string, unknown> = { type };
+    for (const [key, value] of Object.entries(record)) {
+      if (key !== 'action' && key !== 'sceneSignal' && key !== 'type') {
+        action[key] = value;
+      }
+    }
+    return {
+      action,
+      ...(record.sceneSignal === undefined
+        ? {}
+        : { sceneSignal: record.sceneSignal }),
+    };
+  };
+  if (typeof record.action === 'string') return lift(record.action);
+  if (!('action' in record) && typeof record.type === 'string') {
+    return lift(record.type);
+  }
+  return output;
+}
+
 const worldRuleDetails = new Set([
   'Target position must be within the map',
   'Target position is occupied by another agent',
@@ -265,6 +295,32 @@ function nearestFreeTile(
   return best;
 }
 
+// Resolves a model-invented object id ("printer" for "office-printer") to
+// the unique world object whose id or kind matches it, restricted to kinds
+// the action can legally target. Ambiguous or unknown references stay
+// unresolved and keep rejecting.
+function resolveObjectTarget(
+  world: WorldState,
+  action: Extract<AgentAction, { type: 'USE_OBJECT' | 'SIT' }>,
+): WorldState['objects'][number] | undefined {
+  const requested = action.objectId.normalize('NFKC').toLowerCase().trim();
+  if (requested.length < 3) return undefined;
+  const matches = world.objects.filter((object) => {
+    const usable =
+      action.type === 'SIT'
+        ? object.kind === 'chair' || object.kind === 'bed'
+        : !isSceneCharacterKind(object.kind);
+    if (!usable) return false;
+    const id = object.id.toLowerCase();
+    return (
+      id.includes(requested) ||
+      requested.includes(id) ||
+      object.kind.toLowerCase() === requested
+    );
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 // Repairs near-miss intents into valid actions instead of rejecting them:
 // out-of-map or blocked MOVE_TO targets snap to the nearest free tile, and
 // out-of-reach object interactions become a walk toward the target.
@@ -296,26 +352,43 @@ function repairAgentAction(
     }
     case 'USE_OBJECT':
     case 'SIT': {
+      let objectId = action.objectId;
+      let resolved: string | undefined;
+      if (!world.objects.some((candidate) => candidate.id === objectId)) {
+        const match = resolveObjectTarget(world, action);
+        if (!match) return { action };
+        objectId = match.id;
+        // Only the resolved public object id goes into diagnostics details;
+        // the raw model-provided id never does.
+        resolved = `resolved object target to ${match.id}`;
+      }
       const object = world.objects.find(
-        (candidate) => candidate.id === action.objectId,
+        (candidate) => candidate.id === objectId,
       );
       if (
         !object ||
         (action.type === 'USE_OBJECT' && isSceneCharacterKind(object.kind)) ||
         (action.type === 'SIT' &&
           object.kind !== 'chair' &&
-          object.kind !== 'bed') ||
-        manhattan(actor.position, object.position) <= INTERACTION_RANGE
+          object.kind !== 'bed')
       )
         return { action };
+      if (manhattan(actor.position, object.position) <= INTERACTION_RANGE) {
+        return resolved
+          ? { action: { type: action.type, objectId }, repaired: resolved }
+          : { action };
+      }
       const approach = nearestFreeTile(world, agentId, actor.position, {
         center: object.position,
         range: INTERACTION_RANGE,
       });
-      if (!approach) return { action };
+      if (!approach)
+        return resolved
+          ? { action: { type: action.type, objectId }, repaired: resolved }
+          : { action };
       return {
         action: { type: 'MOVE_TO', position: approach },
-        repaired: `${action.type} target out of reach, moving closer`,
+        repaired: `${resolved ? `${resolved}; ` : ''}${action.type} target out of reach, moving closer`,
       };
     }
     case 'SLEEP': {
@@ -514,10 +587,12 @@ export async function decideAgentAction(
         usage.inputTokens * dependencies.budget.options.inputCostPerToken +
         usage.outputTokens * dependencies.budget.options.outputCostPerToken,
     });
+    const normalized = normalizeProviderOutput(result.output);
+    const reshaped = normalized !== result.output;
     if (
-      typeof result.output !== 'object' ||
-      result.output === null ||
-      Array.isArray(result.output)
+      typeof normalized !== 'object' ||
+      normalized === null ||
+      Array.isArray(normalized)
     ) {
       return fallback(
         'invalid-output',
@@ -525,7 +600,7 @@ export async function decideAgentAction(
         result.output,
       );
     }
-    const output = result.output as Record<string, unknown>;
+    const output = normalized as Record<string, unknown>;
     if (
       !('action' in output) ||
       Object.keys(output).some(
@@ -536,7 +611,7 @@ export async function decideAgentAction(
       return fallback(
         'invalid-output',
         'Response must contain an action and optional scene signal',
-        output,
+        result.output,
       );
     const action = AgentActionSchema.safeParse(output.action);
     if (!action.success) {
@@ -545,7 +620,7 @@ export async function decideAgentAction(
         return fallback(
           'invalid-output',
           'Action schema validation failed',
-          output,
+          result.output,
         );
       const path = issue.path
         .filter(
@@ -556,17 +631,26 @@ export async function decideAgentAction(
       return fallback(
         'invalid-output',
         `Action schema error: ${issue.code}${path ? ` at ${path}` : ''}`,
-        output,
+        result.output,
       );
     }
     const decision = validateAgentAction(world, agentId, action.data, now);
+    const repaired =
+      reshaped && decision.reason === 'accepted'
+        ? {
+            ...decision,
+            detail: decision.detail
+              ? `${decision.detail}; repaired: provider output shape`
+              : 'repaired: provider output shape',
+          }
+        : decision;
     if (
-      decision.reason === 'accepted' &&
+      repaired.reason === 'accepted' &&
       action.data.type === 'SPEAK' &&
       output.sceneSignal === true
     )
-      return { ...decision, sceneSignal: true };
-    return decision;
+      return { ...repaired, sceneSignal: true };
+    return repaired;
   } catch {
     return fallback(timedOut ? 'timeout' : 'provider-error');
   } finally {

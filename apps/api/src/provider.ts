@@ -27,6 +27,20 @@ import {
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 
+// Interval between live simulation ticks (one agent decision per tick).
+// Bounded so a typo cannot melt the provider budget or freeze the room.
+function liveTickMs(env: NodeJS.ProcessEnv): number {
+  const raw = env.LIVE_TICK_MS?.trim();
+  if (!raw) return 4000;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 250 || value > 300_000) {
+    throw new Error(
+      'LIVE_TICK_MS must be an integer number of milliseconds between 250 and 300000',
+    );
+  }
+  return value;
+}
+
 export function createGeminiBudget(env: NodeJS.ProcessEnv): DailyBudget {
   const positive = (name: string) => {
     const raw = env[name]?.trim();
@@ -159,7 +173,7 @@ export function createLiveProvider(
         maxOutputTokens: 200,
       }),
       timeoutMs: 2000,
-      tickMs: 4000,
+      tickMs: liveTickMs(env),
       directorProvider: createFakeDirector(),
       suggestionAssessor: createFakeSuggestionAssessor(),
     };
@@ -213,6 +227,6 @@ export function createLiveProvider(
       apiKey,
     }),
     timeoutMs: 30_000,
-    tickMs: 4000,
+    tickMs: liveTickMs(env),
   };
 }

@@ -246,6 +246,64 @@ test('fallback details identify schema and world rule failures without exposing 
   }
 });
 
+test('flattened provider output shapes are repaired before validation', async () => {
+  // Observed live Gemini shape: the action type as a string with the
+  // action's fields alongside it.
+  const flattened = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(
+      createFakeProvider({
+        action: 'SPEAK',
+        text: 'Is anyone else smelling that?',
+      }),
+    ),
+  );
+  assert.equal(flattened.reason, 'accepted');
+  assert.deepEqual(flattened.action, {
+    type: 'SPEAK',
+    text: 'Is anyone else smelling that?',
+  });
+  assert.match(flattened.detail, /repaired: provider output shape/);
+  const signaled = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(
+      createFakeProvider({
+        action: 'SPEAK',
+        text: 'Something is burning near the printer.',
+        sceneSignal: true,
+      }),
+    ),
+  );
+  assert.equal(signaled.reason, 'accepted');
+  assert.equal(signaled.sceneSignal, true);
+  // A bare action object missing the action wrapper.
+  const bare = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(createFakeProvider({ type: 'REACT', reaction: 'happy' })),
+  );
+  assert.equal(bare.reason, 'accepted');
+  assert.deepEqual(bare.action, { type: 'REACT', reaction: 'happy' });
+  // Strictness is preserved: unknown fields and unknown types still reject,
+  // and the local log shows the original flattened output.
+  const extras = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(createFakeProvider({ action: 'SPEAK', text: 'Hi.', mood: 'playful' })),
+  );
+  assert.equal(extras.reason, 'invalid-output');
+  assert.match(extras.detail, /unrecognized_keys/);
+  const unknown = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(createFakeProvider({ action: 'DANCE' })),
+  );
+  assert.equal(unknown.reason, 'invalid-output');
+  assert.equal(unknown.invalidOutput, JSON.stringify({ action: 'DANCE' }));
+});
+
 test('near-miss intents are repaired into valid actions instead of waiting', async () => {
   const cases = [
     // Occupied target snaps to the nearest free tile.
@@ -268,6 +326,16 @@ test('near-miss intents are repaired into valid actions instead of waiting', asy
       { type: 'MOVE_TO', position: { x: 19, y: 16 } },
     ],
     [{ type: 'SLEEP' }, { type: 'MOVE_TO', position: { x: 19, y: 16 } }],
+    // Invented object ids resolve to the unique matching object by kind or
+    // id, then follow the usual reach rules.
+    [
+      { type: 'USE_OBJECT', objectId: 'chair' },
+      { type: 'USE_OBJECT', objectId: 'near' },
+    ],
+    [
+      { type: 'SIT', objectId: 'bed' },
+      { type: 'MOVE_TO', position: { x: 19, y: 16 } },
+    ],
   ];
   for (const [proposed, expected] of cases) {
     const result = await decideAgentAction(
@@ -279,6 +347,18 @@ test('near-miss intents are repaired into valid actions instead of waiting', asy
     assert.match(result.detail, /^repaired: /);
     assert.deepEqual(result.action, expected);
   }
+  // Ambiguous references stay rejected instead of guessing.
+  const ambiguous = await decideAgentAction(
+    world(),
+    'agent-0',
+    deps(
+      createFakeProvider({
+        action: { type: 'USE_OBJECT', objectId: 'near-far' },
+      }),
+    ),
+  );
+  assert.equal(ambiguous.reason, 'invalid-action');
+  assert.deepEqual(ambiguous.action, { type: 'WAIT', seconds: 20 });
 });
 
 test('timeouts retain reservations and exhausted budgets prevent calls', async () => {

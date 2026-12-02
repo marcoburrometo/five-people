@@ -28,11 +28,28 @@ Two complementary changes, both keeping the server authoritative:
    - a MOVE_TO target blocked by an agent or scene character snaps to the
      nearest free tile (scan order makes ties deterministic);
    - an out-of-reach USE_OBJECT/SIT becomes a MOVE_TO toward the object;
+   - a USE_OBJECT/SIT object id that does not exist resolves to the unique
+     world object whose id or kind matches the reference ("printer" for
+     "office-printer"), restricted to kinds the action can legally target;
+     ambiguous references still reject, and diagnostics details only ever
+     name the resolved public id, never the raw model-provided one;
    - SLEEP with no bed in reach becomes a MOVE_TO toward the nearest bed.
 
    The repaired action is validated by `reduceWorld` as before and committed
    events contain only the valid repaired action, so replay is unaffected.
    Accepted repairs carry a `repaired: ...` detail for diagnostics.
+
+3. **Output shape repair** in `decideAgentAction` before schema validation.
+   Live models frequently flatten the response — the action type as a string
+   with the action's fields alongside it
+   (`{"action":"SPEAK","text":"..."}`), or a bare action object without the
+   `action` wrapper (`{"type":"SPEAK","text":"..."}`). These shapes are
+   rebuilt into the expected envelope without inventing or dropping values;
+   the rebuilt action still passes through the strict action schema and the
+   world rules, so unknown types, unknown fields and invalid `sceneSignal`
+   values keep rejecting. Accepted reshapes carry a
+   `repaired: provider output shape` detail, and rejected ones log the
+   original raw output locally.
 
 Intents that cannot be made valid (unknown objects, scene-character use,
 self-whispers, occupied seats, private-suggestion speech) still reject and

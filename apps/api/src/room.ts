@@ -22,6 +22,7 @@ import {
   applyRootIntervention,
   applySceneChange,
   type Clock,
+  type RandomSource,
   ROOT_SUGGESTION_PREFIX,
   reduceWorld,
   replayWorldEvents,
@@ -33,6 +34,10 @@ import type { RootDiagnostics } from './root-diagnostics.ts';
 import type { SuggestionAssessor } from './suggestion-assessment.ts';
 
 const DAY_MS = 86_400_000;
+// Mirrors the memory perception radius in the world engine so the
+// scheduling bias only favors agents that actually recorded the speech.
+const HEARING_RANGE = 5;
+const RESPONSE_BIAS = 0.7;
 
 export function episodeAt(date: Date) {
   const time = date.getTime();
@@ -80,6 +85,7 @@ export class LiveRoom {
   private readonly directorProvider: DirectorProvider | undefined;
   private directorInFlight = false;
   private readonly suggestionAssessor: SuggestionAssessor | undefined;
+  private readonly random: RandomSource | undefined;
 
   constructor(
     repository: FirestoreSimulationRepository,
@@ -99,6 +105,7 @@ export class LiveRoom {
       requireViewers?: boolean;
       directorProvider?: DirectorProvider;
       suggestionAssessor?: SuggestionAssessor;
+      random?: RandomSource;
     },
   ) {
     this.repository = repository;
@@ -126,6 +133,7 @@ export class LiveRoom {
     this.requireViewers = options?.requireViewers === true;
     this.directorProvider = options?.directorProvider;
     this.suggestionAssessor = options?.suggestionAssessor;
+    this.random = options?.random;
   }
 
   async currentEpisode(now = this.clock.now()) {
@@ -282,6 +290,38 @@ export class LiveRoom {
     return task;
   }
 
+  private pickAgent(
+    world: WorldState,
+  ): WorldState['agents'][number] | undefined {
+    const agents = world.agents;
+    if (agents.length === 0) return undefined;
+    if (!this.random) {
+      const selected = agents[this.nextAgent % agents.length];
+      this.nextAgent += 1;
+      return selected;
+    }
+    const random = this.random;
+    const draw = (size: number) => {
+      const value = random.next();
+      const index = Math.floor((Number.isFinite(value) ? value : 0) * size);
+      return Math.min(Math.max(index, 0), size - 1);
+    };
+    const speakers = agents.filter((agent) => agent.status === 'speaking');
+    const hearers = agents.filter(
+      (agent) =>
+        agent.status !== 'speaking' &&
+        speakers.some(
+          (speaker) =>
+            Math.abs(speaker.position.x - agent.position.x) +
+              Math.abs(speaker.position.y - agent.position.y) <=
+            HEARING_RANGE,
+        ),
+    );
+    const pool =
+      hearers.length > 0 && random.next() < RESPONSE_BIAS ? hearers : agents;
+    return pool[draw(pool.length)];
+  }
+
   private async runTick(): Promise<void> {
     let agentId: string | undefined;
     let socialSequence: number | undefined;
@@ -385,8 +425,7 @@ export class LiveRoom {
           });
           return;
         }
-        const selected = world.agents[this.nextAgent % world.agents.length];
-        this.nextAgent += 1;
+        const selected = this.pickAgent(world);
         if (!selected || this.inFlight.has(selected.id)) return;
         const nextJob =
           this.rootInterventions && this.suggestionAssessor

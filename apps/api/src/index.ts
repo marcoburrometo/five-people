@@ -69,6 +69,7 @@ const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   episodeRestarts: true,
   simulationControls: true,
   requireViewers: true,
+  random: { next: () => Math.random() },
 });
 await room.setViewersPresent(false);
 

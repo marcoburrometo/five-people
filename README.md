@@ -460,6 +460,12 @@ above are required when `LIVE_AI_PROVIDER=gemini`; a missing one stops startup
 with its name. Firebase emulator hosts from `.env.local` are still ignored by
 the live room.
 
+Optionally, `LIVE_TICK_MS` sets the interval in milliseconds between
+simulation ticks — one agent decision per tick — for both the fake and Gemini
+providers (default `4000`, accepted range 250–300000). An invalid value stops
+startup. A shorter tick makes the room livelier but spends the daily Gemini
+budget faster.
+
 To debug `invalid-output` fallbacks, set `LIVE_AI_LOG_INVALID_OUTPUT=1` to
 additionally log the rejected provider output (truncated) to the API console.
 Local debugging only: the rejected output can echo private agent context, so

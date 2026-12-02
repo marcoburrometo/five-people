@@ -19,6 +19,7 @@ import {
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 import {
   applySceneChange,
+  createSeededRandom,
   reduceWorld,
   replayWorldEvents,
 } from '../packages/world-engine/src/index.ts';
@@ -1280,3 +1281,118 @@ test(
     }
   },
 );
+
+test('an injected random source biases selection toward agents that heard speech', async () => {
+  const date = new Date('2035-05-01T12:00:00.000Z');
+  const episode = episodeAt(date);
+  const initial = createOfficeWorld(episode.id, episode.startsAt);
+  const speaker = initial.agents[0];
+  const spoken = reduceWorld(
+    initial,
+    { agentId: speaker.id, action: { type: 'SPEAK', text: 'Morning, team.' } },
+    date,
+    'evt-1',
+    true,
+  );
+  assert.equal(spoken.ok, true);
+  const budget = () =>
+    new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 100000,
+      maxOutputTokens: 200,
+    });
+  const run = async (random) => {
+    let committed;
+    const repository = {
+      async acquireWorkerLease() {
+        return { fencingToken: 1 };
+      },
+      async renewWorkerLease() {
+        return { fencingToken: 1 };
+      },
+      async loadCheckpoint() {},
+      async readEventsAfter() {
+        return [spoken.event];
+      },
+      async saveCheckpoint() {},
+      async commitEvent(event) {
+        committed = event;
+      },
+      async releaseWorkerLease() {},
+    };
+    const room = new LiveRoom(
+      repository,
+      { now: () => new Date(date.getTime() + 60000) },
+      createFakeProvider({ action: { type: 'REACT', reaction: 'neutral' } }),
+      'worker',
+      {
+        budget: budget(),
+        timeoutMs: 2000,
+        ...(random ? { random } : {}),
+      },
+    );
+    await room.tick();
+    await room.stop();
+    return committed;
+  };
+  // Seed 11 draws below the response bias, so the pool is the only agent
+  // within hearing range of the speaker.
+  const biased = await run(createSeededRandom(11));
+  assert.equal(biased.payload.agentId, initial.agents[1].id);
+  assert.notEqual(biased.payload.agentId, speaker.id);
+  // Without an injected random source the deterministic round-robin keeps
+  // selecting the first agent.
+  const roundRobin = await run(undefined);
+  assert.equal(roundRobin.payload.agentId, speaker.id);
+});
+
+test('random scheduling without speech draws uniformly across agents', async () => {
+  const date = new Date('2035-05-01T12:00:00.000Z');
+  const episode = episodeAt(date);
+  const initial = createOfficeWorld(episode.id, episode.startsAt);
+  const seed = 3;
+  const replica = createSeededRandom(seed);
+  const expected =
+    initial.agents[Math.floor(replica.next() * initial.agents.length)];
+  let committed;
+  const repository = {
+    async acquireWorkerLease() {
+      return { fencingToken: 1 };
+    },
+    async renewWorkerLease() {
+      return { fencingToken: 1 };
+    },
+    async loadCheckpoint() {},
+    async readEventsAfter() {
+      return [];
+    },
+    async saveCheckpoint() {},
+    async commitEvent(event) {
+      committed = event;
+    },
+    async releaseWorkerLease() {},
+  };
+  const room = new LiveRoom(
+    repository,
+    { now: () => date },
+    createFakeProvider({ action: { type: 'WAIT', seconds: 20 } }),
+    'worker',
+    {
+      budget: new DailyBudget({
+        dailyLimit: 1,
+        inputCostPerToken: 0,
+        outputCostPerToken: 0,
+        maxInputTokens: 100000,
+        maxOutputTokens: 200,
+      }),
+      timeoutMs: 2000,
+      random: createSeededRandom(seed),
+    },
+  );
+  await room.tick();
+  await room.stop();
+  assert.equal(committed.payload.agentId, expected.id);
+  assert.notEqual(expected.id, initial.agents[0].id);
+});

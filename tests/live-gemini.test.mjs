@@ -248,6 +248,22 @@ test('fake remains offline by default and Gemini configuration fails closed', as
   );
 });
 
+test('LIVE_TICK_MS overrides the tick interval and invalid values fail closed', () => {
+  const silent = () =>
+    createLiveDiagnostics({ info: () => {}, error: () => {} });
+  assert.equal(createLiveProvider({}, fetch, silent()).tickMs, 4000);
+  assert.equal(
+    createLiveProvider({ LIVE_TICK_MS: ' 1500 ' }, fetch, silent()).tickMs,
+    1500,
+  );
+  for (const value of ['0', '-4', '100', '4.5', 'fast', '300001']) {
+    assert.throws(
+      () => createLiveProvider({ LIVE_TICK_MS: value }, fetch, silent()),
+      /LIVE_TICK_MS/,
+    );
+  }
+});
+
 test('Gemini sends only selected context and uses recent memories in successive decisions', async () => {
   const requests = [];
   const settings = createLiveProvider(env, async (url, init) => {
