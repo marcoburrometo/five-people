@@ -146,6 +146,57 @@ test('fake provider decisions are checked against schemas and world rules', asyn
   assert.deepEqual(invalid.action, { type: 'WAIT', seconds: 20 });
 });
 
+test('fallback details identify schema and world rule failures without exposing output', async () => {
+  const cases = [
+    [
+      { action: { type: 'WAIT', seconds: -1, 'secret-field': 'private-text' } },
+      'invalid-output',
+      /Action schema error: too_small at seconds/,
+    ],
+    [
+      { action: { type: 'WAIT', seconds: 1, 'secret-field': 'private-text' } },
+      'invalid-output',
+      /Action schema error: unrecognized_keys/,
+    ],
+    [
+      { action: { type: 'secret-action' } },
+      'invalid-output',
+      /Action schema error: invalid_union at type/,
+    ],
+    [
+      { action: { type: 'MOVE_TO', position: { x: 1, y: 0 } } },
+      'invalid-action',
+      /MOVE_TO: Target position is occupied by another agent/,
+    ],
+    [
+      { action: { type: 'SIT', objectId: 'far' } },
+      'invalid-action',
+      /SIT: Object must be within one tile to interact/,
+    ],
+    [
+      { action: { type: 'USE_OBJECT', objectId: 'private-object-id' } },
+      'invalid-action',
+      /USE_OBJECT: Object target does not exist in this world/,
+    ],
+    [
+      { action: wait.action, 'secret-field': 'private-text' },
+      'invalid-output',
+      /Response must contain only an action field/,
+    ],
+  ];
+  for (const [output, reason, detail] of cases) {
+    const result = await decideAgentAction(
+      world(),
+      'agent-0',
+      deps(createFakeProvider(output)),
+    );
+    assert.equal(result.reason, reason);
+    assert.match(result.detail, detail);
+    assert.doesNotMatch(result.detail, /private|secret/);
+    assert.deepEqual(result.action, { type: 'WAIT', seconds: 20 });
+  }
+});
+
 test('timeouts retain reservations and exhausted budgets prevent calls', async () => {
   let calls = 0;
   const ledger = budget({ dailyLimit: 10.2 });

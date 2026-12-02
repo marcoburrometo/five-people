@@ -132,7 +132,31 @@ export type DecisionReason =
 export interface DecisionResult {
   action: AgentAction;
   reason: DecisionReason;
+  detail?: string;
 }
+
+const actionFields = new Set([
+  'type',
+  'position',
+  'x',
+  'y',
+  'text',
+  'targetAgentId',
+  'objectId',
+  'seconds',
+  'reaction',
+]);
+
+const worldRuleDetails = new Set([
+  'Target position must be within the map',
+  'Target position is occupied by another agent',
+  'WHISPER requires another agent and text between 1 and 500 characters',
+  'Object target does not exist in this world',
+  'SIT requires a chair or bed target',
+  'Object must be within one tile to interact',
+  'Seat is occupied by another agent',
+  'SLEEP requires a bed within one tile',
+]);
 
 export async function decideAgentAction(
   worldInput: WorldState,
@@ -163,9 +187,13 @@ export async function decideAgentAction(
   ) {
     throw new RangeError('Timeout must be a positive integer');
   }
-  const fallback = (reason: DecisionReason): DecisionResult => ({
+  const fallback = (
+    reason: DecisionReason,
+    detail?: string,
+  ): DecisionResult => ({
     action: { ...FALLBACK },
     reason,
+    ...(detail === undefined ? {} : { detail }),
   });
   // Reserve space for the request envelope and instruction text as well as context.
   const contextSize = () =>
@@ -224,13 +252,30 @@ export async function decideAgentAction(
       result.output === null ||
       Array.isArray(result.output)
     ) {
-      return fallback('invalid-output');
+      return fallback('invalid-output', 'Response must be a JSON object');
     }
     const output = result.output as Record<string, unknown>;
     if (Object.keys(output).length !== 1 || !('action' in output))
-      return fallback('invalid-output');
+      return fallback(
+        'invalid-output',
+        'Response must contain only an action field',
+      );
     const action = AgentActionSchema.safeParse(output.action);
-    if (!action.success) return fallback('invalid-output');
+    if (!action.success) {
+      const issue = action.error.issues[0];
+      if (!issue)
+        return fallback('invalid-output', 'Action schema validation failed');
+      const path = issue.path
+        .filter(
+          (part): part is string =>
+            typeof part === 'string' && actionFields.has(part),
+        )
+        .join('.');
+      return fallback(
+        'invalid-output',
+        `Action schema error: ${issue.code}${path ? ` at ${path}` : ''}`,
+      );
+    }
     if (action.data.type === 'SPEAK') {
       const normalize = (text: string) =>
         text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -250,7 +295,12 @@ export async function decideAgentAction(
       }
     }
     const checked = reduceWorld(world, { agentId, action: action.data }, now);
-    if (!checked.ok) return fallback('invalid-action');
+    if (!checked.ok) {
+      const rule = worldRuleDetails.has(checked.reason)
+        ? checked.reason
+        : 'World validation failed';
+      return fallback('invalid-action', `${action.data.type}: ${rule}`);
+    }
     return { action: action.data, reason: 'accepted' };
   } catch {
     return fallback(timedOut ? 'timeout' : 'provider-error');

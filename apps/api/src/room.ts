@@ -191,7 +191,8 @@ export class LiveRoom {
         },
       );
       if (decision && decision.reason !== 'accepted') {
-        if (this.diagnostics) this.diagnostics.fallback(decision.reason);
+        if (this.diagnostics)
+          this.diagnostics.fallback(decision.reason, decision.detail);
         else console.error(`Agent decision fallback: ${decision.reason}`);
       }
       if (!step.result?.ok || episodeAt(this.clock.now()).id !== episode.id)
