@@ -13,12 +13,18 @@ const { getFirestore } = require('firebase-admin/firestore');
 const auditId = 'c0de1e55-e12e-455e-a5a2-f5cab14a3fc5';
 const at = '2035-05-01T12:00:00.000Z';
 
-async function request(api, authorization, body = { running: false }) {
+async function request(
+  api,
+  authorization,
+  body = { running: false },
+  path = '/api/root/simulation',
+  method = 'POST',
+) {
   const result = { status: 200 };
   await api(
     {
-      originalUrl: '/api/root/simulation',
-      method: 'POST',
+      originalUrl: path,
+      method,
       headers: { authorization },
       body,
     },
@@ -41,6 +47,103 @@ async function request(api, authorization, body = { running: false }) {
   );
   return result;
 }
+
+test('production suggestions and restarts require admin, moderation and audited writes', async () => {
+  const writes = [];
+  let moderation = true;
+  const diagnostics = {
+    record() {},
+    snapshot: () => ({
+      history: 'current-process-only',
+      entries: [{ at, kind: 'decision-finished', detail: 'private' }],
+    }),
+  };
+  const controls = {
+    queue: {
+      existingRootIntervention: async () => undefined,
+      enqueueRootIntervention: async (...args) => {
+        writes.push(args);
+        return { sequence: 1, duplicate: false };
+      },
+    },
+    room: {
+      existingEpisodeRestart: async () => undefined,
+      restartEpisode: async (...args) => {
+        writes.push(args);
+        return { episodeId: 'new-episode', duplicate: false };
+      },
+    },
+    diagnostics,
+    moderate: async () => {
+      if (moderation === 'unavailable') throw new Error('offline');
+      return moderation;
+    },
+  };
+  const api = createAdminApi(
+    {
+      verifyIdToken: async (token, revoked) => {
+        assert.equal(revoked, true);
+        return { uid: 'operator', admin: token === 'admin', root: true };
+      },
+    },
+    { setSimulationRunningAsAdmin: async (running) => ({ running }) },
+    { now: () => new Date(at) },
+    () => auditId,
+    controls,
+  );
+  const suggestion = {
+    text: 'A fictional surprise',
+    idempotencyKey: randomUUID(),
+  };
+  const restart = {
+    expectedEpisodeId: 'episode-2035-05-01',
+    text: 'A fictional surprise',
+    idempotencyKey: randomUUID(),
+  };
+  assert.equal(
+    (await request(api, 'Bearer root', suggestion, '/api/root/interventions'))
+      .status,
+    403,
+  );
+  moderation = false;
+  assert.equal(
+    (await request(api, 'Bearer admin', suggestion, '/api/root/interventions'))
+      .status,
+    422,
+  );
+  moderation = 'unavailable';
+  assert.equal(
+    (await request(api, 'Bearer admin', restart, '/api/root/restart')).status,
+    503,
+  );
+  assert.equal(writes.length, 0);
+  moderation = true;
+  assert.equal(
+    (await request(api, 'Bearer admin', suggestion, '/api/root/interventions'))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await request(api, 'Bearer admin', restart, '/api/root/restart')).status,
+    200,
+  );
+  assert.deepEqual(
+    writes.map((args) => args[2]),
+    [
+      { id: auditId, actorId: 'operator', at },
+      { id: auditId, actorId: 'operator', at },
+    ],
+  );
+  const diagnostic = await request(
+    api,
+    'Bearer admin',
+    undefined,
+    '/api/root/diagnostics',
+    'GET',
+  );
+  assert.equal(diagnostic.status, 200);
+  assert.equal(diagnostic.body.entries[0].detail, undefined);
+});
 
 test('only an explicitly claimed, non-revoked administrator can control the simulation', async () => {
   const calls = [];

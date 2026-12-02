@@ -101,6 +101,29 @@ test('root controls are exposed only for verified root claims when enabled', asy
   );
 });
 
+test('production account reports administrator capability separately from root', async () => {
+  const auth = {
+    async verifyIdToken(token, checkRevoked) {
+      assert.equal(checkRevoked, true);
+      return { uid: 'user', root: true, admin: token === 'admin' };
+    },
+  };
+  const ledger = { getOrCreateAccount: async () => ({}) };
+  const handler = createAccountApi(auth, ledger, false, true);
+  const dispatchToken = (token) =>
+    dispatch(handler, {
+      method: 'GET',
+      originalUrl: '/api/account',
+      headers: { authorization: `Bearer ${token}` },
+    });
+  assert.deepEqual((await dispatchToken('admin')).body, {
+    balance: {},
+    isRoot: false,
+    isAdmin: true,
+  });
+  assert.equal((await dispatchToken('root')).body.isAdmin, false);
+});
+
 test('account and credit commands use the verified uid, not request data', async () => {
   const { handler, calls } = makeHandler();
   const account = await dispatch(handler, {

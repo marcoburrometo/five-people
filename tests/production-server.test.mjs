@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createProductionServer } from '../apps/api/src/production-server.ts';
 import { createLiveProvider } from '../apps/api/src/provider.ts';
+import { LiveRoom } from '../apps/api/src/room.ts';
 import {
   FirestoreCreditLedger,
   FirestoreSimulationRepository,
@@ -29,6 +30,153 @@ async function waitFor(check) {
   }
   assert.fail('Timed out waiting for production room');
 }
+
+test(
+  'production admin controls moderate, audit and deduplicate story changes',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST, timeout: 30000 },
+  async () => {
+    const app = initializeApp(
+      { projectId: `demo-admin-controls-${randomUUID()}` },
+      `admin-controls-${randomUUID()}`,
+    );
+    const firestore = getFirestore(app);
+    const workerId = randomUUID();
+    const repository = new FirestoreSimulationRepository(firestore, {
+      enforceCurrentEpisode: true,
+      requireViewers: true,
+      singleInstanceId: workerId,
+    });
+    const server = await createProductionServer({
+      repository,
+      credits: new FirestoreCreditLedger(firestore),
+      auth: {
+        async verifyIdToken(token, checkRevoked) {
+          assert.equal(checkRevoked, true);
+          return { uid: 'operator', admin: token === 'admin', root: true };
+        },
+      },
+      settings: createLiveProvider({ LIVE_TICK_MS: '300000' }),
+      moderate: async (text) => text !== 'reject',
+      webOrigin: origin,
+      clock: { now: () => new Date() },
+      workerId,
+      onOwnershipLost: () => assert.fail('Unexpected ownership loss'),
+    });
+    try {
+      const { port } = await server.listen(0, '127.0.0.1');
+      const base = `http://127.0.0.1:${port}`;
+      const call = (path, body, token = 'admin') =>
+        fetch(`${base}${path}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        });
+      const account = await fetch(`${base}/api/account`, {
+        headers: { Authorization: 'Bearer admin' },
+      });
+      assert.equal((await account.json()).isAdmin, true);
+      const initial = await (await fetch(`${base}/api/room`)).json();
+      const submission = {
+        idempotencyKey: randomUUID(),
+        text: 'A fictional surprise',
+      };
+      const auditId = randomUUID();
+      const auditRef = firestore.collection('adminAudit').doc(auditId);
+      await auditRef.create({ existing: true });
+      const audit = {
+        id: auditId,
+        actorId: 'operator',
+        at: new Date().toISOString(),
+      };
+      await assert.rejects(
+        repository.enqueueRootIntervention('operator', submission, audit),
+      );
+      assert.equal(
+        (await repository.publicSuggestionQueue()).entries.length,
+        0,
+      );
+      const settings = createLiveProvider({ LIVE_TICK_MS: '300000' });
+      const room = new LiveRoom(
+        repository,
+        { now: () => new Date() },
+        settings.provider,
+        workerId,
+        { ...settings, episodeRestarts: true },
+      );
+      await assert.rejects(
+        room.restartEpisode(
+          'operator',
+          {
+            expectedEpisodeId: initial.episode.id,
+            idempotencyKey: randomUUID(),
+          },
+          audit,
+        ),
+      );
+      assert.equal(
+        (await (await fetch(`${base}/api/room`)).json()).episode.id,
+        initial.episode.id,
+      );
+      await auditRef.delete();
+      assert.equal(
+        (await call('/api/root/interventions', submission, 'root')).status,
+        403,
+      );
+      assert.equal(
+        (
+          await call('/api/root/interventions', {
+            ...submission,
+            text: 'reject',
+          })
+        ).status,
+        422,
+      );
+      assert.equal(
+        (await call('/api/root/interventions', submission)).status,
+        200,
+      );
+      assert.equal(
+        (await call('/api/root/interventions', submission)).status,
+        200,
+      );
+      const queue = await (await fetch(`${base}/api/suggestions/queue`)).json();
+      assert.equal(queue.entries[0].text, submission.text);
+      const restart = {
+        expectedEpisodeId: initial.episode.id,
+        idempotencyKey: randomUUID(),
+        text: 'Another fictional surprise',
+      };
+      assert.equal((await call('/api/root/restart', restart)).status, 200);
+      assert.equal((await call('/api/root/restart', restart)).status, 200);
+      assert.notEqual(
+        (await (await fetch(`${base}/api/room`)).json()).episode.id,
+        initial.episode.id,
+      );
+      const records = (await firestore.collection('adminAudit').get()).docs.map(
+        (doc) => doc.data(),
+      );
+      assert.deepEqual(records.map((record) => record.action).sort(), [
+        'episode-restart',
+        'suggestion-submitted',
+      ]);
+      assert.ok(
+        records.every(
+          (record) => !('text' in record) && record.actorId === 'operator',
+        ),
+      );
+      const diagnostic = await fetch(`${base}/api/root/diagnostics`, {
+        headers: { Authorization: 'Bearer admin' },
+      });
+      assert.equal(diagnostic.status, 200);
+    } finally {
+      await server.stop();
+      await deleteApp(app);
+    }
+  },
+);
 
 test(
   'single-instance server gates origins and pauses and resumes with viewers and admin',

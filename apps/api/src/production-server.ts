@@ -15,6 +15,11 @@ import { initializeEventStream } from './event-stream.ts';
 import type { createLiveProvider } from './provider.ts';
 import { LiveRoom } from './room.ts';
 import { createRoomStatsApi } from './room-stats.ts';
+import {
+  createRootDiagnostics,
+  type RootDiagnostics,
+} from './root-diagnostics.ts';
+import type { SuggestionModerator } from './suggestion-moderation.ts';
 
 export async function createProductionServer(options: {
   repository: FirestoreSimulationRepository;
@@ -25,8 +30,12 @@ export async function createProductionServer(options: {
   clock: { now(): Date };
   workerId: string;
   onOwnershipLost: () => void;
+  rootDiagnostics?: RootDiagnostics;
+  moderate?: SuggestionModerator;
 }) {
   const { repository, settings, clock } = options;
+  const rootDiagnostics =
+    options.rootDiagnostics ?? createRootDiagnostics(clock);
   const viewers = new Set<WebSocket>();
   const room = new LiveRoom(
     repository,
@@ -37,6 +46,9 @@ export async function createProductionServer(options: {
       ...settings,
       simulationControls: true,
       requireViewers: true,
+      rootInterventions: true,
+      episodeRestarts: true,
+      rootDiagnostics,
     },
   );
   await repository.claimSingleInstance();
@@ -84,8 +96,15 @@ export async function createProductionServer(options: {
     },
   );
   app.useBodyParser('json', { limit: '16kb' });
-  app.use(createAccountApi(options.auth, options.credits));
-  app.use(createAdminApi(options.auth, repository, clock, randomUUID));
+  app.use(createAccountApi(options.auth, options.credits, false, true));
+  app.use(
+    createAdminApi(options.auth, repository, clock, randomUUID, {
+      queue: repository,
+      room,
+      diagnostics: rootDiagnostics,
+      ...(options.moderate ? { moderate: options.moderate } : {}),
+    }),
+  );
   app.use(
     '/api/stats',
     createRoomStatsApi({
@@ -113,13 +132,24 @@ export async function createProductionServer(options: {
   );
   app.use(
     '/api/suggestions/queue',
-    (
-      _request: unknown,
+    async (
+      request: { method?: string },
       response: {
         status(code: number): typeof response;
+        setHeader(name: string, value: string): void;
         json(value: unknown): void;
       },
-    ) => response.status(503).json({ error: 'Suggestions unavailable' }),
+    ) => {
+      response.setHeader('Cache-Control', 'no-store');
+      if (request.method?.toUpperCase() !== 'GET')
+        return response.status(405).json({ error: 'Method not allowed' });
+      try {
+        return response.json(await repository.publicSuggestionQueue());
+      } catch {
+        console.error('Suggestion queue unavailable.');
+        return response.status(503).json({ error: 'Suggestions unavailable' });
+      }
+    },
   );
   app.use(
     '/api/room',

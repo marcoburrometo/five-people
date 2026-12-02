@@ -268,17 +268,19 @@ export function initializeAccountUi() {
       const payload = (await response.json()) as {
         balance: unknown;
         isRoot?: unknown;
+        isAdmin?: unknown;
       };
       const accountBalance: CreditBalance = CreditBalanceSchema.parse(
         payload.balance,
       );
       if (currentRevision !== revision) return;
-      void setPaidSuggestionAccount(user, payload.isRoot === true);
-      rootControls.hidden = payload.isRoot !== true;
-      rootSuggestion.hidden = payload.isRoot !== true;
-      rootDiagnostics.hidden = payload.isRoot !== true;
+      const hasControls = payload.isRoot === true || payload.isAdmin === true;
+      void setPaidSuggestionAccount(user, hasControls);
+      rootControls.hidden = !hasControls;
+      rootSuggestion.hidden = !hasControls;
+      rootDiagnostics.hidden = !hasControls;
       renderControl();
-      if (payload.isRoot === true) void loadDiagnostics(user, currentRevision);
+      if (hasControls) void loadDiagnostics(user, currentRevision);
       balance.textContent = `${accountBalance.availableCredits} available · ${accountBalance.reservedCredits} reserved`;
       status.textContent =
         'Non-transferable test credits (see wallet in Suggestions)';

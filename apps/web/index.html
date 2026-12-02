@@ -138,14 +138,14 @@
           <button id="suggestions-close" type="button" autofocus>Close</button>
         </div>
         <p id="suggestions-account-prompt">Sign in from <a id="suggestions-account-link" href="#account-heading">your account</a> to submit an eligible suggestion.</p>
-        <section id="root-suggestion" hidden aria-label="Local root story suggestion">
+        <section id="root-suggestion" hidden aria-label="Administrator story suggestion">
           <form id="root-form">
-            <label for="root-text">Local root story suggestion</label>
+            <label for="root-text">Administrator story suggestion</label>
             <textarea id="root-text" name="text" maxlength="500" required></textarea>
             <a class="scene-catalog-link" href="#supported-scene">See what can appear in the scene</a>
             <button type="submit" class="primary">Add to queue</button>
           </form>
-          <p>Queued text and its applied history are visible to everyone. Suggestions are sent to Google for AI moderation, which can make mistakes. Local testing only; use fictional test data. If moderation is unavailable, new suggestions cannot be submitted.</p>
+          <p>Queued text and its applied history are visible to everyone. Suggestions are sent to Google for AI moderation, which can make mistakes. Use only fictional data. If moderation is unavailable, new suggestions cannot be submitted.</p>
           <p id="root-status" role="status"></p>
         </section>
         <section id="paid-suggestions" hidden aria-labelledby="paid-suggestions-heading">
@@ -242,7 +242,7 @@
             </section>
             <form id="root-restart-form">
               <h3>Restart episode</h3>
-              <p>Start a new Office story for everyone until midnight UTC. The previous story remains in local emulator storage; pending suggestions stay in the queue.</p>
+              <p>Start a new Office story for everyone until midnight UTC. The previous story remains in storage; pending suggestions stay in the queue.</p>
               <label for="root-restart-text">Initial story suggestion (optional)</label>
               <input id="root-restart-text" name="text" type="text" maxlength="500" />
               <label><input id="root-restart-confirm" type="checkbox" required /> I understand this starts a new story for all viewers.</label>

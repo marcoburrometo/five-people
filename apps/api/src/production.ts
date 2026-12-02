@@ -8,10 +8,48 @@ import {
 import { productionConfig } from './production-config.ts';
 import { createProductionServer } from './production-server.ts';
 import { createLiveProvider } from './provider.ts';
+import { createRootDiagnostics } from './root-diagnostics.ts';
+import { createSuggestionModerator } from './suggestion-moderation.ts';
 
 const config = productionConfig(process.env);
 const clock = { now: () => new Date() };
 const settings = createLiveProvider(process.env, fetch, undefined, clock);
+const rootDiagnostics = createRootDiagnostics(clock);
+const moderationModel =
+  process.env.SUGGESTION_MODERATION_MODEL?.trim() ||
+  process.env.GEMINI_MODEL?.trim();
+if (
+  settings.kind === 'gemini' &&
+  moderationModel !== process.env.GEMINI_MODEL?.trim()
+) {
+  throw new Error(
+    'SUGGESTION_MODERATION_MODEL must match GEMINI_MODEL for budget accounting',
+  );
+}
+const moderator =
+  settings.kind === 'gemini' &&
+  moderationModel &&
+  process.env.GEMINI_API_KEY?.trim()
+    ? createSuggestionModerator(
+        { apiKey: process.env.GEMINI_API_KEY, model: moderationModel },
+        fetch,
+        {
+          budget: settings.budget,
+          clock,
+          onUsage: (inputTokens, outputTokens) =>
+            rootDiagnostics.record({
+              kind: 'provider-usage',
+              purpose: 'moderation',
+              provider: 'gemini',
+              inputTokens,
+              outputTokens,
+              estimatedCost:
+                inputTokens * settings.budget.options.inputCostPerToken +
+                outputTokens * settings.budget.options.outputCostPerToken,
+            }),
+        },
+      )
+    : undefined;
 const firestore = initializeFirebaseAdmin(config.projectId);
 const workerId = randomUUID();
 let server: Awaited<ReturnType<typeof createProductionServer>>;
@@ -40,6 +78,8 @@ server = await createProductionServer({
   workerId,
   webOrigin: config.webOrigin,
   onOwnershipLost: () => shutdown(1),
+  rootDiagnostics,
+  ...(moderator ? { moderate: moderator } : {}),
 });
 await server.listen(config.port, '0.0.0.0');
 process.once('SIGINT', () => shutdown(0));

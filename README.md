@@ -604,18 +604,22 @@ environment variables and Stripe test mode are rejected. The existing
 `LIVE_AI_PROVIDER`, Gemini configuration and local estimated budget settings
 also apply; use a managed secret for the Gemini key, not browser configuration.
 
-The production prototype does not enable Stripe or suggestion submission.
-Pause/resume is available through `POST /api/root/simulation` with a
-non-revoked Firebase token carrying the boolean `admin` custom claim; the
-operation and its private audit record commit together. The current web
-account panel does not expose this production admin control.
+The production prototype does not enable Stripe. A verified, non-revoked
+Firebase token with the boolean `admin` custom claim enables pause/resume,
+moderated suggestions, episode restart and process-local diagnostics in the
+account panel. The separate local-only `root` claim does not grant production
+access. Suggestion and restart text must pass Gemini moderation; approved
+queued and applied suggestions are public, and unfinished suggestions remain
+pending across restarts. Administrative mutations and private audit records
+commit together. Use fictional data only; moderation can make mistakes.
+See [ADR 0028](docs/adr/0028-production-admin-controls.md).
 
 This is **not yet a deploy-ready configuration**. A Cloud Run maximum of one
 instance does not prevent overlap between revisions. Verify singleton behavior,
 worker CPU allocation, restart and rollout recovery, CORS, authentication,
-rules, quotas, and load before public access. Content moderation and durable
-shared budget controls remain deferred; the current budget is an estimate,
-not a provider spending cap. See
+rules, quotas, and load before public access. Production-wide content safety
+and durable shared budget controls remain deferred; the current budget is an
+estimate, not a provider spending cap. See
 [ADR 0027](docs/adr/0027-production-deployment.md).
 
 #### Deploy the existing production prototype

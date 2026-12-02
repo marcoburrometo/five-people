@@ -45,6 +45,7 @@ export function createAccountApi(
   auth: TokenVerifier,
   ledger: CreditLedger,
   rootEnabled = false,
+  adminEnabled = false,
 ) {
   return async (
     request: ApiRequest,
@@ -96,6 +97,7 @@ export function createAccountApi(
         return response.json({
           balance: await ledger.getOrCreateAccount(identity.uid),
           isRoot: rootEnabled && identity.root === true,
+          ...(adminEnabled ? { isAdmin: identity.admin === true } : {}),
         });
       }
 

@@ -1,7 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { SimulationControlSchema } from '@five-people/contracts';
-import type { FirestoreSimulationRepository } from '@five-people/database';
+import {
+  RootEpisodeRestartRequestSchema,
+  RootInterventionRequestSchema,
+  SimulationControlSchema,
+} from '@five-people/contracts';
+import {
+  EpisodeRestartConflictError,
+  type FirestoreSimulationRepository,
+  InterventionQueueError,
+} from '@five-people/database';
 import type { TokenVerifier } from './account-api.ts';
+import type { LiveRoom } from './room.ts';
+import type { RootDiagnostics } from './root-diagnostics.ts';
+import type { SuggestionModerator } from './suggestion-moderation.ts';
 
 export function createAdminApi(
   auth: TokenVerifier,
@@ -11,6 +22,15 @@ export function createAdminApi(
   >,
   clock: { now(): Date } = { now: () => new Date() },
   newId: () => string = randomUUID,
+  controls?: {
+    queue: Pick<
+      FirestoreSimulationRepository,
+      'enqueueRootIntervention' | 'existingRootIntervention'
+    >;
+    room: Pick<LiveRoom, 'restartEpisode' | 'existingEpisodeRestart'>;
+    diagnostics: RootDiagnostics;
+    moderate?: SuggestionModerator;
+  },
 ) {
   return async (
     request: {
@@ -28,9 +48,18 @@ export function createAdminApi(
   ): Promise<unknown> => {
     const path = new URL(request.originalUrl ?? '/', 'http://localhost')
       .pathname;
-    if (path !== '/api/root/simulation') return next();
+    if (
+      path !== '/api/root/simulation' &&
+      path !== '/api/root/interventions' &&
+      path !== '/api/root/restart' &&
+      path !== '/api/root/diagnostics'
+    )
+      return next();
     response.setHeader?.('Cache-Control', 'no-store');
-    if (request.method?.toUpperCase() !== 'POST')
+    if (
+      request.method?.toUpperCase() !==
+      (path === '/api/root/diagnostics' ? 'GET' : 'POST')
+    )
       return response.status(405).json({ error: 'Method not allowed' });
     const header = request.headers.authorization;
     const token =
@@ -51,6 +80,93 @@ export function createAdminApi(
       return response
         .status(403)
         .json({ error: 'Administrator role required' });
+    if (path === '/api/root/diagnostics') {
+      if (!controls)
+        return response.status(503).json({ error: 'Diagnostics unavailable' });
+      const snapshot = controls.diagnostics.snapshot();
+      return response.json({
+        ...snapshot,
+        entries: snapshot.entries.map(({ detail: _detail, ...entry }) => entry),
+      });
+    }
+    if (path === '/api/root/interventions' || path === '/api/root/restart') {
+      if (!controls)
+        return response
+          .status(503)
+          .json({ error: 'Admin controls unavailable' });
+      const intervention = path === '/api/root/interventions';
+      const parsed = intervention
+        ? RootInterventionRequestSchema.safeParse(request.body)
+        : RootEpisodeRestartRequestSchema.safeParse(request.body);
+      if (!parsed.success)
+        return response.status(400).json({ error: 'Invalid request' });
+      try {
+        const existing = intervention
+          ? await controls.queue.existingRootIntervention(
+              identity.uid,
+              parsed.data,
+            )
+          : await controls.room.existingEpisodeRestart(
+              identity.uid,
+              parsed.data,
+            );
+        if (existing) return response.json(existing);
+        if (parsed.data.text) {
+          if (!controls.moderate)
+            return response
+              .status(503)
+              .json({ error: 'Suggestion moderation unavailable; retry' });
+          let allowed: boolean;
+          try {
+            allowed = await controls.moderate(parsed.data.text);
+          } catch {
+            console.error('Suggestion moderation unavailable; request denied.');
+            return response
+              .status(503)
+              .json({ error: 'Suggestion moderation unavailable; retry' });
+          }
+          if (!allowed)
+            return response
+              .status(422)
+              .json({ error: 'Suggestion rejected by moderation' });
+        }
+        const audit = {
+          id: newId(),
+          actorId: identity.uid,
+          at: clock.now().toISOString(),
+        };
+        if (!intervention)
+          return response.json(
+            await controls.room.restartEpisode(
+              identity.uid,
+              parsed.data,
+              audit,
+            ),
+          );
+        const result = await controls.queue.enqueueRootIntervention(
+          identity.uid,
+          parsed.data,
+          audit,
+        );
+        controls.diagnostics.record({
+          kind: result.duplicate ? 'duplicate' : 'queued',
+          queueSequence: result.sequence,
+        });
+        return response.json(result);
+      } catch (error) {
+        if (
+          error instanceof EpisodeRestartConflictError ||
+          error instanceof InterventionQueueError
+        )
+          return response
+            .status(409)
+            .json({ error: 'Request conflicts with existing operation' });
+        console.error('Administrative operation failed.');
+        return response
+          .status(503)
+          .json({ error: 'Admin operation unavailable' });
+      }
+    }
     const parsed = SimulationControlSchema.safeParse(request.body);
     if (!parsed.success)
       return response.status(400).json({ error: 'Invalid simulation state' });

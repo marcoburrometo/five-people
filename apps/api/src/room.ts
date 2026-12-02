@@ -148,7 +148,11 @@ export class LiveRoom {
       : episode;
   }
 
-  async restartEpisode(userId: string, value: unknown) {
+  async restartEpisode(
+    userId: string,
+    value: unknown,
+    audit?: { id: string; actorId: string; at: string },
+  ) {
     if (!this.episodeRestarts) throw new Error('Episode restart unavailable');
     const request = RootEpisodeRestartRequestSchema.parse(value);
     const now = this.clock.now();
@@ -180,6 +184,7 @@ export class LiveRoom {
       state,
       event,
       now.getTime(),
+      audit,
     );
   }
 

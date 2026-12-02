@@ -548,6 +548,7 @@ export class FirestoreSimulationRepository
     stateValue: WorldState,
     eventValue?: WorldEvent,
     now = Date.now(),
+    audit?: { id: string; actorId: string; at: string },
   ): Promise<{ episodeId: string; duplicate: boolean }> {
     const request = RootEpisodeRestartRequestSchema.parse(requestValue);
     const episode = PublicEpisodeSchema.parse(episodeValue);
@@ -556,6 +557,16 @@ export class FirestoreSimulationRepository
     const event =
       eventValue === undefined ? undefined : WorldEventSchema.parse(eventValue);
     if (!userId || userId.length > 128) throw new TypeError('Invalid user ID');
+    const auditEntry = audit
+      ? z
+          .object({
+            id: z.uuid(),
+            actorId: z.literal(userId),
+            at: z.iso.datetime(),
+          })
+          .strict()
+          .parse(audit)
+      : undefined;
     const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
     if (
       !Number.isFinite(now) ||
@@ -599,13 +610,23 @@ export class FirestoreSimulationRepository
         oldLease,
         directorSnapshot,
         oldDirectorSnapshot,
+        controlSnapshot,
       ] = await Promise.all([
         transaction.get(activeRef),
         transaction.get(operationRef),
         transaction.get(oldLeaseRef),
         transaction.get(directorRef),
         transaction.get(oldDirectorRef),
+        auditEntry
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('control'),
+            )
+          : Promise.resolve(undefined),
       ]);
+      if (auditEntry)
+        this.assertControlOwner(
+          simulationControlState(controlSnapshot?.data()),
+        );
       if (operation.exists) {
         const existing = RestartOperationSchema.parse(operation.data());
         if (
@@ -678,6 +699,17 @@ export class FirestoreSimulationRepository
         userId,
         episodeId: episode.id,
       });
+      if (auditEntry)
+        transaction.create(
+          this.firestore.collection('adminAudit').doc(auditEntry.id),
+          {
+            actorId: auditEntry.actorId,
+            at: auditEntry.at,
+            action: 'episode-restart',
+            operationId: request.idempotencyKey,
+            episodeId: episode.id,
+          },
+        );
       transaction.set(activeRef, { episode });
       if (oldLease.exists) {
         const lease = oldLease.data() as WorkerLease;
@@ -1105,9 +1137,20 @@ export class FirestoreSimulationRepository
   async enqueueRootIntervention(
     userId: string,
     value: unknown,
+    audit?: { id: string; actorId: string; at: string },
   ): Promise<{ sequence: number; duplicate: boolean }> {
     const request = RootInterventionRequestSchema.parse(value);
     if (!userId || userId.length > 128) throw new TypeError('Invalid user ID');
+    const auditEntry = audit
+      ? z
+          .object({
+            id: z.uuid(),
+            actorId: z.literal(userId),
+            at: z.iso.datetime(),
+          })
+          .strict()
+          .parse(audit)
+      : undefined;
     const queueRef = this.firestore
       .collection('rootInterventionQueue')
       .doc('state');
@@ -1115,10 +1158,20 @@ export class FirestoreSimulationRepository
       .collection('operations')
       .doc(request.idempotencyKey);
     return this.firestore.runTransaction(async (transaction) => {
-      const [queueSnapshot, operationSnapshot] = await Promise.all([
-        transaction.get(queueRef),
-        transaction.get(operationRef),
-      ]);
+      const [queueSnapshot, operationSnapshot, controlSnapshot] =
+        await Promise.all([
+          transaction.get(queueRef),
+          transaction.get(operationRef),
+          auditEntry
+            ? transaction.get(
+                this.firestore.collection('liveRoom').doc('control'),
+              )
+            : Promise.resolve(undefined),
+        ]);
+      if (auditEntry)
+        this.assertControlOwner(
+          simulationControlState(controlSnapshot?.data()),
+        );
       if (operationSnapshot.exists) {
         const existing = QueuedInterventionSchema.parse(
           operationSnapshot.data(),
@@ -1142,6 +1195,17 @@ export class FirestoreSimulationRepository
         userId,
         request,
       );
+      if (auditEntry)
+        transaction.create(
+          this.firestore.collection('adminAudit').doc(auditEntry.id),
+          {
+            actorId: auditEntry.actorId,
+            at: auditEntry.at,
+            action: 'suggestion-submitted',
+            operationId: request.idempotencyKey,
+            sequence: entry.sequence,
+          },
+        );
       return { sequence: entry.sequence, duplicate: false };
     });
   }
