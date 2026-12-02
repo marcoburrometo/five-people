@@ -708,6 +708,39 @@ export const RootInterventionRequestSchema = z
   })
   .strict();
 
+export const SuggestionCheckoutRequestSchema = RootInterventionRequestSchema;
+export type SuggestionCheckoutRequest = z.infer<
+  typeof SuggestionCheckoutRequestSchema
+>;
+export const SuggestionPurchaseIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const SuggestionPurchaseViewSchema = z
+  .object({
+    id: SuggestionPurchaseIdSchema,
+    status: z.enum([
+      'pending',
+      'paid',
+      'expired',
+      'failed',
+      'applied',
+      'discarded',
+    ]),
+    amount: z.number().int().positive(),
+    currency: z.string().regex(/^[a-z]{3}$/),
+    checkoutUrl: z.url().nullable(),
+    sequence: z.number().int().positive().nullable(),
+  })
+  .strict();
+export type SuggestionPurchaseView = z.infer<
+  typeof SuggestionPurchaseViewSchema
+>;
+export const SuggestionPriceSchema = z
+  .object({
+    enabled: z.literal(true),
+    amount: z.number().int().positive(),
+    currency: z.string().regex(/^[a-z]{3}$/),
+  })
+  .strict();
+
 export const PublicSuggestionQueueSchema = z
   .object({
     entries: z

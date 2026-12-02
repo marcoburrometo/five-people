@@ -68,6 +68,20 @@
               <p id="root-restart-status" role="status"></p>
             </form>
           </div>
+          <section id="paid-suggestions" hidden aria-labelledby="paid-suggestions-heading">
+            <h3 id="paid-suggestions-heading">Spectator suggestion (test only)</h3>
+            <p id="paid-suggestion-price"></p>
+            <p>AI-moderated fictional text: humor, light flirting, innuendo and non-graphic conflict are welcome. No explicit sex, graphic violence, hate, targeted harassment, personal data, self-harm or real-world harm instructions. AI moderation can make mistakes.</p>
+            <p>Approved pending text is public. Text is sent to Google for moderation and, if enabled, simulation. Use only fictional test data. Characters may ignore it; a root restart can discard it. Never enter real card details.</p>
+            <form id="paid-suggestion-form">
+              <label for="paid-suggestion-text">One story suggestion</label>
+              <textarea id="paid-suggestion-text" maxlength="500" required></textarea>
+              <button id="paid-suggestion-submit" type="submit" disabled>Moderate and prepare test Checkout</button>
+            </form>
+            <p id="paid-suggestion-status" role="status"></p>
+            <a id="paid-suggestion-checkout" hidden rel="noreferrer">Open Stripe test Checkout for this suggestion</a>
+            <button id="paid-suggestion-new" type="button" disabled>Start another suggestion (separate test purchase)</button>
+          </section>
           <p id="account-status" role="status">
             Sign in to receive free participation credits.
           </p>
@@ -116,7 +130,7 @@
       </div>
       <section class="suggestions" aria-labelledby="suggestions-heading">
         <h2 id="suggestions-heading">Suggestion queue</h2>
-        <p>Root suggestions are applied in order, at least 30 seconds apart. Characters may react in their own way.</p>
+        <p>Root and verified paid test suggestions are applied in order, at least 30 seconds apart. Characters may react in their own way.</p>
         <p id="suggestions-status" role="status">Loading queue...</p>
         <ol id="suggestions-list" aria-label="Pending suggestions"></ol>
         <section id="supported-scene" class="scene-catalog" aria-labelledby="supported-scene-heading">

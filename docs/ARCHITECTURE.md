@@ -46,8 +46,18 @@ both Auth and Firestore emulators. See
 The local root submits unmoderated suggestions to a durable FIFO queue. A
 local-only anonymous projection exposes pending text, while the fenced worker
 commits suggestions at least 30 seconds apart. The queue is separate from the
-credit ledger and has no payment integration. See
+credit ledger. See
 [ADR 0016](adr/0016-public-local-suggestion-queue.md).
+
+An opt-in local spectator API moderates non-root free text with Gemini before
+creating one Stripe test Checkout. Firestore binds immutable approved text,
+owner, quote, request UUID and Checkout session. Signed raw-body webhooks
+validate payment and atomically insert into the same queue with a durable
+receipt, without granting root privileges. Session/event deduplication and
+the worker's existing fenced cursor prevent replayed effects. Redirects grant
+nothing, free credits are untouched, and live mode is rejected. See
+[ADR 0022](adr/0022-stripe-test-suggestions.md) and
+[local setup](STRIPE_TEST_SUGGESTIONS.md).
 
 A local event-driven director proposes bounded environment changes from root
 suggestions and selected public developments. The worker validates changes,
