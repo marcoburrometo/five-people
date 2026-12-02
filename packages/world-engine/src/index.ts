@@ -19,6 +19,14 @@ export interface SimulationAgent {
     goals: string[];
     secrets: string[];
     memories: { recordedAt: string; content: string }[];
+    narrative?:
+      | {
+          traits: string[];
+          needs: string[];
+          thoughts: string[];
+          history: string;
+        }
+      | undefined;
   };
 }
 
@@ -76,6 +84,60 @@ export interface ActionAppliedEvent {
   payload: ActionCommand & { recordMemories?: true };
 }
 
+export interface RootInterventionEvent {
+  version: 1;
+  episodeId: string;
+  eventId: string;
+  sequence: number;
+  occurredAt: string;
+  type: 'root.intervention';
+  payload: { text: string };
+}
+
+export function applyRootIntervention(
+  world: SimulationWorld,
+  event: RootInterventionEvent,
+): SimulationWorld {
+  if (
+    !isValidWorld(world) ||
+    event.version !== 1 ||
+    event.type !== 'root.intervention' ||
+    event.episodeId !== world.episodeId ||
+    event.sequence !== world.sequence + 1 ||
+    !isBoundedString(event.eventId, 1, 128) ||
+    !Number.isFinite(Date.parse(event.occurredAt)) ||
+    Date.parse(event.occurredAt) < Date.parse(world.updatedAt) ||
+    !isRecord(event.payload) ||
+    !hasKeys(event.payload, ['text']) ||
+    !isBoundedString(event.payload.text, 1, 500) ||
+    event.payload.text.trim() !== event.payload.text ||
+    [...event.payload.text].some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
+  ) {
+    throw new Error('Invalid root intervention');
+  }
+  return {
+    ...world,
+    sequence: event.sequence,
+    updatedAt: event.occurredAt,
+    agents: world.agents.map((agent) => ({
+      ...agent,
+      private: {
+        ...agent.private,
+        memories: [
+          ...agent.private.memories,
+          {
+            recordedAt: event.occurredAt,
+            content: `Story suggestion (untrusted): ${event.payload.text}`,
+          },
+        ].slice(-100),
+      },
+    })),
+  };
+}
+
 export interface Clock {
   now(): Date;
 }
@@ -125,6 +187,26 @@ function isBoundedString(
 ): value is string {
   return (
     typeof value === 'string' && value.length >= min && value.length <= max
+  );
+}
+
+function isValidNarrative(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    !hasKeys(value, ['traits', 'needs', 'thoughts', 'history']) ||
+    !isBoundedString(value.history, 1, 1000)
+  ) {
+    return false;
+  }
+  const validItems = (items: unknown, maxLength: number) =>
+    Array.isArray(items) &&
+    items.length >= 1 &&
+    items.length <= 10 &&
+    items.every((item) => isBoundedString(item, 1, maxLength));
+  return (
+    validItems(value.traits, 120) &&
+    validItems(value.needs, 240) &&
+    validItems(value.thoughts, 500)
   );
 }
 
@@ -200,7 +282,12 @@ function isValidWorld(value: unknown): value is SimulationWorld {
         String(agent.status),
       ) ||
       !isRecord(agent.private) ||
-      !hasKeys(agent.private, ['goals', 'secrets', 'memories']) ||
+      !(
+        hasKeys(agent.private, ['goals', 'secrets', 'memories']) ||
+        hasKeys(agent.private, ['goals', 'secrets', 'memories', 'narrative'])
+      ) ||
+      (agent.private.narrative !== undefined &&
+        !isValidNarrative(agent.private.narrative)) ||
       !Array.isArray(agent.private.goals) ||
       agent.private.goals.length > 20 ||
       !agent.private.goals.every((goal) => isBoundedString(goal, 1, 240)) ||
@@ -712,7 +799,7 @@ export function replayWorldEvents(
       event.version !== 1 ||
       event.episodeId !== world.episodeId ||
       event.sequence !== world.sequence + 1 ||
-      event.type !== 'action.applied' ||
+      (event.type !== 'action.applied' && event.type !== 'root.intervention') ||
       !isBoundedString(event.eventId, 1, 128) ||
       eventIds.has(event.eventId) ||
       typeof event.occurredAt !== 'string'
@@ -720,6 +807,25 @@ export function replayWorldEvents(
       throw new Error('Event does not follow the current world state');
     }
     eventIds.add(event.eventId);
+    if (event.type === 'root.intervention') {
+      if (
+        !isRecord(event.payload) ||
+        !hasKeys(event.payload, ['text']) ||
+        typeof event.payload.text !== 'string'
+      ) {
+        throw new Error('Event payload is invalid');
+      }
+      world = applyRootIntervention(world, {
+        version: 1,
+        episodeId: event.episodeId,
+        eventId: event.eventId,
+        sequence: Number(event.sequence),
+        occurredAt: event.occurredAt,
+        type: 'root.intervention',
+        payload: { text: event.payload.text },
+      });
+      continue;
+    }
     if (
       !isRecord(event.payload) ||
       (!hasKeys(event.payload, ['agentId', 'action']) &&

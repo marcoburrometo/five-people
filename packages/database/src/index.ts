@@ -223,6 +223,7 @@ export {
 export {
   type FencedSimulationRepository,
   FirestoreSimulationRepository,
+  InterventionQueueError,
   initializeFirebaseAdmin,
   initializeFirebaseAdminApp,
   initializeFirebaseAdminAuth,

@@ -25,7 +25,16 @@ export function initializeAccountUi() {
   const identity = requiredElement<HTMLElement>('account-identity');
   const balance = requiredElement<HTMLElement>('credit-balance');
   const signOutButton = requiredElement<HTMLButtonElement>('sign-out');
+  const rootControls = requiredElement<HTMLElement>('root-controls');
+  const rootForm = requiredElement<HTMLFormElement>('root-form');
+  const rootText = requiredElement<HTMLTextAreaElement>('root-text');
+  const rootStatus = requiredElement<HTMLElement>('root-status');
+  const rootSubmit = rootForm.querySelector<HTMLButtonElement>(
+    'button[type="submit"]',
+  );
+  if (!rootSubmit) throw new Error('Root submit button is missing');
   let revision = 0;
+  let pending: { text: string; idempotencyKey: string } | undefined;
 
   const loadBalance = async (user: User, currentRevision: number) => {
     try {
@@ -35,11 +44,15 @@ export function initializeAccountUi() {
         cache: 'no-store',
       });
       if (!response.ok) throw new Error(`Account HTTP ${response.status}`);
-      const payload = (await response.json()) as { balance: unknown };
+      const payload = (await response.json()) as {
+        balance: unknown;
+        isRoot?: unknown;
+      };
       const accountBalance: CreditBalance = CreditBalanceSchema.parse(
         payload.balance,
       );
       if (currentRevision !== revision) return;
+      rootControls.hidden = payload.isRoot !== true;
       balance.textContent = `${accountBalance.availableCredits} available · ${accountBalance.reservedCredits} reserved`;
       status.textContent = 'Free, non-transferable credits';
     } catch (error) {
@@ -51,6 +64,9 @@ export function initializeAccountUi() {
 
   onAuthStateChanged(auth, (user) => {
     revision += 1;
+    rootControls.hidden = true;
+    rootStatus.textContent = '';
+    pending = undefined;
     const currentRevision = revision;
     if (!user) {
       guestPanel.hidden = false;
@@ -94,5 +110,44 @@ export function initializeAccountUi() {
       console.error('Sign-out failed:', error);
       status.textContent = 'Could not sign out; try again.';
     });
+  });
+
+  rootForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const user = auth.currentUser;
+    const text = rootText.value.trim();
+    if (!user || rootControls.hidden || !text) return;
+    if (!pending || pending.text !== text) {
+      pending = { text, idempotencyKey: crypto.randomUUID() };
+    }
+    const request = pending;
+    const currentRevision = revision;
+    rootSubmit.disabled = true;
+    rootStatus.textContent = 'Submitting...';
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch('/api/root/interventions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(request),
+        });
+        if (!response.ok)
+          throw new Error(`Intervention HTTP ${response.status}`);
+        if (revision !== currentRevision) return;
+        if (rootText.value.trim() === request.text) rootForm.reset();
+        pending = undefined;
+        rootStatus.textContent = 'Suggestion queued for a future event.';
+      } catch (error) {
+        if (revision !== currentRevision) return;
+        console.error('Root intervention failed:', error);
+        rootStatus.textContent = 'Could not submit; retry or check the text.';
+      } finally {
+        rootSubmit.disabled = false;
+      }
+    })();
   });
 }

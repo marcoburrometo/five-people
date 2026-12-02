@@ -50,6 +50,17 @@ header p {
   min-height: 2rem;
   padding: 0.35rem 0.65rem;
 }
+#root-controls {
+  flex-basis: 100%;
+}
+#root-form {
+  display: grid;
+  gap: 0.4rem;
+  max-width: 32rem;
+}
+#root-text {
+  min-height: 5rem;
+}
 #account-status {
   flex-basis: 100%;
   margin-bottom: 0;
@@ -92,5 +103,21 @@ header p {
 #history-list li {
   border-bottom: 1px solid #343c48;
   padding: 0.6rem 0.8rem;
+  overflow-wrap: anywhere;
+}
+.cast {
+  margin-top: 1.5rem;
+  border: 1px solid #49515d;
+  padding: 1rem;
+}
+#cast-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+#cast-list button {
+  padding: 0.5rem 0.75rem;
+}
+#character-details {
   overflow-wrap: anywhere;
 }

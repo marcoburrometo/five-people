@@ -24,9 +24,15 @@ const PERCEPTION_RADIUS = 5;
 export function buildAgentContext(
   world: WorldState,
   agentId: string,
+  options?: { includeRootInterventions?: boolean },
 ): AgentContext {
   const publicWorld = toPublicSnapshot(world);
   const privateAgent = toPrivateSnapshot(world, agentId).agent;
+  if (options?.includeRootInterventions === false) {
+    privateAgent.private.memories = privateAgent.private.memories.filter(
+      (memory) => !memory.content.startsWith('Story suggestion (untrusted): '),
+    );
+  }
   const self = publicWorld.agents.find((agent) => agent.id === agentId);
   if (!self) throw new Error('Agent does not exist in this world');
   const nearby = (position: { x: number; y: number }) =>
@@ -38,9 +44,14 @@ export function buildAgentContext(
     sequence: publicWorld.sequence,
     map: publicWorld.map,
     self: { ...self, private: privateAgent.private },
-    agents: publicWorld.agents.filter(
-      (agent) => agent.id !== agentId && nearby(agent.position),
-    ),
+    agents: publicWorld.agents
+      .filter((agent) => agent.id !== agentId && nearby(agent.position))
+      .map(({ id, name, position, status }) => ({
+        id,
+        name,
+        position,
+        status,
+      })),
     objects: publicWorld.objects.filter((object) => nearby(object.position)),
   };
 }
@@ -150,10 +161,11 @@ export async function decideAgentAction(
     budget: DailyBudget;
     clock: Clock;
     timeoutMs: number;
+    includeRootInterventions?: boolean;
   },
 ): Promise<DecisionResult> {
   const world = WorldStateSchema.parse(worldInput);
-  const context = buildAgentContext(world, agentId);
+  const context = buildAgentContext(world, agentId, dependencies);
   const now = dependencies.clock.now();
   if (
     !(now instanceof Date) ||
@@ -282,6 +294,7 @@ export async function stepWithAgent(
     provider: DecisionProvider;
     budget: DailyBudget;
     timeoutMs: number;
+    includeRootInterventions?: boolean;
     cooldownMs?: number;
     sleepCooldownMs?: number;
   },

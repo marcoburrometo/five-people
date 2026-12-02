@@ -9,6 +9,12 @@ export interface OfficeCharacter {
   goal: string;
   secret: string;
   goalSignal: string;
+  narrative: {
+    traits: string[];
+    needs: string[];
+    thoughts: string[];
+    history: string;
+  };
 }
 
 export interface DirectorBeat {
@@ -32,6 +38,15 @@ export const officeScenario = {
       goal: 'Win a promotion by securing approval for the launch plan.',
       secret: 'She moved the client deadline forward without approval.',
       goalSignal: 'promotion',
+      narrative: {
+        traits: ['Ambitious', 'Persuasive', 'Uneasy under scrutiny'],
+        needs: ['Recognition for her work', 'A dependable launch plan'],
+        thoughts: [
+          'If the review goes badly, the team may blame me; if I rush them, I may lose their trust.',
+        ],
+        history:
+          'Mara built her career coordinating difficult launches and recently took charge of the office.',
+      },
     },
     {
       id: 'inez-ortega',
@@ -41,6 +56,15 @@ export const officeScenario = {
       goal: 'Trace the spreadsheet override before signing off.',
       secret: 'She has already found the account that made the override.',
       goalSignal: 'override',
+      narrative: {
+        traits: ['Methodical', 'Curious', 'Patient'],
+        needs: ['Reliable evidence', 'Time to investigate'],
+        thoughts: [
+          'The numbers tell a story, but confronting the wrong person could make the truth harder to find.',
+        ],
+        history:
+          'Inez joined the company to improve its financial controls after years in audit.',
+      },
     },
     {
       id: 'jules-bennett',
@@ -50,6 +74,18 @@ export const officeScenario = {
       goal: 'Get named as the lead on the launch prototype.',
       secret: 'The prototype includes an uncredited accessibility fix.',
       goalSignal: 'prototype',
+      narrative: {
+        traits: ['Inventive', 'Competitive', 'Empathetic'],
+        needs: [
+          'Creative recognition',
+          'A fair chance to present the prototype',
+        ],
+        thoughts: [
+          'I want credit for the design, but the launch must be accessible to the people who use it.',
+        ],
+        history:
+          'Jules came to product design from community projects and cares deeply about inclusive interfaces.',
+      },
     },
     {
       id: 'noah-patel',
@@ -59,6 +95,18 @@ export const officeScenario = {
       goal: 'Avoid signing off until the launch quality issue is fixed.',
       secret: 'He has drafted a resignation letter but has not sent it.',
       goalSignal: 'launch',
+      narrative: {
+        traits: ['Cautious', 'Dry-witted', 'Loyal'],
+        needs: [
+          'A stable system',
+          'Colleagues who listen to technical concerns',
+        ],
+        thoughts: [
+          'Another rushed release could hurt users; I need to explain the risk without alienating the team.',
+        ],
+        history:
+          'Noah has kept the service running through several demanding releases and knows its weak points.',
+      },
     },
     {
       id: 'leah-williams',
@@ -68,6 +116,15 @@ export const officeScenario = {
       goal: 'Freeze the launch budget until the costs reconcile.',
       secret: 'She approved an emergency vendor invoice last week.',
       goalSignal: 'budget',
+      narrative: {
+        traits: ['Pragmatic', 'Diligent', 'Skeptical'],
+        needs: ['Clear accounts', 'Enough resources to protect the team'],
+        thoughts: [
+          'The budget must add up, but a freeze could leave the team without what it needs.',
+        ],
+        history:
+          'Leah worked her way through finance roles and learned to question optimistic forecasts.',
+      },
     },
   ] satisfies readonly OfficeCharacter[],
   conflicts: [
@@ -147,6 +204,7 @@ export function createOfficeWorld(
           goals: [character.goal],
           secrets: [character.secret],
           memories: [],
+          narrative: character.narrative,
         },
       };
     }),

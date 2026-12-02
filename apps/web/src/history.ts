@@ -23,6 +23,8 @@ export function describePublicEvent(
   names: ReadonlyMap<string, string>,
 ): string {
   switch (event.type) {
+    case 'root.intervention':
+      return 'A local root story suggestion was introduced.';
     case 'agent.action_hidden':
       return 'A private action occurred.';
     case 'agent.status_changed':

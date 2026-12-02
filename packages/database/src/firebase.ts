@@ -5,6 +5,7 @@ import {
   PublicSnapshotSchema,
   type PublicWorldEvent,
   PublicWorldEventSchema,
+  RootInterventionRequestSchema,
   toPublicWorldEvent,
   type WorldEvent,
   WorldEventSchema,
@@ -14,7 +15,35 @@ import {
 import { type App, getApps, initializeApp } from 'firebase-admin/app';
 import { type Auth, getAuth } from 'firebase-admin/auth';
 import { type Firestore, getFirestore } from 'firebase-admin/firestore';
+import { z } from 'zod';
 import type { SimulationCheckpoint, SimulationReader } from './index.js';
+
+const QueueStateSchema = z
+  .object({
+    lastEnqueued: z.number().int().nonnegative(),
+    lastApplied: z.number().int().nonnegative(),
+  })
+  .strict()
+  .refine((state) => state.lastApplied <= state.lastEnqueued);
+
+const QueuedInterventionSchema = RootInterventionRequestSchema.extend({
+  sequence: z.number().int().positive(),
+  userId: z.string().min(1).max(128),
+}).strict();
+export type QueuedIntervention = z.infer<typeof QueuedInterventionSchema>;
+
+export class InterventionQueueError extends Error {
+  readonly code: 'full' | 'conflict';
+
+  constructor(code: 'full' | 'conflict') {
+    super(
+      code === 'full'
+        ? 'Intervention queue is full'
+        : 'Idempotency key conflict',
+    );
+    this.code = code;
+  }
+}
 
 export interface WorkerLease {
   workerId: string | null;
@@ -31,6 +60,7 @@ export interface FencedSimulationRepository
     fencingToken: number,
     privateAgentStates?: Readonly<Record<string, unknown>>,
     now?: number,
+    intervention?: QueuedIntervention,
   ): Promise<boolean>;
   saveCheckpoint(
     checkpoint: SimulationCheckpoint<WorldState>,
@@ -164,6 +194,7 @@ export class FirestoreSimulationRepository
     fencingToken: number,
     privateAgentStates: Readonly<Record<string, unknown>> = {},
     now = Date.now(),
+    intervention?: QueuedIntervention,
   ): Promise<boolean> {
     const validEvent = WorldEventSchema.parse(event);
     const validState = WorldStateSchema.parse(state);
@@ -182,6 +213,21 @@ export class FirestoreSimulationRepository
       );
     }
     assertFencingToken(fencingToken);
+    if (
+      (validEvent.type === 'root.intervention') !==
+      (intervention !== undefined)
+    ) {
+      throw new TypeError('Root events require their queued intervention');
+    }
+    if (intervention) {
+      QueuedInterventionSchema.parse(intervention);
+      if (
+        validEvent.type !== 'root.intervention' ||
+        validEvent.eventId !== `root-${intervention.sequence}` ||
+        validEvent.payload.text !== intervention.text
+      )
+        throw new TypeError('Intervention event does not match the queue');
+    }
 
     const episode = this.episodeRef(validEvent.episodeId);
     const eventRef = episode
@@ -195,8 +241,9 @@ export class FirestoreSimulationRepository
       .doc(checkpointId(validSnapshot.sequence));
     const leaseRef = episode.collection('leases').doc('simulation');
     const recordsMemories =
-      validEvent.type === 'action.applied' &&
-      validEvent.payload.recordMemories === true;
+      validEvent.type === 'root.intervention' ||
+      (validEvent.type === 'action.applied' &&
+        validEvent.payload.recordMemories === true);
     const updates = { ...privateAgentStates };
     if (recordsMemories) {
       for (const agent of validState.agents) {
@@ -229,13 +276,27 @@ export class FirestoreSimulationRepository
     );
 
     return this.firestore.runTransaction(async (transaction) => {
-      const [episodeSnapshot, eventSnapshot, leaseSnapshot] = await Promise.all(
-        [
-          transaction.get(episode),
-          transaction.get(eventRef),
-          transaction.get(leaseRef),
-        ],
-      );
+      const queueRef = this.firestore
+        .collection('rootInterventionQueue')
+        .doc('state');
+      const entryRef = intervention
+        ? queueRef
+            .collection('entries')
+            .doc(checkpointId(intervention.sequence))
+        : undefined;
+      const [
+        episodeSnapshot,
+        eventSnapshot,
+        leaseSnapshot,
+        queueSnapshot,
+        entrySnapshot,
+      ] = await Promise.all([
+        transaction.get(episode),
+        transaction.get(eventRef),
+        transaction.get(leaseRef),
+        intervention ? transaction.get(queueRef) : Promise.resolve(undefined),
+        entryRef ? transaction.get(entryRef) : Promise.resolve(undefined),
+      ]);
       assertLease(
         leaseSnapshot.data() as WorkerLease | undefined,
         fencingToken,
@@ -247,6 +308,17 @@ export class FirestoreSimulationRepository
           throw new Error(`Conflicting event ID: ${validEvent.eventId}`);
         }
         return false;
+      }
+      if (intervention) {
+        const queue = QueueStateSchema.parse(queueSnapshot?.data());
+        const entry = QueuedInterventionSchema.parse(entrySnapshot?.data());
+        if (
+          queue.lastApplied + 1 !== intervention.sequence ||
+          !structurallyEqual(entry, intervention)
+        ) {
+          throw new Error('Intervention queue cursor or entry changed');
+        }
+        transaction.update(queueRef, { lastApplied: intervention.sequence });
       }
 
       const latestSequence = episodeSnapshot.data()?.latestSequence ?? 0;
@@ -283,6 +355,68 @@ export class FirestoreSimulationRepository
       }
       return true;
     });
+  }
+
+  async enqueueRootIntervention(
+    userId: string,
+    value: unknown,
+  ): Promise<{ sequence: number; duplicate: boolean }> {
+    const request = RootInterventionRequestSchema.parse(value);
+    if (!userId || userId.length > 128) throw new TypeError('Invalid user ID');
+    const queueRef = this.firestore
+      .collection('rootInterventionQueue')
+      .doc('state');
+    const operationRef = queueRef
+      .collection('operations')
+      .doc(request.idempotencyKey);
+    return this.firestore.runTransaction(async (transaction) => {
+      const [queueSnapshot, operationSnapshot] = await Promise.all([
+        transaction.get(queueRef),
+        transaction.get(operationRef),
+      ]);
+      if (operationSnapshot.exists) {
+        const existing = QueuedInterventionSchema.parse(
+          operationSnapshot.data(),
+        );
+        if (existing.userId !== userId || existing.text !== request.text) {
+          throw new InterventionQueueError('conflict');
+        }
+        return { sequence: existing.sequence, duplicate: true };
+      }
+      const queue = queueSnapshot.exists
+        ? QueueStateSchema.parse(queueSnapshot.data())
+        : { lastEnqueued: 0, lastApplied: 0 };
+      if (queue.lastEnqueued - queue.lastApplied >= 100) {
+        throw new InterventionQueueError('full');
+      }
+      const entry = QueuedInterventionSchema.parse({
+        ...request,
+        userId,
+        sequence: queue.lastEnqueued + 1,
+      });
+      transaction.set(queueRef, { ...queue, lastEnqueued: entry.sequence });
+      transaction.create(
+        queueRef.collection('entries').doc(checkpointId(entry.sequence)),
+        entry,
+      );
+      transaction.create(operationRef, entry);
+      return { sequence: entry.sequence, duplicate: false };
+    });
+  }
+
+  async nextRootIntervention(): Promise<QueuedIntervention | undefined> {
+    const queueRef = this.firestore
+      .collection('rootInterventionQueue')
+      .doc('state');
+    const snapshot = await queueRef.get();
+    if (!snapshot.exists) return undefined;
+    const queue = QueueStateSchema.parse(snapshot.data());
+    if (queue.lastApplied === queue.lastEnqueued) return undefined;
+    const entry = await queueRef
+      .collection('entries')
+      .doc(checkpointId(queue.lastApplied + 1))
+      .get();
+    return QueuedInterventionSchema.parse(entry.data());
   }
 
   async readEventsAfter(

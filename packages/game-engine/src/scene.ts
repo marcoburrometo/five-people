@@ -52,10 +52,15 @@ export class RoomScene extends Phaser.Scene {
   private subtitleText?: Phaser.GameObjects.Text;
   private speechBubble: Phaser.GameObjects.Container | undefined;
   private weatherOverlay: Phaser.GameObjects.Rectangle | undefined;
+  private readonly onInspectAgent: ((agentId: string) => void) | undefined;
 
-  constructor(snapshot: PublicSnapshot) {
+  constructor(
+    snapshot: PublicSnapshot,
+    onInspectAgent?: (agentId: string) => void,
+  ) {
     super({ key: 'FivePeopleRoom' });
     this.initialSnapshot = PublicSnapshotSchema.parse(snapshot);
+    this.onInspectAgent = onInspectAgent;
     this.sequence = this.initialSnapshot.sequence;
     for (const agent of this.initialSnapshot.agents) {
       this.agentPositions.set(agent.id, { ...agent.position });
@@ -102,6 +107,7 @@ export class RoomScene extends Phaser.Scene {
         await this.applyAction(event);
         break;
       case 'agent.action_hidden':
+      case 'root.intervention':
         break;
       case 'agent.status_changed':
         this.setAgentStatus(event.payload.agentId, event.payload.status);
@@ -261,6 +267,11 @@ export class RoomScene extends Phaser.Scene {
       )
       .setOrigin(0.5, 1)
       .setDepth(this.tileCenter(position.y) + 12);
+    if (this.onInspectAgent) {
+      sprite.setInteractive({ useHandCursor: true });
+      sprite.on('pointerover', () => this.onInspectAgent?.(agentId));
+      sprite.on('pointerdown', () => this.onInspectAgent?.(agentId));
+    }
     const nameLabel = this.add
       .text(sprite.x, sprite.y - 22, name, {
         fontFamily: 'monospace',
@@ -586,6 +597,7 @@ export class RoomScene extends Phaser.Scene {
 export function createRoomGame(
   parent: HTMLElement | string,
   snapshot: PublicSnapshot,
+  onInspectAgent?: (agentId: string) => void,
 ) {
   const validatedSnapshot = PublicSnapshotSchema.parse(snapshot);
   return new Phaser.Game({
@@ -600,6 +612,6 @@ export function createRoomGame(
       width: 960,
       height: 540,
     },
-    scene: [new RoomScene(validatedSnapshot)],
+    scene: [new RoomScene(validatedSnapshot, onInspectAgent)],
   });
 }
