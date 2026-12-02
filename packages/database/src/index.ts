@@ -219,7 +219,6 @@ export {
   FirestoreCreditLedger,
   INITIAL_CREDIT_GRANT,
 } from './credits.ts';
-
 export {
   type DirectorJob,
   EpisodeRestartConflictError,
@@ -231,3 +230,12 @@ export {
   initializeFirebaseAdminAuth,
   type WorkerLease,
 } from './firebase.ts';
+export {
+  CHECKOUT_LIFETIME_MS,
+  FirestoreSuggestionPayments,
+  MODERATION_POLICY,
+  SuggestionPaymentConflict,
+  type SuggestionPurchase,
+  suggestionPurchaseId,
+  type VerifiedSuggestionPayment,
+} from './suggestion-payments.ts';

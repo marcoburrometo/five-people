@@ -796,6 +796,7 @@ test(
     );
     const observed = [];
     const contexts = [];
+    const reflectionContexts = [];
     const logs = [];
     const diagnostics = createLiveDiagnostics({
       info: (message) => logs.push(message),
@@ -816,18 +817,16 @@ test(
         if (context.signals) {
           assert.doesNotMatch(
             JSON.stringify(context),
-            /Story suggestion \(untrusted\)|mock-gemini-key/,
+            /The phone rings\.|A visitor arrives\.|mock-gemini-key|Story suggestion \(untrusted\)|"private"/,
           );
-          assert.deepEqual(context.dialogue, [
-            { speaker: contexts[0].self.id, text: 'The phone is ringing.' },
-          ]);
+          reflectionContexts.push(context);
           return new Response(
             JSON.stringify({
               choices: [
                 {
                   message: {
                     content: JSON.stringify({
-                      text: 'I wonder who is calling.',
+                      text: 'I wonder what will happen next.',
                       mood: 'alert',
                     }),
                   },
@@ -937,6 +936,25 @@ test(
       ]);
       assert.equal(events[1].payload.action.text, 'The phone is ringing.');
       assert.equal(events[3].payload.action.text, 'A visitor has arrived.');
+      assert.deepEqual(
+        reflectionContexts.map((context) => context.dialogue.at(-1)?.text),
+        ['The phone is ringing.'],
+      );
+      assert.equal(
+        events[1].payload.characterUpdates.find(
+          (update) => update.agentId === events[1].payload.agentId,
+        ).dynamics.reflection,
+        undefined,
+      );
+      assert.deepEqual(
+        events[3].payload.characterUpdates.find(
+          (update) => update.agentId === events[3].payload.agentId,
+        ).dynamics.reflection,
+        {
+          text: 'I wonder what will happen next.',
+          basedOnSequence: events[3].sequence,
+        },
+      );
       const replayed = replayWorldEvents(
         createOfficeWorld(episode.id, episode.startsAt),
         events,
@@ -994,6 +1012,16 @@ test(
       assert.equal(
         entries.find((entry) => entry.kind === 'provider-usage').inputTokens,
         300,
+      );
+      assert.deepEqual(
+        entries
+          .filter((entry) => entry.purpose === 'reflection')
+          .map(({ worldSequence, inputTokens, outputTokens }) => ({
+            worldSequence,
+            inputTokens,
+            outputTokens,
+          })),
+        [{ worldSequence: 3, inputTokens: 100, outputTokens: 10 }],
       );
       assert.equal(
         entries.find((entry) => entry.kind === 'decision-finished').reason,

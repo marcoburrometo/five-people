@@ -1,8 +1,10 @@
 # Audience interaction
 
-The local live room has a public FIFO suggestion queue. Only a verified local
-root can submit text; any viewer can read pending text and its order. It is
-unmoderated and restricted to the local emulator. Use fictional test data.
+The local live room has a public FIFO suggestion queue. A verified local root
+can submit unmoderated text. An opt-in **Stripe test-only** path lets verified
+non-root spectators submit AI-moderated text with one individual test payment;
+see [local setup and policy](STRIPE_TEST_SUGGESTIONS.md). Any viewer can read
+pending text and its order. Both paths are local-emulator-only. Use fictional test data.
 Applied text is removed from the queue and remains absent from public event
 history, although model-generated dialogue may reveal it.
 
@@ -12,10 +14,14 @@ event. A busy or unavailable worker can take longer. Suggestions are
 untrusted observations, not commands; normal world validation and replay
 still apply. An explicit episode restart discards pending items; the optional
 initial restart suggestion remains private and is applied immediately outside
-the queue. See [ADR 0016](adr/0016-public-local-suggestion-queue.md).
+the queue. This also discards queued paid test suggestions without regranting
+them on webhook replay. See [ADR 0016](adr/0016-public-local-suggestion-queue.md)
+and [ADR 0022](adr/0022-stripe-test-suggestions.md).
 
 The existing free, non-transferable test-credit ledger is independent of this
-queue. No auctions, purchases, pricing or payments are implemented. Audience
-submissions require moderation and a separate production design. Any future
+queue. No auctions or live payments are implemented. Test pricing is
+explicitly configured; nothing sells credit packages. Audience submissions
+use a fail-closed AI gate, not the root bypass. A separate production design
+is still required. Any future
 real-money feature requires explicit product approval, payment and legal
 review, consumer disclosures, tax and refund handling.

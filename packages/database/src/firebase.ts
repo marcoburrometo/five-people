@@ -22,20 +22,14 @@ import { type Auth, getAuth } from 'firebase-admin/auth';
 import { type Firestore, getFirestore } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import type { SimulationCheckpoint, SimulationReader } from './index.js';
+import {
+  InterventionQueueError,
+  QueuedInterventionSchema,
+  QueueStateSchema,
+  writeSuggestionQueueEntry,
+} from './suggestion-queue.ts';
 
-const QueueStateSchema = z
-  .object({
-    lastEnqueued: z.number().int().nonnegative(),
-    lastApplied: z.number().int().nonnegative(),
-    lastAppliedAt: z.number().int().nonnegative().optional(),
-  })
-  .strict()
-  .refine((state) => state.lastApplied <= state.lastEnqueued);
-
-const QueuedInterventionSchema = RootInterventionRequestSchema.extend({
-  sequence: z.number().int().positive(),
-  userId: z.string().min(1).max(128),
-}).strict();
+export { InterventionQueueError } from './suggestion-queue.ts';
 export type QueuedIntervention = z.infer<typeof QueuedInterventionSchema>;
 type PublicEpisode = z.infer<typeof PublicEpisodeSchema>;
 const SUGGESTION_INTERVAL_MS = 30_000;
@@ -91,21 +85,6 @@ function liveEpisodeId(data: unknown, now: number): string {
   )
     return episode.id;
   return defaultId;
-}
-
-export class InterventionQueueError extends Error {
-  readonly code: 'full' | 'conflict' | 'discarded';
-
-  constructor(code: 'full' | 'conflict' | 'discarded') {
-    super(
-      code === 'full'
-        ? 'Intervention queue is full'
-        : code === 'discarded'
-          ? 'Intervention was discarded when the episode restarted'
-          : 'Idempotency key conflict',
-    );
-    this.code = code;
-  }
 }
 
 export interface WorkerLease {
@@ -759,20 +738,13 @@ export class FirestoreSimulationRepository
       const queue = queueSnapshot.exists
         ? QueueStateSchema.parse(queueSnapshot.data())
         : { lastEnqueued: 0, lastApplied: 0 };
-      if (queue.lastEnqueued - queue.lastApplied >= 100) {
-        throw new InterventionQueueError('full');
-      }
-      const entry = QueuedInterventionSchema.parse({
-        ...request,
+      const entry = writeSuggestionQueueEntry(
+        transaction,
+        queueRef,
+        queue,
         userId,
-        sequence: queue.lastEnqueued + 1,
-      });
-      transaction.set(queueRef, { ...queue, lastEnqueued: entry.sequence });
-      transaction.create(
-        queueRef.collection('entries').doc(checkpointId(entry.sequence)),
-        entry,
+        request,
       );
-      transaction.create(operationRef, entry);
       return { sequence: entry.sequence, duplicate: false };
     });
   }
