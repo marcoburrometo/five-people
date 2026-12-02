@@ -34,7 +34,10 @@ The local live-room API runs a fenced worker and a cursor-based WebSocket
 gateway against a dedicated Firestore emulator. UTC-day episodes currently
 select the sole authored office scenario. The gateway reads committed public
 events; reconnecting clients resume by sequence or reload a snapshot after an
-episode change. See [ADR 0004](adr/0004-local-live-room.md).
+episode change. A gateway shares paginated event reads across its connected
+clients, including clients catching up from different cursors; this does not
+provide multi-replica presence or remove the need for production load testing.
+See [ADR 0004](adr/0004-local-live-room.md).
 
 A root can pause or resume the worker via a persisted local control. Lease
 revisions fence decisions already in flight; reads and the queue remain

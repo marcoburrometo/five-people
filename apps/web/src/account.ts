@@ -14,6 +14,7 @@ import {
   signOutAccount,
   type User,
 } from './live-auth.js';
+import { apiUrl } from './live-transport.js';
 import { initializePaidSuggestions } from './suggestions.js';
 
 function requiredElement<T extends HTMLElement>(id: string): T {
@@ -103,7 +104,9 @@ export function initializeAccountUi() {
     controlLoading = true;
     const currentControlRevision = controlRevision;
     try {
-      const response = await fetch('/api/simulation', { cache: 'no-store' });
+      const response = await fetch(apiUrl('/api/simulation'), {
+        cache: 'no-store',
+      });
       if (!response.ok)
         throw new Error(`Simulation status HTTP ${response.status}`);
       const state = PublicSimulationStatusSchema.parse(await response.json());
@@ -136,7 +139,7 @@ export function initializeAccountUi() {
     void (async () => {
       try {
         const token = await user.getIdToken();
-        const response = await fetch('/api/root/simulation', {
+        const response = await fetch(apiUrl('/api/root/simulation'), {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
@@ -181,7 +184,7 @@ export function initializeAccountUi() {
     diagnosticsAbort = controller;
     try {
       const token = await user.getIdToken();
-      const response = await fetch('/api/root/diagnostics', {
+      const response = await fetch(apiUrl('/api/root/diagnostics'), {
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
         signal: controller.signal,
@@ -257,7 +260,7 @@ export function initializeAccountUi() {
   const loadBalance = async (user: User, currentRevision: number) => {
     try {
       const token = await user.getIdToken();
-      const response = await fetch('/api/account', {
+      const response = await fetch(apiUrl('/api/account'), {
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
       });
@@ -360,7 +363,7 @@ export function initializeAccountUi() {
     void (async () => {
       try {
         const token = await user.getIdToken();
-        const response = await fetch('/api/root/interventions', {
+        const response = await fetch(apiUrl('/api/root/interventions'), {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
@@ -432,7 +435,7 @@ export function initializeAccountUi() {
     void (async () => {
       try {
         const token = await user.getIdToken();
-        const response = await fetch('/api/root/restart', {
+        const response = await fetch(apiUrl('/api/root/restart'), {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,

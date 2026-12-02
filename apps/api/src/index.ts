@@ -12,6 +12,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import 'reflect-metadata';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createAccountApi } from './account-api.ts';
+import { EventFanout } from './event-fanout.ts';
 import { createGeminiBudget, createLiveProvider } from './provider.ts';
 import { LiveRoom } from './room.ts';
 import { createRoomStatsApi, trackRoomViewer } from './room-stats.ts';
@@ -208,7 +209,7 @@ const sockets = new WebSocketServer({
   server: app.getHttpServer(),
   path: '/api/events',
 });
-const EVENT_PAGE_SIZE = 100;
+const fanout = new EventFanout(room);
 let shuttingDown = false;
 const tick = () =>
   void room
@@ -258,44 +259,14 @@ async function initializeStream(
       () => console.error('Viewer presence synchronization failed.'),
     );
   });
-  let next = cursor;
-  let reading = false;
-  const poll = async () => {
-    if (reading || socket.readyState !== WebSocket.OPEN) return;
-    reading = true;
-    try {
-      if ((await room.currentEpisode()).id !== episode) {
-        socket.close(4001, 'Episode changed');
-        return;
-      }
-      let fullPage = false;
-      do {
-        const events = await room.events(episode, next, EVENT_PAGE_SIZE);
-        for (const event of events) {
-          if (socket.readyState !== WebSocket.OPEN) return;
-          if (event.sequence !== next + 1)
-            throw new Error('Noncontiguous public event log');
-          socket.send(JSON.stringify(event));
-          next = event.sequence;
-        }
-        fullPage = events.length === EVENT_PAGE_SIZE;
-      } while (fullPage && (await room.currentEpisode()).id === episode);
-    } catch (error) {
-      console.error('Event stream failed:', error);
-      socket.close(1011, 'Event stream unavailable');
-    } finally {
-      reading = false;
-    }
-  };
-  const timer = setInterval(() => void poll(), 500);
-  socket.on('close', () => clearInterval(timer));
-  void poll();
+  fanout.add(socket, episode, cursor);
 }
 tick();
 const timer = setInterval(tick, settings.tickMs);
 const shutdown = async () => {
   shuttingDown = true;
   clearInterval(timer);
+  fanout.stop();
   for (const socket of sockets.clients) socket.terminate();
   sockets.close();
   await room.setViewersPresent(false);

@@ -25,6 +25,7 @@ import {
   PublicEventCursor,
   showInHistory,
 } from './history.js';
+import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { formatWorkerUptime } from './stats.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
 import { initializeTheme } from './theme.js';
@@ -56,7 +57,7 @@ async function refreshStats() {
   if (statsLoading) return;
   statsLoading = true;
   try {
-    const response = await fetch('/api/stats', { cache: 'no-store' });
+    const response = await fetch(apiUrl('/api/stats'), { cache: 'no-store' });
     if (!response.ok)
       throw new Error(`Room statistics HTTP ${response.status}`);
     const stats = PublicRoomStatsSchema.parse(await response.json());
@@ -95,7 +96,7 @@ async function refreshSuggestions() {
   if (queueLoading) return;
   queueLoading = true;
   try {
-    const response = await fetch('/api/suggestions/queue', {
+    const response = await fetch(apiUrl('/api/suggestions/queue'), {
       cache: 'no-store',
     });
     if (!response.ok) throw new Error(`Queue HTTP ${response.status}`);
@@ -220,7 +221,7 @@ async function run() {
     let game: ReturnType<typeof createRoomGame> | undefined;
     let historyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await fetch('/api/room', { cache: 'no-store' });
+      const response = await fetch(apiUrl('/api/room'), { cache: 'no-store' });
       if (!response.ok) throw new Error(`Room HTTP ${response.status}`);
       const { snapshot, episode } = PublicRoomSchema.parse(
         await response.json(),
@@ -423,8 +424,7 @@ async function run() {
       while (!reset) {
         statusElement.textContent = 'Connecting...';
         statusElement.dataset.state = 'connecting';
-        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = new URL(`${protocol}//${location.host}/api/events`);
+        const url = eventStreamUrl();
         url.searchParams.set('episode', snapshot.episodeId);
         url.searchParams.set('after', String(cursor.sequence));
         const socket = new WebSocket(url);

@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  liveApiUrl,
+  liveWebSocketUrl,
+  parseLiveConfig,
+} from '../apps/web/src/live-config.ts';
+
+const production = {
+  VITE_LIVE_ENV: 'production',
+  VITE_LIVE_FIREBASE_PROJECT_ID: 'five-people-example',
+  VITE_LIVE_FIREBASE_API_KEY: 'public-firebase-web-key',
+  VITE_LIVE_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
+  VITE_LIVE_FIREBASE_APP_ID: 'public-app-id',
+  VITE_LIVE_API_ORIGIN: 'https://api.example.com',
+};
+
+test('local configuration retains the emulator and same-origin transport', () => {
+  const config = parseLiveConfig({});
+  assert.deepEqual(config, {
+    kind: 'local',
+    projectId: 'demo-five-people-live',
+    authPort: 9199,
+  });
+  assert.equal(liveApiUrl(config, '/api/room'), '/api/room');
+  assert.equal(
+    liveWebSocketUrl(config, 'http://127.0.0.1:5173').href,
+    'ws://127.0.0.1:5173/api/events',
+  );
+  assert.throws(() =>
+    parseLiveConfig({ VITE_LIVE_FIREBASE_PROJECT_ID: 'real-project' }),
+  );
+});
+
+test('production uses configured HTTPS API and Firebase project', () => {
+  const config = parseLiveConfig(production);
+  assert.equal(config.kind, 'production');
+  assert.equal(
+    liveApiUrl(config, '/api/room'),
+    'https://api.example.com/api/room',
+  );
+  assert.equal(
+    liveWebSocketUrl(config, 'https://web.example.com').href,
+    'wss://api.example.com/api/events',
+  );
+});
+
+test('production rejects incomplete or unsafe configuration', () => {
+  for (const override of [
+    { VITE_LIVE_API_ORIGIN: undefined },
+    { VITE_LIVE_API_ORIGIN: 'http://api.example.com' },
+    { VITE_LIVE_API_ORIGIN: 'https://user:pass@api.example.com' },
+    { VITE_LIVE_API_ORIGIN: 'https://api.example.com/path' },
+    { VITE_LIVE_FIREBASE_PROJECT_ID: 'demo-five-people' },
+    { VITE_LIVE_FIREBASE_API_KEY: '' },
+    { VITE_LIVE_AUTH_EMULATOR_PORT: '9199' },
+  ]) {
+    assert.throws(() => parseLiveConfig({ ...production, ...override }));
+  }
+  assert.throws(() => parseLiveConfig({ VITE_LIVE_ENV: 'invalid' }));
+});

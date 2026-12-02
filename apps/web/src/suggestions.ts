@@ -7,6 +7,7 @@ import {
   SuggestionPurchaseViewSchema,
 } from '@five-people/contracts';
 import type { User } from './live-auth.js';
+import { apiUrl } from './live-transport.js';
 
 export function initializePaidSuggestions() {
   const panel = document.querySelector<HTMLElement>('#paid-suggestions');
@@ -89,7 +90,7 @@ export function initializePaidSuggestions() {
     const id = purchaseId;
     if (!account || !id) return;
     try {
-      const response = await fetch(`/api/suggestions/purchases/${id}`, {
+      const response = await fetch(apiUrl(`/api/suggestions/purchases/${id}`), {
         headers: { Authorization: `Bearer ${await account.getIdToken()}` },
         cache: 'no-store',
       });
@@ -135,7 +136,7 @@ export function initializePaidSuggestions() {
     void (async () => {
       try {
         sessionStorage.setItem(key('request'), JSON.stringify(command.data));
-        const response = await fetch('/api/suggestions/checkout', {
+        const response = await fetch(apiUrl('/api/suggestions/checkout'), {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${await account.getIdToken()}`,
@@ -232,7 +233,7 @@ export function initializePaidSuggestions() {
     elements.fresh.disabled = true;
     if (!account || isRoot) return;
     try {
-      const response = await fetch('/api/suggestions/price', {
+      const response = await fetch(apiUrl('/api/suggestions/price'), {
         cache: 'no-store',
       });
       if (currentRevision !== revision) return;
