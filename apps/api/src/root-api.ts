@@ -1,5 +1,11 @@
-import { RootInterventionRequestSchema } from '@five-people/contracts';
-import { InterventionQueueError } from '@five-people/database';
+import {
+  RootEpisodeRestartRequestSchema,
+  RootInterventionRequestSchema,
+} from '@five-people/contracts';
+import {
+  EpisodeRestartConflictError,
+  InterventionQueueError,
+} from '@five-people/database';
 import type { TokenVerifier } from './account-api.ts';
 import type { RootDiagnostics } from './root-diagnostics.ts';
 
@@ -47,6 +53,12 @@ export function createRootApi(
   },
   settings: Parameters<typeof assertLocalRootEnvironment>[0],
   diagnostics?: RootDiagnostics,
+  restart?: {
+    restartEpisode(
+      userId: string,
+      value: unknown,
+    ): Promise<{ episodeId: string; duplicate: boolean }>;
+  },
 ) {
   assertLocalRootEnvironment(settings);
   return async (
@@ -67,7 +79,8 @@ export function createRootApi(
       .pathname;
     if (
       path !== '/api/root/interventions' &&
-      path !== '/api/root/diagnostics'
+      path !== '/api/root/diagnostics' &&
+      path !== '/api/root/restart'
     ) {
       next();
       return;
@@ -99,6 +112,29 @@ export function createRootApi(
       if (!diagnostics)
         return response.status(503).json({ error: 'Diagnostics unavailable' });
       return response.json(diagnostics.snapshot());
+    }
+    if (path === '/api/root/restart') {
+      const parsed = RootEpisodeRestartRequestSchema.safeParse(request.body);
+      if (!parsed.success)
+        return response.status(400).json({ error: 'Invalid episode restart' });
+      if (!restart)
+        return response
+          .status(503)
+          .json({ error: 'Episode restart unavailable' });
+      try {
+        return response.json(
+          await restart.restartEpisode(identity.uid, parsed.data),
+        );
+      } catch (error) {
+        if (error instanceof EpisodeRestartConflictError)
+          return response
+            .status(409)
+            .json({ error: 'Episode changed or request conflicts' });
+        console.error('Episode restart failed.');
+        return response
+          .status(503)
+          .json({ error: 'Episode restart unavailable' });
+      }
     }
     const parsed = RootInterventionRequestSchema.safeParse(request.body);
     if (!parsed.success)

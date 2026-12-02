@@ -23,7 +23,9 @@ export const RootDiagnosticSchema = z
       'worker-error',
     ]),
     queueSequence: z.number().int().positive().optional(),
-    queueError: z.enum(['conflict', 'full', 'unavailable']).optional(),
+    queueError: z
+      .enum(['conflict', 'discarded', 'full', 'unavailable'])
+      .optional(),
     episodeId: z.string().min(1).max(64).optional(),
     worldSequence: z.number().int().nonnegative().optional(),
     agentId: AgentIdSchema.optional(),
@@ -383,6 +385,7 @@ export const PublicEpisodeSchema = z
     endsAt: z.string().datetime(),
   })
   .strict();
+export type PublicEpisode = z.infer<typeof PublicEpisodeSchema>;
 
 export const PublicRoomSchema = z
   .object({
@@ -557,6 +560,17 @@ export const RootInterventionRequestSchema = z
       ),
   })
   .strict();
+
+export const RootEpisodeRestartRequestSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    expectedEpisodeId: z.string().min(1).max(128),
+    text: RootInterventionRequestSchema.shape.text.optional(),
+  })
+  .strict();
+export type RootEpisodeRestartRequest = z.infer<
+  typeof RootEpisodeRestartRequestSchema
+>;
 
 export const WorldEventSchema = z.discriminatedUnion('type', [
   EventMetadataSchema.extend({

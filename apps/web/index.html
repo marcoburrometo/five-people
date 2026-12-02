@@ -50,6 +50,15 @@
             </form>
             <p>Local testing only; text is not moderated. If Gemini is enabled, suggestions are sent to Google and generated dialogue may reveal details. The offline provider reacts without interpreting the text.</p>
             <p id="root-status" role="status"></p>
+            <form id="root-restart-form">
+              <h3>Restart episode</h3>
+              <p>Start a new Office story for everyone until midnight UTC. The previous story remains in local emulator storage; pending suggestions are discarded.</p>
+              <label for="root-restart-text">Initial story suggestion (optional)</label>
+              <input id="root-restart-text" name="text" type="text" maxlength="500" />
+              <label><input id="root-restart-confirm" type="checkbox" required /> I understand this starts a new story for all viewers.</label>
+              <button type="submit">Restart episode</button>
+              <p id="root-restart-status" role="status"></p>
+            </form>
           </div>
           <p id="account-status" role="status">
             Sign in to receive free participation credits.

@@ -53,10 +53,18 @@ header p {
 #root-controls {
   flex-basis: 100%;
 }
-#root-form {
+#root-form,
+#root-restart-form {
   display: grid;
   gap: 0.4rem;
   max-width: 32rem;
+}
+#root-restart-form {
+  margin-top: 1.25rem;
+}
+#root-restart-form h3,
+#root-restart-form p {
+  margin: 0;
 }
 #root-text {
   min-height: 5rem;

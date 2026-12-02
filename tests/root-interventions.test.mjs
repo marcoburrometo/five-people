@@ -17,7 +17,10 @@ import {
   RootDiagnosticsSchema,
   toPublicSnapshot,
 } from '../packages/contracts/src/index.ts';
-import { InterventionQueueError } from '../packages/database/src/index.ts';
+import {
+  EpisodeRestartConflictError,
+  InterventionQueueError,
+} from '../packages/database/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 import { replayWorldEvents } from '../packages/world-engine/src/index.ts';
 
@@ -189,6 +192,217 @@ test('root API fails closed, authorizes verified claims, and validates input', a
   assert.equal((await dispatch(handler, 'root')).status, 200);
   assert.deepEqual(calls, [{ uid: 'verified', value: request }]);
 });
+
+test('only a verified root can restart with a valid optional suggestion', async () => {
+  const calls = [];
+  const auth = {
+    async verifyIdToken(token) {
+      if (token === 'invalid') throw new Error('invalid');
+      return { uid: 'verified', root: token === 'root' };
+    },
+  };
+  const handler = createRootApi(
+    auth,
+    { async enqueueRootIntervention() {} },
+    settings,
+    undefined,
+    {
+      async restartEpisode(uid, value) {
+        calls.push({ uid, value });
+        if (value.expectedEpisodeId === 'stale')
+          throw new EpisodeRestartConflictError();
+        return { episodeId: 'new-episode', duplicate: false };
+      },
+    },
+  );
+  const restart = {
+    idempotencyKey: randomUUID(),
+    expectedEpisodeId: 'episode-current',
+    text: 'A new situation.',
+  };
+  const send = (token, body = restart) =>
+    dispatch(handler, token, body, '/api/root/restart');
+  assert.equal((await send()).status, 401);
+  assert.equal((await send('invalid')).status, 401);
+  assert.equal((await send('spectator')).status, 403);
+  assert.equal((await send('root', { ...restart, text: 'a\nb' })).status, 400);
+  assert.equal(
+    (await send('root', { ...restart, userId: 'other' })).status,
+    400,
+  );
+  assert.equal(
+    (await send('root', { ...restart, expectedEpisodeId: 'stale' })).status,
+    409,
+  );
+  assert.equal((await send('root')).result.episodeId, 'new-episode');
+  assert.deepEqual(calls.at(-1), { uid: 'verified', value: restart });
+});
+
+test(
+  'restarting archives the story, fences in-flight work and persists a private prompt',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-restart-${Date.now()}` },
+      `restart-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    let time = Date.parse('2035-05-01T12:00:00.000Z');
+    const clock = { now: () => new Date(time) };
+    let release;
+    let signalStarted;
+    const started = new Promise((resolve) => {
+      signalStarted = resolve;
+    });
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const provider = {
+      async decide() {
+        calls += 1;
+        if (calls === 2) {
+          signalStarted();
+          await pending;
+        }
+        return {
+          output: { action: { type: 'SPEAK', text: 'A public action.' } },
+          usage: { inputTokens: 0, outputTokens: 0 },
+        };
+      },
+    };
+    const room = new LiveRoom(repository, clock, provider, 'worker', {
+      episodeRestarts: true,
+    });
+    let inFlight;
+    try {
+      await room.tick();
+      const old = await room.snapshot();
+      assert.equal(old.snapshot.sequence, 1);
+      inFlight = room.tick();
+      await started;
+      const oldSuggestion = {
+        idempotencyKey: randomUUID(),
+        text: 'An old pending suggestion.',
+      };
+      await repository.enqueueRootIntervention('root-user', oldSuggestion);
+      const request = {
+        idempotencyKey: randomUUID(),
+        expectedEpisodeId: old.episode.id,
+        text: 'A secret fictional starting suggestion.',
+      };
+      time += 1000;
+      const result = await room.restartEpisode('root-user', request);
+      release();
+      await inFlight;
+      const current = await room.snapshot();
+      assert.equal(current.episode.id, result.episodeId);
+      assert.notEqual(current.episode.id, old.episode.id);
+      assert.equal(
+        await repository.acquireWorkerLease(
+          old.episode.id,
+          'stale-worker',
+          15_000,
+          time,
+        ),
+        undefined,
+      );
+      assert.equal(current.episode.endsAt, old.episode.endsAt);
+      assert.equal(current.snapshot.sequence, 1);
+      assert.equal(await repository.nextRootIntervention(), undefined);
+      await assert.rejects(
+        repository.enqueueRootIntervention('root-user', oldSuggestion),
+        (error) =>
+          error instanceof InterventionQueueError && error.code === 'discarded',
+      );
+      assert.doesNotMatch(
+        JSON.stringify(current),
+        /secret fictional starting suggestion/,
+      );
+      const oldEvents = await repository.readEventsAfter(old.episode.id, 0);
+      assert.equal(oldEvents.length, 1);
+      const events = await repository.readEventsAfter(current.episode.id, 0);
+      const replayed = replayWorldEvents(
+        createOfficeWorld(current.episode.id, current.episode.startsAt),
+        events,
+      );
+      assert.ok(
+        replayed.agents.every((agent) =>
+          agent.private.memories.some((memory) =>
+            memory.content.includes(request.text),
+          ),
+        ),
+      );
+      assert.doesNotMatch(
+        JSON.stringify(await room.events(current.episode.id, 0)),
+        /secret fictional starting suggestion/,
+      );
+      assert.deepEqual(await room.restartEpisode('root-user', request), {
+        episodeId: result.episodeId,
+        duplicate: true,
+      });
+      await assert.rejects(
+        room.restartEpisode('root-user', { ...request, text: 'Changed.' }),
+        EpisodeRestartConflictError,
+      );
+      await assert.rejects(
+        room.restartEpisode('root-user', {
+          ...request,
+          idempotencyKey: randomUUID(),
+        }),
+        EpisodeRestartConflictError,
+      );
+      await room.tick();
+      assert.equal((await room.snapshot()).snapshot.sequence, 2);
+      const withoutPrompt = await room.restartEpisode('root-user', {
+        idempotencyKey: randomUUID(),
+        expectedEpisodeId: current.episode.id,
+      });
+      assert.equal((await room.snapshot()).snapshot.sequence, 0);
+      assert.equal(
+        (await repository.readEventsAfter(withoutPrompt.episodeId, 0)).length,
+        0,
+      );
+      const competing = await Promise.allSettled(
+        [randomUUID(), randomUUID()].map((idempotencyKey) =>
+          room.restartEpisode('root-user', {
+            idempotencyKey,
+            expectedEpisodeId: withoutPrompt.episodeId,
+          }),
+        ),
+      );
+      assert.equal(
+        competing.filter((result) => result.status === 'fulfilled').length,
+        1,
+      );
+      assert.equal(
+        competing.filter(
+          (result) =>
+            result.status === 'rejected' &&
+            result.reason instanceof EpisodeRestartConflictError,
+        ).length,
+        1,
+      );
+      time = Date.parse('2035-05-02T00:00:00.000Z');
+      assert.equal((await room.snapshot()).episode.id, 'episode-2035-05-02');
+    } finally {
+      release();
+      if (inFlight) await Promise.allSettled([inFlight]);
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
 
 test(
   'real emulator tokens require an administrator-issued root claim',

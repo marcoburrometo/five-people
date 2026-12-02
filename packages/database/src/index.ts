@@ -221,6 +221,7 @@ export {
 } from './credits.ts';
 
 export {
+  EpisodeRestartConflictError,
   type FencedSimulationRepository,
   FirestoreSimulationRepository,
   InterventionQueueError,

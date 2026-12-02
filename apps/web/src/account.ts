@@ -2,6 +2,7 @@ import {
   type CreditBalance,
   CreditBalanceSchema,
   RootDiagnosticsSchema,
+  RootEpisodeRestartRequestSchema,
 } from '@five-people/contracts';
 import {
   auth,
@@ -30,6 +31,10 @@ export function initializeAccountUi() {
   const rootForm = requiredElement<HTMLFormElement>('root-form');
   const rootText = requiredElement<HTMLTextAreaElement>('root-text');
   const rootStatus = requiredElement<HTMLElement>('root-status');
+  const restartForm = requiredElement<HTMLFormElement>('root-restart-form');
+  const restartText = requiredElement<HTMLInputElement>('root-restart-text');
+  const restartStatus = requiredElement<HTMLElement>('root-restart-status');
+  const episodeLabel = requiredElement<HTMLElement>('episode');
   const rootDiagnostics = requiredElement<HTMLElement>('root-diagnostics');
   const diagnosticsStatus = requiredElement<HTMLElement>(
     'root-diagnostics-status',
@@ -41,8 +46,19 @@ export function initializeAccountUi() {
     'button[type="submit"]',
   );
   if (!rootSubmit) throw new Error('Root submit button is missing');
+  const restartSubmit = restartForm.querySelector<HTMLButtonElement>(
+    'button[type="submit"]',
+  );
+  if (!restartSubmit) throw new Error('Restart submit button is missing');
   let revision = 0;
   let pending: { text: string; idempotencyKey: string } | undefined;
+  let pendingRestart:
+    | {
+        expectedEpisodeId: string;
+        text?: string;
+        idempotencyKey: string;
+      }
+    | undefined;
   let diagnosticsTimer: ReturnType<typeof setTimeout> | undefined;
   let diagnosticsAbort: AbortController | undefined;
 
@@ -166,7 +182,10 @@ export function initializeAccountUi() {
     rootControls.hidden = true;
     rootDiagnostics.hidden = true;
     rootStatus.textContent = '';
+    restartStatus.textContent = '';
+    restartForm.reset();
     pending = undefined;
+    pendingRestart = undefined;
     const currentRevision = revision;
     if (!user) {
       guestPanel.hidden = false;
@@ -247,6 +266,63 @@ export function initializeAccountUi() {
         rootStatus.textContent = 'Could not submit; retry or check the text.';
       } finally {
         rootSubmit.disabled = false;
+      }
+    })();
+  });
+
+  restartForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const user = auth.currentUser;
+    const expectedEpisodeId = episodeLabel.dataset.episodeId;
+    if (!user || rootControls.hidden || !expectedEpisodeId) {
+      restartStatus.textContent = 'Wait for the current episode and try again.';
+      return;
+    }
+    const text = restartText.value.trim();
+    if (!pendingRestart || pendingRestart.text !== (text || undefined)) {
+      pendingRestart = {
+        expectedEpisodeId,
+        ...(text ? { text } : {}),
+        idempotencyKey: crypto.randomUUID(),
+      };
+    }
+    const parsed = RootEpisodeRestartRequestSchema.safeParse(pendingRestart);
+    if (!parsed.success) {
+      restartStatus.textContent = 'Check the initial suggestion and try again.';
+      return;
+    }
+    const currentRevision = revision;
+    restartSubmit.disabled = true;
+    restartStatus.textContent = 'Starting a new episode...';
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch('/api/root/restart', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(parsed.data),
+        });
+        if (revision !== currentRevision) return;
+        if (response.status === 409) {
+          pendingRestart = undefined;
+          restartStatus.textContent =
+            'The episode changed. Review it and try again.';
+          return;
+        }
+        if (!response.ok) throw new Error(`Restart HTTP ${response.status}`);
+        pendingRestart = undefined;
+        restartForm.reset();
+        restartStatus.textContent =
+          'New episode started. Viewers will reconnect.';
+      } catch (error) {
+        if (revision !== currentRevision) return;
+        console.error('Episode restart failed:', error);
+        restartStatus.textContent = 'Could not restart; try again.';
+      } finally {
+        restartSubmit.disabled = false;
       }
     })();
   });

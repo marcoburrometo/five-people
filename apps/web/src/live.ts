@@ -56,6 +56,7 @@ async function run() {
       const { snapshot, episode } = PublicRoomSchema.parse(
         await response.json(),
       );
+      episodeElement.dataset.episodeId = episode.id;
       episodeElement.textContent = `${episode.scenario} · ${snapshot.episodeId} · ends ${episode.endsAt}`;
       historyElement.replaceChildren();
       historyStatusElement.textContent =

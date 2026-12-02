@@ -5,7 +5,9 @@ import {
 } from '@five-people/agent-engine';
 import type { DecisionProvider } from '@five-people/ai-provider';
 import {
+  type PublicEpisode,
   type PublicSnapshot,
+  RootEpisodeRestartRequestSchema,
   toPublicSnapshot,
   toPublicWorldEvent,
   type WorldEvent,
@@ -64,6 +66,7 @@ export class LiveRoom {
   private readonly rootInterventions: boolean;
   private readonly rootDiagnostics: RootDiagnostics | undefined;
   private readonly reflectionProvider: ReflectionProvider | undefined;
+  private readonly episodeRestarts: boolean;
 
   constructor(
     repository: FirestoreSimulationRepository,
@@ -78,6 +81,7 @@ export class LiveRoom {
       rootInterventions?: boolean;
       rootDiagnostics?: RootDiagnostics;
       reflectionProvider?: ReflectionProvider;
+      episodeRestarts?: boolean;
     },
   ) {
     this.repository = repository;
@@ -100,13 +104,56 @@ export class LiveRoom {
     this.rootInterventions = options?.rootInterventions === true;
     this.rootDiagnostics = options?.rootDiagnostics;
     this.reflectionProvider = options?.reflectionProvider;
+    this.episodeRestarts = options?.episodeRestarts === true;
+  }
+
+  async currentEpisode(now = this.clock.now()) {
+    const episode = episodeAt(now);
+    return this.episodeRestarts
+      ? this.repository.currentLiveEpisode(episode, now.getTime())
+      : episode;
+  }
+
+  async restartEpisode(userId: string, value: unknown) {
+    if (!this.episodeRestarts) throw new Error('Episode restart unavailable');
+    const request = RootEpisodeRestartRequestSchema.parse(value);
+    const now = this.clock.now();
+    const day = episodeAt(now);
+    const episode = {
+      ...day,
+      id: `${day.id}-r-${request.idempotencyKey}`,
+      startsAt: now.toISOString(),
+    };
+    const initial = createOfficeWorld(episode.id, episode.startsAt);
+    const event =
+      request.text === undefined
+        ? undefined
+        : {
+            version: 1 as const,
+            episodeId: episode.id,
+            eventId: `restart-${request.idempotencyKey}`,
+            sequence: 1,
+            occurredAt: episode.startsAt,
+            type: 'root.intervention' as const,
+            payload: { text: request.text },
+          };
+    const state = event ? applyRootIntervention(initial, event) : initial;
+    return this.repository.restartLiveEpisode(
+      userId,
+      request,
+      episode,
+      initial,
+      state,
+      event,
+      now.getTime(),
+    );
   }
 
   async snapshot(): Promise<{
-    episode: ReturnType<typeof episodeAt>;
+    episode: PublicEpisode;
     snapshot: PublicSnapshot;
   }> {
-    const episode = episodeAt(this.clock.now());
+    const episode = await this.currentEpisode();
     const snapshot = await this.repository.loadLatestPublicSnapshot(episode.id);
     return {
       episode,
@@ -151,7 +198,7 @@ export class LiveRoom {
     try {
       const prepared = await this.exclusive(async () => {
         const now = this.clock.now();
-        const episode = episodeAt(now);
+        const episode = await this.currentEpisode(now);
         if (this.episodeId !== episode.id) {
           await this.release();
           this.episodeId = episode.id;
@@ -199,7 +246,7 @@ export class LiveRoom {
           : undefined;
         if (intervention) {
           const current = this.clock.now();
-          if (episodeAt(current).id !== episode.id) return;
+          if ((await this.currentEpisode(current)).id !== episode.id) return;
           const event = {
             version: 1 as const,
             episodeId: episode.id,
@@ -310,7 +357,7 @@ export class LiveRoom {
       await this.exclusive(async () => {
         if (
           this.episodeId !== episode.id ||
-          episodeAt(this.clock.now()).id !== episode.id ||
+          (await this.currentEpisode()).id !== episode.id ||
           this.lease?.fencingToken !== fencingToken
         )
           return;
@@ -334,7 +381,7 @@ export class LiveRoom {
           replayWorldEvents,
         );
         const now = this.clock.now();
-        if (episodeAt(now).id !== episode.id) return;
+        if ((await this.currentEpisode(now)).id !== episode.id) return;
         if (decision.reason === 'accepted') {
           decision = validateAgentAction(
             current,

@@ -320,6 +320,14 @@ suggestions in dialogue: this is not a privacy or moderation guarantee. Use
 only fictional test data. Suggestions are replayable; no moderation is
 implemented. See [ADR 0008](docs/adr/0008-local-root-interventions.md) and
 [ADR 0009](docs/adr/0009-local-gemini-root-suggestions.md).
+The root-only **Restart episode** form starts a fresh Office story with the
+same authored cast until the next midnight UTC. Its optional initial
+suggestion follows the same privacy and provider rules. Existing pending root
+suggestions are discarded, not applied to the new story. All viewers reconnect
+to the new episode. The previous episode remains in emulator storage, but
+there is no archive browser and emulator data is lost when the emulator stops.
+The restart does not reset the provider budget. See
+[ADR 0015](docs/adr/0015-local-root-episode-restart.md).
 The root-only diagnostics panel shows recent queue and decision observations,
 including whether suggestions were present in a provider context, fallback
 reasons, committed action types and reported usage. It does not show suggestion

@@ -1,11 +1,15 @@
 import {
   type AgentPrivateState,
   AgentPrivateStateSchema,
+  PublicEpisodeSchema,
   type PublicSnapshot,
   PublicSnapshotSchema,
   type PublicWorldEvent,
   PublicWorldEventSchema,
+  type RootEpisodeRestartRequest,
+  RootEpisodeRestartRequestSchema,
   RootInterventionRequestSchema,
+  toPublicSnapshot,
   toPublicWorldEvent,
   type WorldEvent,
   WorldEventSchema,
@@ -31,15 +35,47 @@ const QueuedInterventionSchema = RootInterventionRequestSchema.extend({
   userId: z.string().min(1).max(128),
 }).strict();
 export type QueuedIntervention = z.infer<typeof QueuedInterventionSchema>;
+type PublicEpisode = z.infer<typeof PublicEpisodeSchema>;
+
+const ActiveEpisodeSchema = z.object({ episode: PublicEpisodeSchema }).strict();
+const RestartOperationSchema = RootEpisodeRestartRequestSchema.extend({
+  userId: z.string().min(1).max(128),
+  episodeId: z.string().min(1).max(128),
+}).strict();
+
+export class EpisodeRestartConflictError extends Error {
+  constructor() {
+    super('Episode changed or idempotency key conflicts');
+  }
+}
+
+function liveEpisodeId(data: unknown, now: number): string {
+  if (!Number.isFinite(now)) throw new TypeError('Invalid current time');
+  const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
+  const defaultId = `episode-${new Date(dayStart).toISOString().slice(0, 10)}`;
+  if (data === undefined) return defaultId;
+  const { episode } = ActiveEpisodeSchema.parse(data);
+  const start = Date.parse(episode.startsAt);
+  const end = Date.parse(episode.endsAt);
+  if (
+    start >= dayStart &&
+    start < dayStart + 86_400_000 &&
+    end === dayStart + 86_400_000
+  )
+    return episode.id;
+  return defaultId;
+}
 
 export class InterventionQueueError extends Error {
-  readonly code: 'full' | 'conflict';
+  readonly code: 'full' | 'conflict' | 'discarded';
 
-  constructor(code: 'full' | 'conflict') {
+  constructor(code: 'full' | 'conflict' | 'discarded') {
     super(
       code === 'full'
         ? 'Intervention queue is full'
-        : 'Idempotency key conflict',
+        : code === 'discarded'
+          ? 'Intervention was discarded when the episode restarted'
+          : 'Idempotency key conflict',
     );
     this.code = code;
   }
@@ -182,9 +218,190 @@ export class FirestoreSimulationRepository
   implements FencedSimulationRepository
 {
   private readonly firestore: Firestore;
+  private readonly enforceCurrentEpisode: boolean;
 
-  constructor(firestore: Firestore) {
+  constructor(
+    firestore: Firestore,
+    options?: { enforceCurrentEpisode?: boolean },
+  ) {
     this.firestore = firestore;
+    this.enforceCurrentEpisode = options?.enforceCurrentEpisode === true;
+  }
+
+  async currentLiveEpisode(
+    defaultEpisode: PublicEpisode,
+    now: number,
+  ): Promise<PublicEpisode> {
+    const snapshot = await this.firestore
+      .collection('liveRoom')
+      .doc('current')
+      .get();
+    const data = snapshot.data();
+    if (liveEpisodeId(data, now) === defaultEpisode.id) return defaultEpisode;
+    return ActiveEpisodeSchema.parse(data).episode;
+  }
+
+  async restartLiveEpisode(
+    userId: string,
+    requestValue: RootEpisodeRestartRequest,
+    episodeValue: PublicEpisode,
+    initialValue: WorldState,
+    stateValue: WorldState,
+    eventValue?: WorldEvent,
+    now = Date.now(),
+  ): Promise<{ episodeId: string; duplicate: boolean }> {
+    const request = RootEpisodeRestartRequestSchema.parse(requestValue);
+    const episode = PublicEpisodeSchema.parse(episodeValue);
+    const initial = WorldStateSchema.parse(initialValue);
+    const state = WorldStateSchema.parse(stateValue);
+    const event =
+      eventValue === undefined ? undefined : WorldEventSchema.parse(eventValue);
+    if (!userId || userId.length > 128) throw new TypeError('Invalid user ID');
+    const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
+    if (
+      !Number.isFinite(now) ||
+      episode.id !==
+        `episode-${new Date(dayStart).toISOString().slice(0, 10)}-r-${request.idempotencyKey}` ||
+      Date.parse(episode.startsAt) !== now ||
+      Date.parse(episode.endsAt) !== dayStart + 86_400_000 ||
+      initial.episodeId !== episode.id ||
+      initial.sequence !== 0 ||
+      initial.updatedAt !== episode.startsAt ||
+      state.episodeId !== episode.id ||
+      state.sequence !== (event ? 1 : 0) ||
+      (request.text === undefined) !== (event === undefined) ||
+      (event &&
+        (event.type !== 'root.intervention' ||
+          event.episodeId !== episode.id ||
+          event.eventId !== `restart-${request.idempotencyKey}` ||
+          event.sequence !== 1 ||
+          event.occurredAt !== episode.startsAt ||
+          event.payload.text !== request.text)) ||
+      (!event && !structurallyEqual(initial, state))
+    )
+      throw new TypeError('Invalid initial episode');
+    const snapshot = toPublicSnapshot(state);
+    const activeRef = this.firestore.collection('liveRoom').doc('current');
+    const operationRef = activeRef
+      .collection('restarts')
+      .doc(request.idempotencyKey);
+    const queueRef = this.firestore
+      .collection('rootInterventionQueue')
+      .doc('state');
+    const oldLeaseRef = this.episodeRef(request.expectedEpisodeId)
+      .collection('leases')
+      .doc('simulation');
+    const episodeRef = this.episodeRef(episode.id);
+    return this.firestore.runTransaction(async (transaction) => {
+      const [active, operation, oldLease, queueSnapshot] = await Promise.all([
+        transaction.get(activeRef),
+        transaction.get(operationRef),
+        transaction.get(oldLeaseRef),
+        transaction.get(queueRef),
+      ]);
+      if (operation.exists) {
+        const existing = RestartOperationSchema.parse(operation.data());
+        if (
+          existing.userId !== userId ||
+          existing.expectedEpisodeId !== request.expectedEpisodeId ||
+          existing.text !== request.text
+        )
+          throw new EpisodeRestartConflictError();
+        return { episodeId: existing.episodeId, duplicate: true };
+      }
+      if (liveEpisodeId(active.data(), now) !== request.expectedEpisodeId)
+        throw new EpisodeRestartConflictError();
+      transaction.create(operationRef, {
+        ...request,
+        userId,
+        episodeId: episode.id,
+      });
+      transaction.set(activeRef, { episode });
+      if (queueSnapshot.exists) {
+        const queue = QueueStateSchema.parse(queueSnapshot.data());
+        for (
+          let sequence = queue.lastApplied + 1;
+          sequence <= queue.lastEnqueued;
+          sequence += 1
+        ) {
+          transaction.create(
+            queueRef.collection('discarded').doc(checkpointId(sequence)),
+            {
+              episodeId: episode.id,
+            },
+          );
+        }
+        transaction.update(queueRef, { lastApplied: queue.lastEnqueued });
+      }
+      if (oldLease.exists) {
+        const lease = oldLease.data() as WorkerLease;
+        transaction.set(oldLeaseRef, {
+          ...lease,
+          workerId: null,
+          expiresAt: now,
+        });
+      }
+      transaction.create(episodeRef, {
+        latestSequence: state.sequence,
+        checkpointSequence: state.sequence,
+        state,
+        updatedAt: state.updatedAt,
+      });
+      transaction.create(
+        episodeRef.collection('checkpoints').doc(checkpointId(0)),
+        {
+          version: 1,
+          episodeId: episode.id,
+          sequence: 0,
+          capturedAt: initial.updatedAt,
+          state: initial,
+        },
+      );
+      if (event) {
+        transaction.create(
+          episodeRef
+            .collection('events')
+            .doc(documentId(event.eventId, 'Event ID')),
+          event,
+        );
+        transaction.create(
+          episodeRef
+            .collection('publicEvents')
+            .doc(documentId(event.eventId, 'Event ID')),
+          toPublicWorldEvent(event),
+        );
+        transaction.create(
+          episodeRef.collection('checkpoints').doc(checkpointId(1)),
+          {
+            version: 1,
+            episodeId: episode.id,
+            sequence: 1,
+            capturedAt: state.updatedAt,
+            state,
+          },
+        );
+        for (const agent of state.agents) {
+          transaction.set(
+            episodeRef
+              .collection('privateAgents')
+              .doc(documentId(agent.id, 'Agent ID')),
+            {
+              episodeId: episode.id,
+              agentId: agent.id,
+              sequence: 1,
+              state: agent.private,
+            },
+          );
+        }
+      }
+      transaction.create(
+        episodeRef
+          .collection('publicSnapshots')
+          .doc(checkpointId(state.sequence)),
+        snapshot,
+      );
+      return { episodeId: episode.id, duplicate: false };
+    });
   }
 
   async commitEvent(
@@ -290,13 +507,24 @@ export class FirestoreSimulationRepository
         leaseSnapshot,
         queueSnapshot,
         entrySnapshot,
+        activeSnapshot,
       ] = await Promise.all([
         transaction.get(episode),
         transaction.get(eventRef),
         transaction.get(leaseRef),
         intervention ? transaction.get(queueRef) : Promise.resolve(undefined),
         entryRef ? transaction.get(entryRef) : Promise.resolve(undefined),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('current'),
+            )
+          : Promise.resolve(undefined),
       ]);
+      if (
+        this.enforceCurrentEpisode &&
+        liveEpisodeId(activeSnapshot?.data(), now) !== validEvent.episodeId
+      )
+        throw new Error('Episode is no longer active');
       assertLease(
         leaseSnapshot.data() as WorkerLease | undefined,
         fencingToken,
@@ -381,6 +609,10 @@ export class FirestoreSimulationRepository
         if (existing.userId !== userId || existing.text !== request.text) {
           throw new InterventionQueueError('conflict');
         }
+        const discarded = await transaction.get(
+          queueRef.collection('discarded').doc(checkpointId(existing.sequence)),
+        );
+        if (discarded.exists) throw new InterventionQueueError('discarded');
         return { sequence: existing.sequence, duplicate: true };
       }
       const queue = queueSnapshot.exists
@@ -515,12 +747,26 @@ export class FirestoreSimulationRepository
       .doc(checkpointId(checkpoint.sequence));
 
     await this.firestore.runTransaction(async (transaction) => {
-      const [episodeSnapshot, checkpointSnapshot, leaseSnapshot] =
-        await Promise.all([
-          transaction.get(episode),
-          transaction.get(checkpointRef),
-          transaction.get(leaseRef),
-        ]);
+      const [
+        episodeSnapshot,
+        checkpointSnapshot,
+        leaseSnapshot,
+        activeSnapshot,
+      ] = await Promise.all([
+        transaction.get(episode),
+        transaction.get(checkpointRef),
+        transaction.get(leaseRef),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('current'),
+            )
+          : Promise.resolve(undefined),
+      ]);
+      if (
+        this.enforceCurrentEpisode &&
+        liveEpisodeId(activeSnapshot?.data(), now) !== checkpoint.episodeId
+      )
+        throw new Error('Episode is no longer active');
       assertLease(
         leaseSnapshot.data() as WorkerLease | undefined,
         fencingToken,
@@ -601,7 +847,19 @@ export class FirestoreSimulationRepository
       .doc('simulation');
 
     return this.firestore.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(leaseRef);
+      const [snapshot, activeSnapshot] = await Promise.all([
+        transaction.get(leaseRef),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('current'),
+            )
+          : Promise.resolve(undefined),
+      ]);
+      if (
+        this.enforceCurrentEpisode &&
+        liveEpisodeId(activeSnapshot?.data(), now) !== episodeId
+      )
+        return undefined;
       const current = snapshot.data() as WorkerLease | undefined;
       if (current && current.workerId !== null && current.expiresAt > now) {
         return undefined;
@@ -629,7 +887,19 @@ export class FirestoreSimulationRepository
       .doc('simulation');
 
     return this.firestore.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(leaseRef);
+      const [snapshot, activeSnapshot] = await Promise.all([
+        transaction.get(leaseRef),
+        this.enforceCurrentEpisode
+          ? transaction.get(
+              this.firestore.collection('liveRoom').doc('current'),
+            )
+          : Promise.resolve(undefined),
+      ]);
+      if (
+        this.enforceCurrentEpisode &&
+        liveEpisodeId(activeSnapshot?.data(), now) !== episodeId
+      )
+        return undefined;
       const current = snapshot.data() as WorkerLease | undefined;
       if (
         !current ||

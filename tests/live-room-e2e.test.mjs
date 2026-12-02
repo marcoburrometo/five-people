@@ -137,6 +137,55 @@ test(
       const retry = await submit(root.idToken);
       assert.equal(retry.status, 200);
       assert.equal((await retry.json()).duplicate, true);
+
+      const previous = await (await fetch(new URL('/api/room', api))).json();
+      const streamUrl = new URL('/api/events', api);
+      streamUrl.protocol = 'ws:';
+      streamUrl.searchParams.set('episode', previous.episode.id);
+      streamUrl.searchParams.set('after', String(previous.snapshot.sequence));
+      const socket = new WebSocket(streamUrl);
+      const closed = new Promise((resolve) => {
+        socket.onclose = resolve;
+      });
+      await new Promise((resolve, reject) => {
+        socket.onopen = resolve;
+        socket.onerror = reject;
+      });
+      const restartBody = {
+        idempotencyKey: randomUUID(),
+        expectedEpisodeId: previous.episode.id,
+        text: 'A new fictional starting suggestion.',
+      };
+      const restart = (token) =>
+        fetch(new URL('/api/root/restart', api), {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(restartBody),
+        });
+      assert.equal((await restart(registered.idToken)).status, 403);
+      const restarted = await restart(root.idToken);
+      assert.equal(restarted.status, 200);
+      const result = await restarted.json();
+      assert.equal(result.duplicate, false);
+      assert.equal((await closed).code, 4001);
+      const current = await (await fetch(new URL('/api/room', api))).json();
+      assert.equal(current.episode.id, result.episodeId);
+      assert.notEqual(current.episode.id, previous.episode.id);
+      assert.doesNotMatch(
+        JSON.stringify(current),
+        /new fictional starting suggestion/,
+      );
+      const publicEvents = await receive(current.episode.id, 0, 1);
+      assert.doesNotMatch(
+        JSON.stringify(publicEvents),
+        /new fictional starting suggestion/,
+      );
+      const repeated = await restart(root.idToken);
+      assert.equal(repeated.status, 200);
+      assert.equal((await repeated.json()).duplicate, true);
     } finally {
       await auth.deleteUser(registered.localId);
     }

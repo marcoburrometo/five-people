@@ -12,7 +12,7 @@ import 'reflect-metadata';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createAccountApi } from './account-api.ts';
 import { createLiveProvider } from './provider.ts';
-import { episodeAt, LiveRoom } from './room.ts';
+import { LiveRoom } from './room.ts';
 import {
   assertLocalRootEnvironment,
   createRootApi,
@@ -47,12 +47,15 @@ assertLocalRootEnvironment(localRootSettings);
 const settings = createLiveProvider(process.env, fetch, undefined, clock);
 const firestore = initializeFirebaseAdmin(projectId);
 const credits = new FirestoreCreditLedger(firestore);
-const repository = new FirestoreSimulationRepository(firestore);
+const repository = new FirestoreSimulationRepository(firestore, {
+  enforceCurrentEpisode: true,
+});
 const rootDiagnostics = createRootDiagnostics({ now: () => new Date() });
 const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   ...settings,
   rootInterventions: true,
   rootDiagnostics,
+  episodeRestarts: true,
 });
 
 class AppModule {}
@@ -63,7 +66,9 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, {
 app.useBodyParser('json');
 const auth = initializeFirebaseAdminAuth(projectId);
 app.use(createAccountApi(auth, credits, true));
-app.use(createRootApi(auth, repository, localRootSettings, rootDiagnostics));
+app.use(
+  createRootApi(auth, repository, localRootSettings, rootDiagnostics, room),
+);
 app.use(
   '/api/room',
   async (
@@ -93,11 +98,7 @@ sockets.on('connection', (socket, request) => {
   const rawCursor = url.searchParams.get('after');
   const cursor =
     rawCursor !== null && /^\d+$/.test(rawCursor) ? Number(rawCursor) : NaN;
-  if (
-    !episode ||
-    episode !== episodeAt(clock.now()).id ||
-    !Number.isSafeInteger(cursor)
-  ) {
+  if (!episode || !Number.isSafeInteger(cursor)) {
     socket.close(1008, 'Invalid episode or cursor');
     return;
   }
@@ -107,7 +108,7 @@ sockets.on('connection', (socket, request) => {
     if (reading || socket.readyState !== WebSocket.OPEN) return;
     reading = true;
     try {
-      if (episodeAt(clock.now()).id !== episode) {
+      if ((await room.currentEpisode()).id !== episode) {
         socket.close(4001, 'Episode changed');
         return;
       }
@@ -122,7 +123,7 @@ sockets.on('connection', (socket, request) => {
           next = event.sequence;
         }
         fullPage = events.length === EVENT_PAGE_SIZE;
-      } while (fullPage && episodeAt(clock.now()).id === episode);
+      } while (fullPage && (await room.currentEpisode()).id === episode);
     } catch (error) {
       console.error('Event stream failed:', error);
       socket.close(1011, 'Event stream unavailable');

@@ -28,6 +28,8 @@ The reducer records the suggestion as a bounded observation for each agent.
 Replay consumes recorded events without a model call; subsequent decisions may
 respond to the observation, not obey it as a system instruction. Pending entries
 survive restarts and episode rollover.
+An explicit root episode restart discards pending suggestions; see
+[ADR 0015](0015-local-root-episode-restart.md).
 
 ## Consequences
 
