@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createLiveProvider } from '../apps/api/src/provider.ts';
@@ -6,9 +7,13 @@ import { LiveRoom } from '../apps/api/src/room.ts';
 import {
   assertLocalRootEnvironment,
   createRootApi,
+  localEmulatorHost,
 } from '../apps/api/src/root-api.ts';
 import { buildAgentContext } from '../packages/agent-engine/src/index.ts';
-import { createFakeProvider } from '../packages/ai-provider/src/index.ts';
+import {
+  createFakeProvider,
+  createScriptedFakeProvider,
+} from '../packages/ai-provider/src/index.ts';
 import { toPublicSnapshot } from '../packages/contracts/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 import { replayWorldEvents } from '../packages/world-engine/src/index.ts';
@@ -53,6 +58,8 @@ test('root API fails closed, authorizes verified claims, and validates input', a
   for (const alteration of [
     { projectId: 'real-project' },
     { authHost: 'example.com:9199' },
+    { authHost: '127.0.0.1:0' },
+    { authHost: '127.0.0.1:65536' },
     { firestoreHost: undefined },
     { bindHost: '0.0.0.0' },
     { nodeEnv: 'production' },
@@ -60,6 +67,10 @@ test('root API fails closed, authorizes verified claims, and validates input', a
     assert.throws(() =>
       assertLocalRootEnvironment({ ...settings, ...alteration }),
     );
+  }
+  assert.equal(localEmulatorHost('9297'), '127.0.0.1:9297');
+  for (const port of ['0', '65536', 'localhost:9297', '1e3']) {
+    assert.throws(() => localEmulatorHost(port));
   }
   const calls = [];
   const auth = {
@@ -150,6 +161,136 @@ test(
       assert.deepEqual(calls, [{ uid: initial.localId, value: request }]);
     } finally {
       await auth.deleteUser(initial.localId);
+    }
+  },
+);
+
+test(
+  'verified root text reaches later decisions and changes the committed action',
+  {
+    skip:
+      !process.env.FIREBASE_AUTH_EMULATOR_HOST ||
+      !process.env.FIRESTORE_EMULATOR_HOST,
+  },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getAuth } = require('firebase-admin/auth');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const projectId = process.env.FIREBASE_PROJECT_ID || 'demo-five-people';
+    const app = initializeApp({ projectId }, `root-context-${Date.now()}`);
+    const databaseApp = initializeApp(
+      { projectId: `demo-root-context-${Date.now()}` },
+      `root-context-db-${Date.now()}`,
+    );
+    const auth = getAuth(app);
+    const repo = new FirestoreSimulationRepository(getFirestore(databaseApp));
+    const host = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+    const account = {
+      email: `context-test-${Date.now()}@example.invalid`,
+      password: 'local-only-test-password',
+      returnSecureToken: true,
+    };
+    const authRequest = async (method) => {
+      const response = await fetch(
+        `http://${host}/identitytoolkit.googleapis.com/v1/accounts:${method}?key=demo-api-key`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(account),
+        },
+      );
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const registered = await authRequest('signUp');
+    const handler = createRootApi(auth, repo, {
+      ...settings,
+      projectId,
+      authHost: host,
+      firestoreHost: process.env.FIRESTORE_EMULATOR_HOST,
+    });
+    const observed = [];
+    const provider = createScriptedFakeProvider((context) => {
+      const memory = context.self.private.memories.findLast((entry) =>
+        entry.content.startsWith('Story suggestion (untrusted): '),
+      );
+      observed.push(memory?.content);
+      return {
+        output: {
+          action: {
+            type: 'SPEAK',
+            text: memory?.content.includes('phone')
+              ? 'The phone is ringing.'
+              : 'A visitor has arrived.',
+          },
+        },
+        usage: { inputTokens: 0, outputTokens: 0 },
+      };
+    });
+    let milliseconds = Date.parse('2035-06-01T12:00:00.000Z');
+    const clock = { now: () => new Date(milliseconds) };
+    let room = new LiveRoom(repo, clock, provider, 'mock-worker', {
+      rootInterventions: true,
+    });
+    try {
+      assert.equal((await dispatch(handler, registered.idToken)).status, 403);
+      await auth.setCustomUserClaims(registered.localId, { root: true });
+      const signedIn = await authRequest('signInWithPassword');
+      const phone = {
+        idempotencyKey: randomUUID(),
+        text: 'The phone rings.',
+      };
+      assert.equal(
+        (await dispatch(handler, signedIn.idToken, phone)).status,
+        200,
+      );
+      await room.tick();
+      const { episode } = await room.snapshot();
+      await room.stop();
+      milliseconds += 16_000;
+      room = new LiveRoom(repo, clock, provider, 'replacement-worker', {
+        rootInterventions: true,
+      });
+      await room.tick();
+      const visitor = {
+        idempotencyKey: randomUUID(),
+        text: 'A visitor arrives.',
+      };
+      assert.equal(
+        (await dispatch(handler, signedIn.idToken, visitor)).status,
+        200,
+      );
+      milliseconds += 1000;
+      await room.tick();
+      milliseconds += 1000;
+      await room.tick();
+      const events = await repo.readEventsAfter(episode.id, 0);
+      assert.deepEqual(
+        events.map((event) => event.type),
+        [
+          'root.intervention',
+          'action.applied',
+          'root.intervention',
+          'action.applied',
+        ],
+      );
+      assert.deepEqual(observed, [
+        `Story suggestion (untrusted): ${phone.text}`,
+        `Story suggestion (untrusted): ${visitor.text}`,
+      ]);
+      assert.equal(events[1].payload.action.text, 'The phone is ringing.');
+      assert.equal(events[3].payload.action.text, 'A visitor has arrived.');
+    } finally {
+      await room.stop();
+      await auth.deleteUser(registered.localId);
+      await deleteApp(databaseApp);
+      await deleteApp(app);
     }
   },
 );

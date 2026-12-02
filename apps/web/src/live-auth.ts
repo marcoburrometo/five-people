@@ -27,7 +27,15 @@ const app =
     'five-people-live-auth',
   );
 export const auth = getAuth(app);
-connectAuthEmulator(auth, 'http://127.0.0.1:9199', {
+const authPort = import.meta.env.VITE_LIVE_AUTH_EMULATOR_PORT ?? '9199';
+if (
+  !/^[0-9]+$/.test(authPort) ||
+  Number(authPort) < 1 ||
+  Number(authPort) > 65535
+) {
+  throw new Error('Invalid local Auth emulator port');
+}
+connectAuthEmulator(auth, `http://127.0.0.1:${Number(authPort)}`, {
   disableWarnings: true,
 });
 

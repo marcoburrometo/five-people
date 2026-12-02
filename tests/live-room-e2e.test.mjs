@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 const api = new URL(process.env.LIVE_ROOM_E2E_URL || 'http://127.0.0.1:3001');
@@ -59,5 +60,66 @@ test(
       Array.from({ length: snapshot.sequence }, (_, index) => index + 1),
     );
     assert.equal(JSON.stringify(events).includes('"private"'), false);
+  },
+);
+
+test(
+  'a verified root can submit JSON while a spectator cannot',
+  { skip: !process.env.LIVE_ROOT_E2E, timeout: 20_000 },
+  async () => {
+    const host = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+    const projectId = process.env.FIREBASE_PROJECT_ID;
+    assert.match(host ?? '', /^127\.0\.0\.1:\d+$/);
+    assert.match(projectId ?? '', /^demo-[a-z0-9-]+$/);
+    assert.equal(api.protocol, 'http:');
+    assert.equal(api.hostname, '127.0.0.1');
+    const { initializeFirebaseAdminAuth } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const auth = initializeFirebaseAdminAuth(projectId);
+    const account = {
+      email: `root-e2e-${randomUUID()}@example.invalid`,
+      password: 'local-only-test-password',
+      returnSecureToken: true,
+    };
+    const authenticate = async (method) => {
+      const response = await fetch(
+        `http://${host}/identitytoolkit.googleapis.com/v1/accounts:${method}?key=demo-api-key`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(account),
+        },
+      );
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const registered = await authenticate('signUp');
+    const body = {
+      idempotencyKey: randomUUID(),
+      text: 'The office phone rings.',
+    };
+    const submit = (token) =>
+      fetch(new URL('/api/root/interventions', api), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    try {
+      assert.equal((await submit(registered.idToken)).status, 403);
+      await auth.setCustomUserClaims(registered.localId, { root: true });
+      const root = await authenticate('signInWithPassword');
+      const first = await submit(root.idToken);
+      assert.equal(first.status, 200);
+      assert.equal((await first.json()).duplicate, false);
+      const retry = await submit(root.idToken);
+      assert.equal(retry.status, 200);
+      assert.equal((await retry.json()).duplicate, true);
+    } finally {
+      await auth.deleteUser(registered.localId);
+    }
   },
 );

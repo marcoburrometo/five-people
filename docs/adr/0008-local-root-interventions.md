@@ -13,7 +13,7 @@ uses an offline fake provider, Firebase emulators and a fenced worker.
 ## Decision
 
 Enable the feature only in the local live-room entry point after checking the
-demo project, exact loopback emulator hosts, loopback binding and non-production
+demo project, loopback emulator hosts and ports, loopback binding and non-production
 environment. Verify Firebase ID tokens and require the server-controlled
 `root: true` custom claim for every submission. The UI role is only a display
 hint. The Auth emulator's admin SDK is the only supported local provisioning

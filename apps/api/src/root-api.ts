@@ -2,6 +2,22 @@ import { RootInterventionRequestSchema } from '@five-people/contracts';
 import { InterventionQueueError } from '@five-people/database';
 import type { TokenVerifier } from './account-api.ts';
 
+export function localEmulatorHost(portValue: string): string {
+  if (!/^[0-9]+$/.test(portValue)) throw new Error('Invalid emulator port');
+  const port = Number(portValue);
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+    throw new Error('Invalid emulator port');
+  }
+  return `127.0.0.1:${port}`;
+}
+
+function isLocalEmulatorHost(value: string | undefined): boolean {
+  const port = /^127\.0\.0\.1:([0-9]+)$/.exec(value ?? '')?.[1];
+  if (!port) return false;
+  const number = Number(port);
+  return Number.isSafeInteger(number) && number >= 1 && number <= 65535;
+}
+
 export function assertLocalRootEnvironment(settings: {
   projectId: string;
   authHost: string | undefined;
@@ -11,8 +27,8 @@ export function assertLocalRootEnvironment(settings: {
 }) {
   if (
     !/^demo-[a-z0-9-]+$/.test(settings.projectId) ||
-    settings.authHost !== '127.0.0.1:9199' ||
-    settings.firestoreHost !== '127.0.0.1:8180' ||
+    !isLocalEmulatorHost(settings.authHost) ||
+    !isLocalEmulatorHost(settings.firestoreHost) ||
     settings.bindHost !== '127.0.0.1' ||
     settings.nodeEnv === 'production'
   ) {

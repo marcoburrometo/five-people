@@ -7,15 +7,24 @@ import {
 } from '@five-people/database';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import 'reflect-metadata';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createAccountApi } from './account-api.ts';
 import { createLiveProvider } from './provider.ts';
 import { episodeAt, LiveRoom } from './room.ts';
-import { assertLocalRootEnvironment, createRootApi } from './root-api.ts';
+import {
+  assertLocalRootEnvironment,
+  createRootApi,
+  localEmulatorHost,
+} from './root-api.ts';
 
-process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8180';
-process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9199';
+process.env.FIRESTORE_EMULATOR_HOST = localEmulatorHost(
+  process.env.LIVE_FIRESTORE_EMULATOR_PORT ?? '8180',
+);
+process.env.FIREBASE_AUTH_EMULATOR_HOST = localEmulatorHost(
+  process.env.LIVE_AUTH_EMULATOR_PORT ?? '9199',
+);
 const projectId =
   process.env.LIVE_FIREBASE_PROJECT_ID || 'demo-five-people-live';
 if (!/^demo-[a-z0-9-]+$/.test(projectId)) {
@@ -46,7 +55,10 @@ const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
 
 class AppModule {}
 Module({})(AppModule);
-const app = await NestFactory.create(AppModule);
+const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+  bodyParser: false,
+});
+app.useBodyParser('json');
 const auth = initializeFirebaseAdminAuth(projectId);
 app.use(createAccountApi(auth, credits, rootEnabled));
 if (rootEnabled) app.use(createRootApi(auth, repository, localRootSettings));

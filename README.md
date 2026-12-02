@@ -301,6 +301,10 @@ characters react generically rather than interpreting the text. Suggestions are
 server-only, replayable, and not passed to Gemini. Root controls are disabled
 when Gemini is selected. No moderation is implemented; see
 [ADR 0008](docs/adr/0008-local-root-interventions.md).
+For a separately configured emulator, set `LIVE_AUTH_EMULATOR_PORT` and
+`LIVE_FIRESTORE_EMULATOR_PORT` for the API, `VITE_LIVE_AUTH_EMULATOR_PORT` for
+the web client, and `LIVE_AUTH_EMULATOR_PORT` for the provisioning command.
+These options accept only port numbers and always connect to `127.0.0.1`.
 
 #### Optional: Gemini with local Firestore
 
