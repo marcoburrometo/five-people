@@ -816,15 +816,18 @@ test(
         if (context.signals) {
           assert.doesNotMatch(
             JSON.stringify(context),
-            /phone|visitor|mock-gemini-key/,
+            /Story suggestion \(untrusted\)|mock-gemini-key/,
           );
+          assert.deepEqual(context.dialogue, [
+            { speaker: contexts[0].self.id, text: 'The phone is ringing.' },
+          ]);
           return new Response(
             JSON.stringify({
               choices: [
                 {
                   message: {
                     content: JSON.stringify({
-                      thought: 'listen',
+                      text: 'I wonder who is calling.',
                       mood: 'alert',
                     }),
                   },
@@ -970,7 +973,6 @@ test(
           'queued',
           'intervention-committed',
           'provider-started',
-          'provider-usage',
           'provider-usage',
           'decision-finished',
           'action-committed',
