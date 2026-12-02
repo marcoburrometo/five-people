@@ -355,6 +355,26 @@ Stop each terminal with Ctrl-C. Emulator data is temporary and is lost when the
 emulator stops. Ports 8180, 9199, 9150, 4410, 4510, 3001 and 5173 must be free.
 See [ADR 0004](docs/adr/0004-local-live-room.md) for the local architecture.
 
+#### Local web viewer with a remote API
+
+To run only the web viewer locally against the deployed public API instead,
+set `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_API_KEY`,
+`NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, and `NEXT_PUBLIC_FIREBASE_APP_ID` in the
+root `.env.local`, then run:
+
+```sh
+LIVE_REMOTE_API_ORIGIN=https://YOUR_API_ORIGIN \
+LIVE_REMOTE_WEB_ORIGIN=https://YOUR_HOSTING_ORIGIN pnpm live:web:remote
+```
+
+Open <http://127.0.0.1:5173/>. This opt-in uses real Firebase Auth and live
+data: opening the viewer may advance the real simulation and incur AI costs.
+Only the four public Firebase values are copied from `.env.local` into the web
+configuration; server secrets are not published. The API must be publicly
+accessible; the local proxy cannot bypass Cloud Run IAM. It binds to loopback
+and accepts browser traffic only from that local origin. The default emulator
+commands above remain unchanged.
+
 #### Local-only root suggestions
 
 For paid **non-root** suggestions, see
@@ -571,8 +591,11 @@ document contention require further design and testing. See
 The separate production entry point runs the API, WebSocket gateway and
 worker together. `pnpm gcp-build` builds its workspace dependencies, and
 `pnpm start` runs the built entry point. The buildpack source upload excludes
-local environment files. Firebase Hosting serves `apps/web/dist`; build the
-web app separately with its production `VITE_LIVE_*` configuration.
+local environment files. The buildpack uses Node 22 and retains development
+dependencies because its production prune removes pnpm workspace links. This
+increases image size; the Cloud Run runtime must still set
+`NODE_ENV=production`. Firebase Hosting serves `apps/web/dist`; build the web
+app separately with its production `VITE_LIVE_*` configuration.
 
 The server requires `NODE_ENV=production`, `GOOGLE_CLOUD_PROJECT`,
 `LIVE_WEB_ORIGIN` (the exact HTTPS browser origin), and
@@ -594,6 +617,45 @@ rules, quotas, and load before public access. Content moderation and durable
 shared budget controls remain deferred; the current budget is an estimate,
 not a provider spending cap. See
 [ADR 0027](docs/adr/0027-production-deployment.md).
+
+#### Deploy the existing production prototype
+
+From the repository root, with Node.js 22.12+, pnpm, Java 21+, Google Cloud
+CLI and Firebase CLI access to `five-people-ai`, run:
+
+```sh
+pnpm deploy
+```
+
+The command deploys to the existing `five-people-api` service in
+`europe-west1` and Firebase Hosting. It checks the existing service
+configuration, runs lint, typecheck, unit and emulator tests and a build,
+builds the production web app, builds and deploys a new API image, checks the
+API, then deploys **only** Hosting. It requires the public
+`NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_API_KEY`,
+`NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, and `NEXT_PUBLIC_FIREBASE_APP_ID`
+settings in `.env.local` or the environment. The Firebase project must match.
+
+The Cloud Run environment, Secret Manager bindings, IAM and Firestore rules
+are **not** changed by this command. In particular, changing Gemini or budget
+values in `.env.local` does not update Cloud Run. Update its configuration
+separately and deliberately. Stripe remains disabled. Source upload uses
+`.gcloudignore` and includes current working-tree changes; review them before
+deploying. The command uploads source, publishes to production and can incur
+costs. The emulator test ports must be free.
+
+Revision overlap can interrupt viewers and trigger ownership fencing. If a
+step fails, the command stops; a failure after the API deploy can leave the
+API updated while Hosting remains unchanged. The HTTP check does not verify
+WebSockets, crash recovery or rollback. The Hosting deployment needs separate
+verification in a browser. Do not manually deploy `apps/web/dist` after a
+failed command without rebuilding its production configuration.
+
+This script is not wired to GitHub Actions. A future deployment job should
+run only after CI checks, use a protected production environment and approval,
+and authenticate through short-lived Google Workload Identity Federation
+credentials with least privilege; do not commit service-account keys. The
+public Firebase web configuration must be provided as CI variables.
 
 ### Firebase emulators
 
@@ -631,5 +693,4 @@ and the intended Firebase Auth providers in the console, choose a Firestore
 location, and use Google Application Default Credentials (`gcloud auth
 application-default login`) with a least-privilege runtime identity. Local
 emulator use needs no Google credentials. Never download or commit a service
-account key; production provisioning and deployment are intentionally not
-configured by these scripts.
+account key; the emulator commands do not provision or deploy production.

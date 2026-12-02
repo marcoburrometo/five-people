@@ -51,6 +51,17 @@ spend and content risks must be explicitly reviewed before public exposure.
 - Configure a production API origin for the web client. The selected initial
   region is `europe-west1`. Prefer source-based deployment without maintaining
   Dockerfiles; Cloud Run still runs a built container image.
+- A manually invoked deployment script may update the existing API image and
+  Firebase Hosting after local checks, preserving service configuration and
+  IAM. It must not publish Firestore rules or enable payments. API and Hosting
+  deployment are separate operations and may leave a partially updated release.
+- For an explicitly opted-in local web development session, a loopback-only
+  Vite proxy may forward API and WebSocket requests to a configured HTTPS API,
+  presenting the configured production web origin upstream. The proxy must
+  reject browser requests and WebSocket upgrades from other origins. It does
+  not grant access to an IAM-protected service or change the default emulator
+  workflow. Remote sessions use real authentication and data, may advance the
+  simulation, and may incur provider costs.
 - Use the existing Firestore database and Firebase Auth with least-privilege
   service identities. Keep public projections separate from private state,
   memories, prompts, credentials, and payment records. Audit the deployed

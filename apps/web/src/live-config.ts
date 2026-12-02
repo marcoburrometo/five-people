@@ -88,14 +88,25 @@ export function parseLiveConfig(env: LiveEnvironment): LiveConfig {
   };
 }
 
-export function liveApiUrl(config: LiveConfig, path: string): string {
+export function liveApiUrl(
+  config: LiveConfig,
+  path: string,
+  useProxy = false,
+): string {
   if (!path.startsWith('/api/') || path.startsWith('//'))
     throw new Error('Invalid API path');
-  return config.kind === 'production' ? `${config.apiOrigin}${path}` : path;
+  return config.kind === 'production' && !useProxy
+    ? `${config.apiOrigin}${path}`
+    : path;
 }
 
-export function liveWebSocketUrl(config: LiveConfig, pageOrigin: string): URL {
-  const origin = config.kind === 'production' ? config.apiOrigin : pageOrigin;
+export function liveWebSocketUrl(
+  config: LiveConfig,
+  pageOrigin: string,
+  useProxy = false,
+): URL {
+  const origin =
+    config.kind === 'production' && !useProxy ? config.apiOrigin : pageOrigin;
   const url = new URL('/api/events', origin);
   if (url.protocol !== 'http:' && url.protocol !== 'https:')
     throw new Error('Invalid WebSocket origin');

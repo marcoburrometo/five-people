@@ -3,12 +3,14 @@
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "pnpm": "10.34.9"
   },
   "scripts": {
     "build": "turbo run build",
     "gcp-build": "turbo run build --filter=@five-people/api...",
     "start": "node apps/api/dist/production.js",
+    "deploy": "node scripts/deploy.mjs",
     "lint": "biome check .",
     "test": "node --conditions=development --experimental-strip-types --test",
     "test:emulator": "node scripts/firebase-emulators.mjs test",
@@ -23,6 +25,7 @@
     "live:split:worker": "LIVE_FIREBASE_PROJECT_ID=demo-five-people-split LIVE_AI_PROVIDER=fake node --env-file-if-exists=.env.local --conditions=development --experimental-strip-types apps/api/src/split-worker.ts",
     "live:split:worker:gemini": "LIVE_FIREBASE_PROJECT_ID=demo-five-people-split LIVE_AI_PROVIDER=gemini node --env-file-if-exists=.env.local --conditions=development --experimental-strip-types apps/api/src/split-worker.ts",
     "live:web": "pnpm --filter @five-people/web dev",
+    "live:web:remote": "node scripts/live-web-remote.mjs",
     "test:live:e2e": "LIVE_ROOM_E2E=1 node --conditions=development --experimental-strip-types --test tests/live-room-e2e.test.mjs",
     "test:live:split:e2e": "LIVE_SPLIT_E2E=1 node --conditions=development --experimental-strip-types --test tests/split-room-e2e.test.mjs"
   },

@@ -5,6 +5,7 @@ import {
   liveWebSocketUrl,
   parseLiveConfig,
 } from '../apps/web/src/live-config.ts';
+import { remoteProxy } from '../apps/web/vite.config.mjs';
 
 const production = {
   VITE_LIVE_ENV: 'production',
@@ -43,6 +44,48 @@ test('production uses configured HTTPS API and Firebase project', () => {
     liveWebSocketUrl(config, 'https://web.example.com').href,
     'wss://api.example.com/api/events',
   );
+});
+
+test('remote development uses same-origin transport and rejects other browser origins', () => {
+  const config = parseLiveConfig(production);
+  assert.equal(liveApiUrl(config, '/api/room', true), '/api/room');
+  assert.equal(
+    liveWebSocketUrl(config, 'http://127.0.0.1:5173', true).href,
+    'ws://127.0.0.1:5173/api/events',
+  );
+  const proxy = remoteProxy(
+    'https://api.example.com',
+    'https://web.example.com',
+  );
+  assert.equal(proxy.target, 'https://api.example.com');
+  assert.equal(proxy.headers.origin, 'https://web.example.com');
+  assert.equal(
+    proxy.bypass({ headers: { origin: 'http://127.0.0.1:5173' } }),
+    undefined,
+  );
+  assert.equal(
+    proxy.bypass({ headers: { origin: 'https://attacker.example' } }),
+    false,
+  );
+  assert.equal(proxy.bypass({ headers: { upgrade: 'websocket' } }), false);
+  assert.equal(
+    proxy.bypass({ headers: { 'sec-fetch-site': 'cross-site' } }),
+    false,
+  );
+  assert.equal(
+    proxy.bypass({ headers: { 'sec-fetch-site': 'same-site' } }),
+    false,
+  );
+  for (const invalid of [
+    'http://api.example.com',
+    'https://user:pass@api.example.com',
+    'https://api.example.com/path',
+    'https://api.example.com/?query=1',
+    'https://api.example.com/#fragment',
+  ]) {
+    assert.throws(() => remoteProxy(invalid, 'https://web.example.com'));
+    assert.throws(() => remoteProxy('https://api.example.com', invalid));
+  }
 });
 
 test('production rejects incomplete or unsafe configuration', () => {

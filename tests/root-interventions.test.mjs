@@ -2318,8 +2318,8 @@ test(
         },
       );
       assert.deepEqual(decision.output.action, {
-        type: 'REACT',
-        reaction: 'surprised',
+        type: 'SPEAK',
+        text: 'I heard the suggestion, and I’ll respond on my own terms.',
       });
     } finally {
       await first.stop();

@@ -6,7 +6,45 @@ if (!Number.isSafeInteger(apiPort) || apiPort < 1 || apiPort > 65535) {
   throw new Error('LIVE_API_PORT must be a valid port');
 }
 
-export default defineConfig({
+function httpsOrigin(value, name) {
+  if (!value || value !== value.trim())
+    throw new Error(`${name} must be an HTTPS origin`);
+  const url = new URL(value);
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  )
+    throw new Error(`${name} must be an HTTPS origin`);
+  return url.origin;
+}
+
+export function remoteProxy(apiOrigin, webOrigin) {
+  const target = httpsOrigin(apiOrigin, 'LIVE_REMOTE_API_ORIGIN');
+  const upstreamOrigin = httpsOrigin(webOrigin, 'LIVE_REMOTE_WEB_ORIGIN');
+  return {
+    target,
+    changeOrigin: true,
+    ws: true,
+    headers: { origin: upstreamOrigin },
+    bypass(request) {
+      const origin = request.headers.origin;
+      const upgrade = request.headers.upgrade?.toLowerCase() === 'websocket';
+      const fetchSite = request.headers['sec-fetch-site'];
+      if (
+        (origin && origin !== 'http://127.0.0.1:5173') ||
+        (upgrade && origin !== 'http://127.0.0.1:5173') ||
+        (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')
+      )
+        return false;
+    },
+  };
+}
+
+export default defineConfig(({ command }) => ({
   build: {
     rollupOptions: {
       input: {
@@ -18,11 +56,17 @@ export default defineConfig({
   resolve: { conditions: ['development'] },
   server: {
     strictPort: true,
+    ...(command === 'serve' && process.env.VITE_LIVE_DEV_PROXY === 'true'
+      ? { host: '127.0.0.1', port: 5173 }
+      : {}),
     proxy: {
-      '/api': {
-        target: `http://127.0.0.1:${apiPort}`,
-        ws: true,
-      },
+      '/api':
+        command === 'serve' && process.env.VITE_LIVE_DEV_PROXY === 'true'
+          ? remoteProxy(
+              process.env.LIVE_REMOTE_API_ORIGIN,
+              process.env.LIVE_REMOTE_WEB_ORIGIN,
+            )
+          : { target: `http://127.0.0.1:${apiPort}`, ws: true },
     },
   },
-});
+}));

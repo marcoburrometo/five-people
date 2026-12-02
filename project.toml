@@ -1,0 +1,7 @@
+[[build.env]]
+name = "NODE_ENV"
+value = "development"
+
+[[build.env]]
+name = "GOOGLE_NODEJS_VERSION"
+value = "22.x.x"
