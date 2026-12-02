@@ -305,15 +305,23 @@ export class FirestoreSimulationRepository
   async readPublicEventsAfter(
     episodeId: string,
     sequence: number,
+    limit?: number,
   ): Promise<PublicWorldEvent[]> {
     if (!Number.isSafeInteger(sequence) || sequence < 0) {
       throw new TypeError('Sequence must be a non-negative safe integer');
     }
-    const snapshot = await this.episodeRef(episodeId)
+    if (
+      limit !== undefined &&
+      (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+    ) {
+      throw new TypeError('Limit must be an integer between 1 and 1000');
+    }
+    let query = this.episodeRef(episodeId)
       .collection('publicEvents')
       .where('sequence', '>', sequence)
-      .orderBy('sequence', 'asc')
-      .get();
+      .orderBy('sequence', 'asc');
+    if (limit !== undefined) query = query.limit(limit);
+    const snapshot = await query.get();
     return snapshot.docs.map((document) =>
       PublicWorldEventSchema.parse(document.data()),
     );

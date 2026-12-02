@@ -12,7 +12,14 @@
         <p id="episode">Connecting to the local room...</p>
         <p id="status" role="status">Connecting</p>
       </header>
-      <div id="room"></div>
+      <div class="room-layout">
+        <div id="room"></div>
+        <section class="history" aria-labelledby="history-heading">
+          <h2 id="history-heading">Episode history</h2>
+          <p id="history-status" role="status">Waiting for the room...</p>
+          <ol id="history-list" aria-label="Public episode events"></ol>
+        </section>
+      </div>
     </main>
     <script type="module" src="/src/live.ts"></script>
   </body>

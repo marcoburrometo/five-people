@@ -21,9 +21,40 @@ header p {
 #status {
   color: #9cdbb1;
 }
+.room-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: 1.5rem;
+  margin-top: 1rem;
+}
 #room {
   width: 100%;
   height: min(65vh, 650px);
   min-height: 320px;
-  margin-top: 1rem;
+}
+.history {
+  min-width: 0;
+}
+.history h2 {
+  margin: 0 0 0.4rem;
+}
+#history-status {
+  color: #bfc8d1;
+}
+#history-list {
+  height: min(55vh, 550px);
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #49515d;
+}
+@media (max-width: 800px) {
+  .room-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+#history-list li {
+  border-bottom: 1px solid #343c48;
+  padding: 0.6rem 0.8rem;
+  overflow-wrap: anywhere;
 }
