@@ -15,6 +15,7 @@ import {
   FirestoreCreditLedger,
   FirestoreSimulationRepository,
   FirestoreWallet,
+  INITIAL_SPECTATOR_CREDITS,
 } from '../packages/database/src/index.ts';
 import { reversedCredits } from '../packages/database/src/payment-adjustment.ts';
 import { applyRootIntervention } from '../packages/world-engine/src/index.ts';
@@ -361,6 +362,29 @@ const emulator = {
   skip: !process.env.FIRESTORE_EMULATOR_HOST,
   timeout: 120_000,
 };
+
+test('live initial grants are limited to the approved spectator offer', () => {
+  assert.doesNotThrow(
+    () =>
+      new FirestoreCreditLedger(
+        {},
+        {
+          mode: 'live',
+          initialGrant: INITIAL_SPECTATOR_CREDITS,
+          initialGrantEligible: async () => true,
+        },
+      ),
+  );
+  assert.throws(
+    () => new FirestoreCreditLedger({}, { mode: 'live', initialGrant: 3 }),
+    /Invalid initial grant/,
+  );
+  assert.throws(
+    () => new FirestoreCreditLedger({}, { initialGrant: 2 }),
+    /eligibility check is required/,
+  );
+});
+
 function fixture() {
   const projectId = `demo-live-wallet-${randomUUID()}`;
   const app = initializeApp({ projectId }, projectId);
@@ -411,6 +435,134 @@ function fixture() {
     );
   return { app, db, ledger, wallet, repo, fund, adjust, suggest, now };
 }
+
+test(
+  'new live credit accounts receive two credits once and can spend them on suggestions',
+  emulator,
+  async () => {
+    const f = fixture();
+    try {
+      await f.ledger.getOrCreateAccount('existing', f.now);
+      const ledger = new FirestoreCreditLedger(f.db, {
+        mode: 'live',
+        initialGrant: INITIAL_SPECTATOR_CREDITS,
+        initialGrantEligible: async () => true,
+      });
+      const wallet = new FirestoreWallet(f.db, ledger);
+      const balances = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          ledger.getOrCreateAccount('new-viewer', f.now),
+        ),
+      );
+      assert.deepEqual(
+        balances.map((balance) => balance.availableCredits),
+        [2, 2, 2, 2, 2],
+      );
+      assert.equal((await ledger.history('new-viewer')).length, 1);
+      assert.equal((await ledger.history('new-viewer'))[0].kind, 'grant');
+      assert.equal(
+        (await ledger.getOrCreateAccount('existing', f.now)).availableCredits,
+        0,
+      );
+      const testLedger = new FirestoreCreditLedger(f.db);
+      assert.equal(
+        (await testLedger.getOrCreateAccount('new-viewer', f.now))
+          .availableCredits,
+        0,
+      );
+
+      const suggest = () =>
+        wallet.submitSuggestion(
+          'new-viewer',
+          { idempotencyKey: randomUUID(), text: 'A fictional surprise.' },
+          1,
+          f.now.getTime(),
+        );
+      await suggest();
+      await suggest();
+      await assert.rejects(suggest(), /Insufficient/);
+      const balance = await wallet.balance('new-viewer');
+      assert.equal(balance.availableCredits, 0);
+      assert.equal(balance.reservedCredits, 2);
+      assert.equal((await ledger.history('new-viewer')).length, 3);
+    } finally {
+      await deleteApp(f.app);
+    }
+  },
+);
+
+test(
+  'ineligible accounts can buy credits and lookup failures do not create accounts',
+  emulator,
+  async () => {
+    const f = fixture();
+    try {
+      const ledger = new FirestoreCreditLedger(f.db, {
+        mode: 'live',
+        initialGrant: INITIAL_SPECTATOR_CREDITS,
+        initialGrantEligible: async () => false,
+      });
+      const wallet = new FirestoreWallet(f.db, ledger);
+      assert.equal((await wallet.balance('alias')).availableCredits, 0);
+      const topUp = await wallet.reserveTopUp(
+        'alias',
+        { idempotencyKey: randomUUID(), packId: 'one' },
+        { id: 'one', credits: 1, amount: 100 },
+        'eur',
+        f.now.getTime(),
+      );
+      await wallet.confirmTopUp(
+        {
+          mode: 'live',
+          topUpId: topUp.id,
+          sessionId: `cs_live_${topUp.id}`,
+          amount: 100,
+          currency: 'eur',
+          outcome: 'paid',
+          eventId: `evt_${topUp.id}`,
+        },
+        f.now,
+      );
+      assert.equal((await wallet.balance('alias')).availableCredits, 1);
+      assert.deepEqual(
+        (await ledger.history('alias')).map((entry) => entry.kind),
+        ['topup'],
+      );
+
+      const unavailableLedger = new FirestoreCreditLedger(f.db, {
+        mode: 'live',
+        initialGrant: INITIAL_SPECTATOR_CREDITS,
+        initialGrantEligible: async () => {
+          throw new Error('Firebase unavailable');
+        },
+      });
+      assert.equal(
+        (await unavailableLedger.getOrCreateAccount('alias')).availableCredits,
+        1,
+      );
+      await assert.rejects(
+        unavailableLedger.getOrCreateAccount('lookup-failed'),
+        /Firebase unavailable/,
+      );
+      assert.equal(
+        (await unavailableLedger.accountRef('lookup-failed').get()).exists,
+        false,
+      );
+      const recoveredLedger = new FirestoreCreditLedger(f.db, {
+        mode: 'live',
+        initialGrant: INITIAL_SPECTATOR_CREDITS,
+        initialGrantEligible: async () => true,
+      });
+      assert.equal(
+        (await recoveredLedger.getOrCreateAccount('lookup-failed'))
+          .availableCredits,
+        2,
+      );
+    } finally {
+      await deleteApp(f.app);
+    }
+  },
+);
 
 test(
   'live refunds cancel newest holds atomically, remain idempotent and do not restore cancelled suggestions',
@@ -487,7 +639,10 @@ test(
   async () => {
     const f = fixture();
     try {
-      const testLedger = new FirestoreCreditLedger(f.db, { initialGrant: 20 });
+      const testLedger = new FirestoreCreditLedger(f.db, {
+        initialGrant: 20,
+        initialGrantEligible: async () => true,
+      });
       assert.equal(
         (await testLedger.getOrCreateAccount('viewer')).availableCredits,
         20,

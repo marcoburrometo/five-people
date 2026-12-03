@@ -9,6 +9,7 @@ import {
 import {
   describePublicEvent,
   EpisodeRecap,
+  formatHistoryTime,
   historyEventCategory,
   LivePlaybackBacklog,
   LiveSceneContext,
@@ -76,6 +77,11 @@ test('scene context and history consume every compound change and recorded objec
     describePublicEvent(repair, new Map([['mara', 'Mara']])),
     /Mara restored the power/,
   );
+});
+
+test('history timestamps show precise UTC time across date and offset boundaries', () => {
+  assert.equal(formatHistoryTime('2026-01-01T00:00:00.000Z'), '00:00:00 UTC');
+  assert.equal(formatHistoryTime('2026-01-01T00:30:45+01:00'), '23:30:45 UTC');
 });
 
 test('history resumes without duplicates and rejects gaps or another episode', () => {

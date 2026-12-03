@@ -12,13 +12,25 @@ story feed and a lime participation accent. The scene itself stays dark, like a
 screen within the page. Space Grotesk carries headings and controls; IBM Plex
 Mono is used for labels and event data. Fonts remain self-hosted.
 
-The masthead offers direct navigation. The opening explains the premise and
-provides a clear entry to the existing suggestions drawer. The scene and
-public feed sit side by side on wide screens; on narrow screens the feed
-follows the scene. The public suggestion queue follows the scene layout,
-with a pending count, an emphasized next suggestion and explicit queue
-positions separate from suggestion IDs. The main participation area links
-directly to the queue with its current count; unavailable is never shown as
+The masthead offers direct navigation. Suggestions, wallet access, the queue
+shortcut and live statistics sit above the public feed in a compact side column
+next to the maximized scene. On narrow screens these controls precede the scene and the
+feed follows it. A Share the room control uses the native share sheet when available,
+otherwise copies the public room link and exposes it for manual copying on failure.
+The queue and share shortcuts share a row when space permits, leaving more
+room for the public history.
+Story elapsed shows wall-clock time since the current episode
+began, including pauses. The introduction follows the scene layout. The public
+suggestion queue follows, with a pending count, an emphasized next suggestion
+and explicit queue positions separate from suggestion IDs. History shows
+concise UTC times, retains full timestamps on each event and follows new
+events when the viewer is at the end; a floating control returns to live after
+scrolling back. Where supported, the full-screen control expands the live
+page while keeping the feed and participation available; Escape exits it.
+On wide screens, Expand room gives the scene the full width and moves history
+below it without interrupting the feed.
+The participation area links directly
+to the queue with its current count; unavailable is never shown as
 an empty queue. Recent suggestion responses remain available in a disclosure.
 Suggestions and wallet management use independent native drawers. The
 suggestion CTA focuses the eligible text input; Add credits opens only the
@@ -29,10 +41,16 @@ Checkout link or popup is required. An unsent draft survives that round trip.
 Cost and balance-adjustment messages remain beside submission. Each drawer's
 close control remains visible while scrolling, and only one drawer is open at
 a time. Checkout returns open the wallet, not the suggestion composer.
+The paid submit button is a full-width lime action in the suggestion drawer.
+After queue confirmation, the drawer closes and a live status message confirms
+the result without interrupting the story.
 The episode bar links to replay, while scene context,
-statistics, cast and account controls follow the show. Cast cards lead to
+cast and account controls follow the show. Cast cards lead to
 public character details. The account and root controls retain their existing
 behavior and factual privacy and test-mode copy.
+Guests see the two-free-credit offer beside the suggestion action, in the
+suggestion drawer and next to account registration. The toolbar offer links
+directly to registration and disappears after sign-in.
 
 Connection and simulation statuses must reflect their real state; loading,
 empty and error messages remain visible. A skip link, focus indicators,
@@ -44,9 +62,21 @@ The dark-theme toggle follows the system preference until a visitor chooses a
 theme, then remembers that choice locally across the live room and replay.
 Both themes retain the same hierarchy, status semantics and accessible contrast.
 
+## About page
+
+The About page opens with an oversized editorial headline beside an original,
+pixel-art-inspired illustration of the shared room. The scene uses simple
+runtime-independent SVG shapes rather than borrowed game assets; its single
+ambient lamp pulse stops for reduced-motion preferences. The explanation below
+uses open editorial sections rather than nested cards, while retaining the
+show's autonomy, moderation, replay, payment and privacy disclosures.
+
 ## Replay and scene
 
-Replay consumes recorded public events only and follows the viewer's theme.
-The Phaser scene uses original runtime-drawn pixel art, labelled
-characters and speaker-labelled subtitles. Character recaps and details
-contain public information only.
+Replay shares the live and About masthead, paper-and-ink palette, typography
+and theme toggle. Its scene remains the visual focus; play, event seeking and
+speed sit together in a lilac control rail, with the selected public event
+clearly readable below. Playback consumes recorded public events only and
+follows the viewer's theme. The Phaser scene uses original runtime-drawn pixel
+art, labelled characters and speaker-labelled subtitles. Character recaps and
+details contain public information only.

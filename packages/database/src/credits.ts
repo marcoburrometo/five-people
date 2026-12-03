@@ -13,6 +13,8 @@ import {
 import type { Firestore } from 'firebase-admin/firestore';
 import { z } from 'zod';
 
+export const INITIAL_SPECTATOR_CREDITS = 2;
+
 export const StoredAccountSchema = z
   .object({
     availableCredits: z
@@ -136,11 +138,18 @@ export function toStoredOperation(
 export class FirestoreCreditLedger {
   private readonly firestore: Firestore;
   private readonly initialGrant: number;
+  private readonly initialGrantEligible:
+    | ((userId: string) => Promise<boolean>)
+    | undefined;
   readonly mode: 'test' | 'live';
 
   constructor(
     firestore: Firestore,
-    options: { initialGrant?: number; mode?: 'test' | 'live' } = {},
+    options: {
+      initialGrant?: number;
+      initialGrantEligible?: (userId: string) => Promise<boolean>;
+      mode?: 'test' | 'live';
+    } = {},
   ) {
     const initialGrant = options.initialGrant ?? 0;
     if (!Number.isSafeInteger(initialGrant) || initialGrant < 0) {
@@ -149,8 +158,15 @@ export class FirestoreCreditLedger {
     this.firestore = firestore;
     this.initialGrant = initialGrant;
     this.mode = options.mode ?? 'test';
-    if (this.mode === 'live' && initialGrant !== 0)
-      throw new Error('Live credit accounts cannot receive an initial grant');
+    if (
+      this.mode === 'live' &&
+      initialGrant !== 0 &&
+      initialGrant !== INITIAL_SPECTATOR_CREDITS
+    )
+      throw new Error('Invalid initial grant for live credit accounts');
+    if (initialGrant > 0 && !options.initialGrantEligible)
+      throw new Error('Initial grant eligibility check is required');
+    this.initialGrantEligible = options.initialGrantEligible;
   }
 
   async history(userId: string, limit = 50): Promise<WalletTransaction[]> {
@@ -186,6 +202,13 @@ export class FirestoreCreditLedger {
     const ledgerRef = accountRef.collection('ledger').doc('initial-grant');
     const timestamp = now.toISOString();
 
+    let grant = 0;
+    if (this.initialGrant > 0 && this.initialGrantEligible) {
+      const existing = await accountRef.get();
+      if (existing.exists) return balanceFromStoredAccount(existing.data());
+      if (await this.initialGrantEligible(userId)) grant = this.initialGrant;
+    }
+
     return this.firestore.runTransaction(async (transaction) => {
       const [accountSnapshot, operationSnapshot, ledgerSnapshot] =
         await Promise.all([
@@ -201,24 +224,24 @@ export class FirestoreCreditLedger {
       }
 
       const account = {
-        availableCredits: this.initialGrant,
+        availableCredits: grant,
         reservedCredits: 0,
         createdAt: timestamp,
         updatedAt: timestamp,
       };
       transaction.create(accountRef, account);
-      if (this.initialGrant > 0) {
-        const grant = toStoredOperation(
+      if (grant > 0) {
+        const grantOperation = toStoredOperation(
           'initial-grant',
           'grant',
-          this.initialGrant,
+          grant,
           null,
           timestamp,
         );
-        transaction.create(operationRef, grant);
+        transaction.create(operationRef, grantOperation);
         transaction.create(ledgerRef, {
-          ...grant,
-          availableDelta: this.initialGrant,
+          ...grantOperation,
+          availableDelta: grant,
           reservedDelta: 0,
         });
       }

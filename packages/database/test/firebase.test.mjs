@@ -331,6 +331,7 @@ test(
     try {
       const ledger = new FirestoreCreditLedger(getFirestore(adminApp), {
         initialGrant: 1000,
+        initialGrantEligible: async () => true,
       });
       const userId = `credit-test-${Date.now()}`;
       const now = new Date('2026-01-01T00:00:00.000Z');

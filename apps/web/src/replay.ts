@@ -19,6 +19,7 @@ import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { ReplayPlayer } from './replay-player.js';
 import { initializeTheme } from './theme.js';
 import './live.css';
+import './experience.css';
 import './replay.css';
 
 initializeTheme();

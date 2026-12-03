@@ -36,7 +36,7 @@ Useful object interactions record their environment and condition results in
 `action.applied`. The browser never derives fire suppression or power repairs
 from dialogue or object kinds. Required effects bypass spontaneous-novelty
 sampling; speech-origin director proposals can only add optional props.
-See [ADR 0030](adr/0030-grounded-agent-decisions.md).
+See [ADR 0032](adr/0032-grounded-agent-decisions.md).
 
 Office initialization persists sparse, seeded personal-history threads in
 owner-only private state. Decision contexts activate them intermittently with a
@@ -113,9 +113,11 @@ processing, waiting, retry, response and unsupported states without exposing
 private initial prompts. See [ADR 0025](adr/0025-suggestion-follow-through.md)
 for provider and legacy-migration limitations.
 
-Local statistics report worker process uptime, active WebSocket
+The local statistics API reports worker process uptime, active WebSocket
 connections, and a count of distinct local suggestion contributors derived
-from private operations without exposing identities. These are local prototype
+from private operations without exposing identities. The viewer shows elapsed
+wall-clock time since the current episode started instead of worker uptime.
+These are local prototype
 statistics, not multi-replica audience analytics. See
 [ADR 0020](adr/0020-local-room-stats.md).
 

@@ -20,17 +20,21 @@ import {
   describeCondition,
   describeReflection,
 } from './characters.js';
+import { initializeFullscreen } from './fullscreen.js';
 import {
   describePublicEvent,
   EpisodeRecap,
+  formatHistoryTime,
   historyEventCategory,
   LivePlaybackBacklog,
   LiveSceneContext,
   PublicEventCursor,
   showInHistory,
 } from './history.js';
+import { followHistory } from './history-scroll.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
-import { formatWorkerUptime } from './stats.js';
+import { initializeShareRoom } from './share.js';
+import { createStoryElapsedView } from './stats.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
 import { createSuggestionQueueView } from './suggestion-queue.js';
 import { initializeTheme } from './theme.js';
@@ -40,24 +44,22 @@ import './experience.css';
 initializeTheme();
 initializeSuggestionDrawer();
 initializeAccountUi();
-const uptimeStat = document.querySelector<HTMLElement>('#stat-uptime');
+initializeFullscreen();
+initializeShareRoom();
+const storyElapsedStat = document.querySelector<HTMLElement>(
+  '#stat-story-elapsed',
+);
 const viewersStat = document.querySelector<HTMLElement>('#stat-viewers');
 const contributorsStat =
   document.querySelector<HTMLElement>('#stat-contributors');
-if (!uptimeStat || !viewersStat || !contributorsStat)
+if (!storyElapsedStat || !viewersStat || !contributorsStat)
   throw new Error('Room statistics elements are missing');
+const storyElapsed = createStoryElapsedView(storyElapsedStat, Date.now);
 const statsElements = {
-  uptime: uptimeStat,
   viewers: viewersStat,
   contributors: contributorsStat,
 };
-let workerStartedAt: string | undefined;
 let statsLoading = false;
-const renderUptime = () => {
-  statsElements.uptime.textContent = workerStartedAt
-    ? formatWorkerUptime(workerStartedAt, Date.now())
-    : 'Unavailable';
-};
 async function refreshStats() {
   if (statsLoading) return;
   statsLoading = true;
@@ -66,23 +68,20 @@ async function refreshStats() {
     if (!response.ok)
       throw new Error(`Room statistics HTTP ${response.status}`);
     const stats = PublicRoomStatsSchema.parse(await response.json());
-    workerStartedAt = stats.workerStartedAt;
     statsElements.viewers.textContent = stats.viewers.toLocaleString();
     statsElements.contributors.textContent =
       stats.contributors.toLocaleString();
   } catch (error) {
     console.error('Room statistics unavailable:', error);
-    workerStartedAt = undefined;
     statsElements.viewers.textContent = 'Unavailable';
     statsElements.contributors.textContent = 'Unavailable';
   } finally {
-    renderUptime();
     statsLoading = false;
   }
 }
 void refreshStats();
 setInterval(() => void refreshStats(), 5000);
-setInterval(renderUptime, 1000);
+setInterval(storyElapsed.render, 1000);
 const suggestionQueue = createSuggestionQueueView();
 let queueLoading = false;
 async function refreshSuggestions() {
@@ -110,6 +109,9 @@ const placeholder = document.querySelector<HTMLElement>('#room-placeholder');
 const episodeLabel = document.querySelector<HTMLElement>('#episode');
 const status = document.querySelector<HTMLElement>('#status');
 const historyList = document.querySelector<HTMLOListElement>('#history-list');
+const historyReturnLive = document.querySelector<HTMLButtonElement>(
+  '#history-return-live',
+);
 const historyStatus = document.querySelector<HTMLElement>('#history-status');
 const recapStatus = document.querySelector<HTMLElement>('#recap-status');
 const recapDevelopments = document.querySelector<HTMLUListElement>(
@@ -131,6 +133,7 @@ if (
   !episodeLabel ||
   !status ||
   !historyList ||
+  !historyReturnLive ||
   !historyStatus ||
   !recapStatus ||
   !recapDevelopments ||
@@ -147,6 +150,7 @@ const placeholderElement = placeholder;
 const episodeElement = episodeLabel;
 const statusElement = status;
 const historyElement = historyList;
+const historyFollowing = followHistory(historyElement, historyReturnLive);
 const historyStatusElement = historyStatus;
 const recapStatusElement = recapStatus;
 const recapDevelopmentsElement = recapDevelopments;
@@ -161,6 +165,7 @@ const delay = (ms: number) =>
 
 async function run() {
   for (;;) {
+    storyElapsed.clear();
     let game: ReturnType<typeof createRoomGameType> | undefined;
     let historyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -169,11 +174,13 @@ async function run() {
       const { snapshot, episode } = PublicRoomSchema.parse(
         await response.json(),
       );
+      storyElapsed.setStart(episode.startsAt);
       const sceneModulePromise = import('@five-people/game-engine/scene');
       roomElement.style.aspectRatio = `${snapshot.map.width * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING} / ${snapshot.map.height * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING}`;
       episodeElement.dataset.episodeId = episode.id;
       episodeElement.textContent = `${episode.scenario} · ${snapshot.episodeId} · ends ${episode.endsAt}`;
       historyElement.replaceChildren();
+      historyFollowing.reset();
       recapDevelopmentsElement.replaceChildren();
       recapInteractionsElement.replaceChildren();
       recapStatusElement.textContent = 'Loading public events...';
@@ -319,16 +326,10 @@ async function run() {
       let pending: HTMLLIElement[] = [];
       const flushHistory = () => {
         historyTimer = undefined;
-        const following =
-          historyElement.scrollHeight -
-            historyElement.scrollTop -
-            historyElement.clientHeight <
-          24;
         const fragment = document.createDocumentFragment();
         fragment.append(...pending);
         pending = [];
-        historyElement.append(fragment);
-        if (following) historyElement.scrollTop = historyElement.scrollHeight;
+        historyFollowing.append(fragment);
         historyStatusElement.textContent =
           cursor.sequence < snapshot.sequence
             ? `Loading earlier events (${cursor.sequence} of ${snapshot.sequence})...`
@@ -421,7 +422,8 @@ async function run() {
                 label.textContent = category.label;
                 const timestamp = document.createElement('time');
                 timestamp.dateTime = event.occurredAt;
-                timestamp.textContent = `#${event.sequence} · ${new Date(event.occurredAt).toISOString()}`;
+                timestamp.title = new Date(event.occurredAt).toISOString();
+                timestamp.textContent = `#${event.sequence} · ${formatHistoryTime(event.occurredAt)}`;
                 metadata.append(label, timestamp);
                 const description = document.createElement('p');
                 description.className = 'history-description';
@@ -463,31 +465,42 @@ async function run() {
       }
     } catch (error) {
       console.error('Room unavailable:', error);
+      storyElapsed.clear();
       if (historyTimer !== undefined) {
         clearTimeout(historyTimer);
         historyTimer = undefined;
       }
-      statusElement.textContent = 'Room unavailable; retrying...';
+      if (statusElement.dataset.state !== 'error')
+        statusElement.textContent = 'Room unavailable; retrying...';
       statusElement.dataset.state = 'error';
       episodeElement.textContent = 'Episode unavailable; reconnecting...';
       delete episodeElement.dataset.episodeId;
-      placeholderElement.hidden = false;
-      placeholderElement.replaceChildren();
-      const heading = document.createElement('strong');
-      heading.textContent = 'The room is unavailable';
-      const detail = document.createElement('span');
-      detail.textContent =
-        'Trying to reconnect. If this continues, check that the local API is running.';
-      placeholderElement.append(heading, detail);
+      if (
+        placeholderElement.hidden ||
+        placeholderElement.firstElementChild?.textContent !==
+          'The room is unavailable'
+      ) {
+        placeholderElement.hidden = false;
+        const heading = document.createElement('strong');
+        heading.textContent = 'The room is unavailable';
+        const detail = document.createElement('span');
+        detail.textContent =
+          'Trying to reconnect. Check your connection or try again later.';
+        placeholderElement.replaceChildren(heading, detail);
+      }
       conditionsElement.replaceChildren();
       const unavailable = document.createElement('li');
       unavailable.textContent = 'Scene unavailable';
       conditionsElement.append(unavailable);
       dialogueElement.textContent = 'Public dialogue unavailable.';
       actionElement.textContent = 'Visible actions unavailable.';
-      historyStatusElement.textContent = 'History unavailable; retrying...';
+      if (
+        historyStatusElement.textContent !== 'History unavailable; retrying...'
+      )
+        historyStatusElement.textContent = 'History unavailable; retrying...';
       recapStatusElement.textContent = 'Room unavailable; retrying...';
       historyElement.replaceChildren();
+      historyFollowing.reset();
       recapDevelopmentsElement.replaceChildren();
       recapInteractionsElement.replaceChildren();
       castElement.replaceChildren();

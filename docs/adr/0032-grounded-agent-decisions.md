@@ -1,4 +1,4 @@
-# ADR 0030: Grounded decisions and measurable narrative quality
+# ADR 0032: Grounded decisions and measurable narrative quality
 
 ## Status
 

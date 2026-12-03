@@ -22,11 +22,20 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   alongside temporary speech panels anchored to the speaking character.
   Names sit below each character; hover or tap for their public recap.
   Cast buttons also provide keyboard access to full character details.
-- A live event feed and episode timeline help viewers catch up.
-- The live room puts the scene and episode history first, with the story recap
-  below the history. The public suggestion queue follows the scene, with
-  pending counts, explicit positions and recent response details. A shortcut
-  beside the suggestion CTA links to it. The Suggestions drawer opens directly
+- A live event feed and episode timeline help viewers catch up. The feed
+  follows new events at the end, while preserving the viewer's place when
+  reading earlier events; “Back to live” returns to the latest. Event times
+  are shown in UTC.
+- The live room leads with a large scene and episode history alongside it on
+  wide screens, with the story recap below the history. The suggestion shortcut
+  and live statistics sit above the feed on wide screens and above the scene on
+  narrow screens; the introduction follows the scene. A full-screen control
+  expands the live page where the browser supports it; on wide screens,
+  Expand room gives the scene the full width and places history below. The public suggestion
+  queue has pending counts, explicit positions and recent response details. A shortcut
+  beside the suggestion CTA links to it. Share the room opens the device's share
+  sheet or copies the room link; if neither works, the link can be copied manually.
+  The Suggestions drawer opens directly
   on the eligible submission input. **Add credits** opens an independent wallet
   drawer with balances, purchase options and transaction history. Selecting a
   pack goes directly to Stripe Checkout in the same tab, preserving any
@@ -43,6 +52,12 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   episode through the latest committed public event when opened; reload for a
   newer view. Playback uses event order rather than original wall-clock gaps.
 - Anonymous visitors can watch and see the local suggestion queue.
+- Eligible new credit accounts receive two free credits on their first
+  authenticated account read. Email addresses with `+` before `@` are not
+  eligible. Existing credit accounts are unchanged; an eligible Firebase user
+  without a credit account also receives the grant on first use. Credits
+  are subject to the configured suggestion cost and moderation.
+  See [ADR 0030](docs/adr/0030-registration-credit-grant.md).
 - Verified operators can submit AI-moderated suggestions. Authenticated
   spectators can optionally fund suggestions with a Stripe credit wallet:
   local test mode remains available; the deployed live wallet now accepts
@@ -59,9 +74,11 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   Requests already sent to a model may still incur costs. This local presence
   gate is single-process only; see [ADR 0023](docs/adr/0023-pause-without-viewers.md).
 - Every browser renders the same ordered event stream locally rather than receiving a separate generated video.
-- A room statistics strip shows simulation process uptime, active viewer connections and
-  distinct local suggestion contributors. Multiple tabs count separately;
-  uptime and viewers reset on API restart. Contributors include accepted
+- A room statistics strip shows elapsed wall-clock time since the current
+  episode started, active viewer connections and distinct local suggestion
+  contributors. Story elapsed includes pauses and resets with a new episode,
+  not an API restart. Multiple tabs count separately; viewers reset on API
+  restart. Contributors include accepted
   suggestions in local history, even if later discarded. See
   [ADR 0020](docs/adr/0020-local-room-stats.md).
 
@@ -102,7 +119,7 @@ power switch, extinguisher, coffee machine, radio and sofa; existing episodes
 are not rewritten and can receive missing objects through suggestions.
 Compound physical suggestions commit together or remain unapplied; social
 follow-through stays pending separately, with physical progress visible in
-the queue. See [ADR 0030](docs/adr/0030-grounded-agent-decisions.md).
+the queue. See [ADR 0032](docs/adr/0032-grounded-agent-decisions.md).
 Private memories retain evidence provenance; relevant memories and advice
 derived from the character's own goals, personality and repeated behavior guide
 decisions without sharing private state. Offline experiments report grounding,
@@ -713,6 +730,13 @@ live credentials from local files. Source upload uses
 `.gcloudignore` and includes current working-tree changes; review them before
 deploying. The command uploads source, publishes to production and can incur
 costs. The emulator test ports must be free.
+
+The production browser origin is `https://five-people.live`. Before deploying,
+set Cloud Run's `LIVE_WEB_ORIGIN` to this exact origin separately; the deploy
+preflight rejects a different value. This setting also determines the allowed
+WebSocket origin and wallet return URLs. The old Firebase Hosting domain will
+no longer be authorized by the API. Verify Firebase Auth's authorized domains
+and public policy URLs when changing domains.
 
 Revision overlap can interrupt viewers and trigger ownership fencing. If a
 step fails, the command stops; a failure after the API deploy can leave the

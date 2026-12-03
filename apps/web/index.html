@@ -8,7 +8,7 @@
   </head>
   <body class="live-view">
     <a class="skip-link" href="#live-room">Skip to live room</a>
-    <main class="live-page">
+    <main class="live-page live-room-page">
       <header class="live-header">
         <div class="brand">
           <a class="brand-mark" href="/" aria-label="Five People home">5<span>●</span></a>
@@ -27,34 +27,56 @@
           <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" hidden>Dark theme <span id="theme-state" aria-hidden="true">Off</span></button>
         </nav>
       </header>
-      <section class="show-intro" aria-labelledby="show-heading">
-        <div>
-          <p class="show-label">A shared world, in real time</p>
-          <h2 id="show-heading">Five lives.<br />One unfolding story.</h2>
-          <p class="show-description">Meet five characters sharing a room. Watch what happens, catch up on the story, and make a suggestion of your own.</p>
-        </div>
-        <div class="show-actions">
-          <button id="suggestions-open" class="participate-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Make a suggestion <span aria-hidden="true">↗</span></button>
-          <div id="wallet-shortcut" class="wallet-shortcut" hidden>
-            <p aria-live="polite" aria-atomic="true"><strong id="wallet-shortcut-count">—</strong> <span id="wallet-shortcut-label">credits available</span></p>
-            <button id="wallet-add" class="primary" type="button" aria-haspopup="dialog" aria-controls="wallet-drawer" disabled>Add credits</button>
-          </div>
-          <p>Characters decide what happens next.</p>
-          <a id="queue-shortcut" class="queue-shortcut" href="#suggestion-queue">View queue · loading...</a>
-        </div>
-      </section>
       <div class="room-layout">
+        <div class="live-toolbar">
+          <div class="show-actions">
+            <button id="suggestions-open" class="participate-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Make a suggestion <span aria-hidden="true">↗</span></button>
+            <p id="signup-offer" class="signup-offer" hidden>New here? Get <strong>2 free credits</strong> when you create an account. Use them toward a story suggestion. Emails with + before @ are not eligible. <a href="#account-heading">Create an account</a></p>
+            <div id="wallet-shortcut" class="wallet-shortcut" hidden>
+              <p aria-live="polite" aria-atomic="true"><strong id="wallet-shortcut-count">—</strong> <span id="wallet-shortcut-label">credits available</span></p>
+              <button id="wallet-add" class="primary" type="button" aria-haspopup="dialog" aria-controls="wallet-drawer" disabled>Add credits</button>
+            </div>
+            <div class="toolbar-links">
+              <a id="queue-shortcut" class="queue-shortcut" href="#suggestion-queue">View queue · loading...</a>
+              <div class="share-room">
+                <button id="share-room" type="button" hidden>Share the room</button>
+                <p id="share-status" role="status"></p>
+                <label id="share-link-label" hidden>Room link
+                  <input id="share-link" type="text" readonly />
+                </label>
+              </div>
+            </div>
+          </div>
+          <aside class="room-stats" aria-label="Live room statistics">
+            <dl>
+              <div>
+                <dt>Story elapsed</dt>
+                <dd id="stat-story-elapsed" title="Wall-clock time since the current episode started, including pauses">Unavailable</dd>
+              </div>
+              <div>
+                <dt>Viewing now</dt>
+                <dd id="stat-viewers" title="Active room connections; multiple tabs count separately">Unavailable</dd>
+              </div>
+              <div>
+                <dt>Contributors</dt>
+                <dd id="stat-contributors" title="Distinct people who submitted a local suggestion">Unavailable</dd>
+              </div>
+            </dl>
+          </aside>
+        </div>
         <section id="live-room" class="room-stage" aria-labelledby="live-room-heading" tabindex="-1">
           <div class="stage-heading">
             <div>
-              <p class="section-number">01 / WATCH</p>
               <h2 id="live-room-heading">Inside the room</h2>
             </div>
             <div class="live-meta">
               <p id="status" role="status" data-state="connecting">Connecting</p>
               <p id="simulation-state">Simulation status unavailable.</p>
+              <button id="room-focus" type="button" aria-pressed="false" title="Expand the room and move history below" hidden>Expand room</button>
+              <button id="room-fullscreen" type="button" aria-controls="live-room" hidden>Full screen</button>
             </div>
           </div>
+          <p id="fullscreen-status" class="fullscreen-status" role="status"></p>
           <div class="stage-frame">
             <div id="room"></div>
             <div id="room-placeholder" class="room-placeholder" role="status">
@@ -77,7 +99,10 @@
               <span>Public feed</span>
             </div>
             <p id="history-status" role="status">Waiting for the room...</p>
-            <ol id="history-list" aria-label="Public episode events" tabindex="0"></ol>
+            <div class="history-list-wrap">
+              <ol id="history-list" aria-label="Public episode events; scroll for earlier events" tabindex="0"></ol>
+              <button id="history-return-live" type="button" aria-controls="history-list" hidden>Back to live</button>
+            </div>
           </div>
           <section class="recap" aria-labelledby="recap-heading">
             <h2 id="recap-heading">The story so far</h2>
@@ -112,6 +137,14 @@
           </div>
         </section>
       </div>
+      <section class="show-intro" aria-labelledby="show-heading">
+        <div>
+          <p class="show-label">A shared world, in real time</p>
+          <h2 id="show-heading">Five lives.<br />One unfolding story.</h2>
+          <p class="show-description">Meet five characters sharing a room. Watch what happens, catch up on the story, and make a suggestion of your own.</p>
+          <p class="show-description">Characters decide what happens next.</p>
+        </div>
+      </section>
       <section id="suggestion-queue" class="suggestion-queue public-queue" aria-labelledby="suggestion-queue-heading" tabindex="-1">
         <div class="queue-heading">
           <h2 id="suggestion-queue-heading">Coming up in the room</h2>
@@ -126,22 +159,6 @@
           <ul id="suggestion-follow-through" aria-label="Recent suggestion response status"></ul>
         </details>
       </section>
-      <aside class="room-stats" aria-label="Live room statistics">
-        <dl>
-          <div>
-            <dt>Simulation uptime</dt>
-            <dd id="stat-uptime" title="Time since the local simulation worker started">Unavailable</dd>
-          </div>
-          <div>
-            <dt>Viewing now</dt>
-            <dd id="stat-viewers" title="Active room connections; multiple tabs count separately">Unavailable</dd>
-          </div>
-          <div>
-            <dt>Contributors</dt>
-            <dd id="stat-contributors" title="Distinct people who submitted a local suggestion">Unavailable</dd>
-          </div>
-        </dl>
-      </aside>
       <section class="cast" aria-labelledby="cast-heading">
         <p class="section-number">02 / THE PEOPLE</p>
         <h2 id="cast-heading">Meet the cast</h2>
@@ -159,7 +176,7 @@
           <button id="suggestions-close" type="button" autofocus>Close</button>
         </div>
         <p class="suggestions-intro">Suggest a small event for the room. If approved, it joins the public queue; the characters decide how to respond.</p>
-        <p id="suggestions-account-prompt">Sign in to send a suggestion. <a id="suggestions-account-link" href="#account-heading">Go to your account</a>.</p>
+        <p id="suggestions-account-prompt">New here? Create an account and get 2 free credits to use toward suggestions. Emails with + before @ are not eligible. <a id="suggestions-account-link" href="#account-heading">Create an account or sign in</a>.</p>
         <section id="root-suggestion" hidden aria-label="Administrator story suggestion">
           <form id="root-form" tabindex="-1">
             <label for="root-text">Your story suggestion</label>
@@ -259,6 +276,7 @@
           <p class="section-number">03 / PARTICIPATE</p>
           <h2 id="account-heading" tabindex="-1">Spectator account</h2>
           <div id="account-guest">
+            <p>Create an account and get 2 free credits for suggestions. Emails with + before @ are not eligible.</p>
             <form id="account-form">
               <label>
                 Email
@@ -315,6 +333,7 @@
         <p id="root-diagnostics-status" role="status">Waiting for diagnostics...</p>
         <ol id="root-diagnostics-list" aria-label="Recent root diagnostics"></ol>
       </section>
+      <p id="suggestion-feedback" class="suggestion-feedback" role="status" aria-atomic="true" hidden></p>
     </main>
     <script type="module" src="/src/live.ts"></script>
   </body>

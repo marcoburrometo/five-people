@@ -3,6 +3,7 @@ import {
   FirestoreCreditLedger,
   FirestoreSimulationRepository,
   FirestoreWallet,
+  INITIAL_SPECTATOR_CREDITS,
   initializeFirebaseAdmin,
   initializeFirebaseAdminAuth,
 } from '@five-people/database';
@@ -15,6 +16,7 @@ import { createAccountApi } from './account-api.ts';
 import { EventFanout } from './event-fanout.ts';
 import { initializeEventStream } from './event-stream.ts';
 import { createGeminiBudget, createLiveProvider } from './provider.ts';
+import { createInitialGrantEligibility } from './registration-grant.ts';
 import { LiveRoom } from './room.ts';
 import { createRoomStatsApi } from './room-stats.ts';
 import {
@@ -71,7 +73,11 @@ const localRootSettings = {
 assertLocalRootEnvironment(localRootSettings);
 const settings = createLiveProvider(process.env, fetch, undefined, clock);
 const firestore = initializeFirebaseAdmin(projectId);
-const credits = new FirestoreCreditLedger(firestore);
+const auth = initializeFirebaseAdminAuth(projectId);
+const credits = new FirestoreCreditLedger(firestore, {
+  initialGrant: INITIAL_SPECTATOR_CREDITS,
+  initialGrantEligible: createInitialGrantEligibility(auth),
+});
 const repository = new FirestoreSimulationRepository(firestore, {
   enforceCurrentEpisode: true,
   requireViewers: true,
@@ -97,7 +103,6 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, {
   rawBody: true,
 });
 app.useBodyParser('json', { limit: '16kb' });
-const auth = initializeFirebaseAdminAuth(projectId);
 const paymentSettings = stripeWalletSettings(process.env);
 const moderationModel =
   process.env.SUGGESTION_MODERATION_MODEL?.trim() ||

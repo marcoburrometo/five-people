@@ -25,7 +25,8 @@ semantics, even while paused.
 
 Pause stops simulation work, not the API or elapsed wall clock. UTC episode
 rollover still applies; a long pause may therefore resume in a new daily
-episode. The statistics bar reports process uptime, not active simulation time.
+episode. The statistics bar now reports elapsed episode wall-clock time,
+including pauses, rather than active simulation time or process uptime.
 The controls are local-only and require the existing verified root claim.
 Older worker versions that do not honor this control cannot safely run
 alongside the new worker.

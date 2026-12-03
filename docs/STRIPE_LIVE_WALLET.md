@@ -88,8 +88,12 @@ Automated tests use fake Stripe clients, including the live-shaped fixtures.
   offer. Existing `one` IDs and purchased quotes remain valid.
 - Hosted Checkout, inclusive EUR quotes, signed raw-body webhooks, immutable
   user/offer/amount/currency binding and once-only fulfillment.
-- Zero initial live balance and separate `liveWallet*` collections. Existing
+- Two free credits for eligible newly created credit accounts; email addresses
+  with `+` before `@` are not eligible. Separate `liveWallet*`
+  collections. Existing live credit accounts are unchanged; existing Firebase
+  users without a live credit account receive the grant on first use if eligible. Existing
   `accounts` and test payment records are never migrated implicitly.
+  See [ADR 0030](adr/0030-registration-credit-grant.md).
 - Authenticated spectator suggestions: moderation before reservation, spend
   on introduction, release if cancelled or undeliverable. No expiry of waiting
   suggestions, no promise of a character response or a visual outcome.
@@ -188,7 +192,7 @@ off initially. Startup rejects incomplete live configuration; leave
 | `STRIPE_LIVE_TOPUP_PACKS` | `[{"id":"one","credits":1,"amount":200},{"id":"two","credits":2,"amount":400},{"id":"five","credits":5,"amount":900},{"id":"ten","credits":10,"amount":1600}]` |
 | `SUGGESTION_CREDIT_COST` | Cost per suggestion: `1` credit |
 | `STRIPE_LIVE_TAX_CODE` | Advisor-approved Stripe product tax code, not a guessed value |
-| `LIVE_WEB_ORIGIN` | `https://five-people-ai.web.app` |
+| `LIVE_WEB_ORIGIN` | `https://five-people.live` |
 | `LIVE_TERMS_URL`, `LIVE_PRIVACY_URL`, `LIVE_SUPPORT_URL` | Published final HTTPS documents/contact page, never the incomplete drafts |
 | `SUGGESTION_MODERATION_MODEL` | Explicit production Gemini moderation model matching the configured simulation model |
 

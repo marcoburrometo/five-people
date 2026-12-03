@@ -17,7 +17,7 @@ function service() {
   const values = {
     NODE_ENV: 'production',
     GOOGLE_CLOUD_PROJECT: 'five-people-ai',
-    LIVE_WEB_ORIGIN: 'https://five-people-ai.web.app',
+    LIVE_WEB_ORIGIN: 'https://five-people.live',
     LIVE_SINGLE_INSTANCE_CONFIRMED: 'true',
     LIVE_AI_PROVIDER: 'gemini',
     STRIPE_TEST_ENABLED: 'false',
@@ -102,6 +102,7 @@ test('deploy verifies, builds, deploys API and checks it before Hosting', async 
   );
   const health = calls.findIndex((call) => call.command === 'checkApi');
   const hosting = calls.findIndex((call) => call.args.includes('hosting'));
+  assert.equal(calls[health].args[1], 'https://five-people.live');
   assert.ok(cloudBuild > 0 && cloudBuild < cloudRun);
   assert.ok(cloudRun < health && health < hosting);
   assert.ok(calls.some((call) => call.args[0] === 'test:emulator'));
@@ -220,6 +221,19 @@ test('deploy stops before mutation for wrong project or unsafe Cloud Run setting
   const h = harness({ service: unsafe });
   await assert.rejects(deploy(h.options), /runtime settings/);
   assert.equal(h.calls.length, 1);
+});
+
+test('deploy rejects the previous web origin before mutation', async () => {
+  const oldService = service();
+  const entries = oldService.spec.template.spec.containers[0].env;
+  entries.find((entry) => entry.name === 'LIVE_WEB_ORIGIN').value =
+    'https://five-people-ai.web.app';
+  const { calls, options } = harness({ service: oldService });
+  await assert.rejects(
+    deploy(options),
+    /Cloud Run configuration mismatch: LIVE_WEB_ORIGIN/,
+  );
+  assert.equal(calls.length, 1);
 });
 
 test('deploy stops on check failure and does not publish Hosting on API failure', async () => {

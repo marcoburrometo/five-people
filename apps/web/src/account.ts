@@ -26,9 +26,15 @@ function requiredElement<T extends HTMLElement>(id: string): T {
 export function initializeAccountUi() {
   const form = requiredElement<HTMLFormElement>('account-form');
   const guestPanel = requiredElement<HTMLElement>('account-guest');
+  const signupOffer = requiredElement<HTMLElement>('signup-offer');
   const suggestionAccountPrompt = requiredElement<HTMLElement>(
     'suggestions-account-prompt',
   );
+  const suggestionFeedback = requiredElement<HTMLElement>(
+    'suggestion-feedback',
+  );
+  const suggestionDrawer =
+    requiredElement<HTMLDialogElement>('suggestions-drawer');
   const signedInPanel = requiredElement<HTMLElement>('account-signed-in');
   const status = requiredElement<HTMLElement>('account-status');
   const identity = requiredElement<HTMLElement>('account-identity');
@@ -38,7 +44,32 @@ export function initializeAccountUi() {
       ? `${value.availableCredits} available · ${value.reservedCredits} reserved${value.creditDeficit ? ` · ${value.creditDeficit} credit deficit` : ''}`
       : 'Credit balance unavailable.';
   };
-  const setPaidSuggestionAccount = initializeWalletSuggestions(renderBalance);
+  const confirmedSuggestionIds = new Set<string>();
+  let suggestionFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
+  const setPaidSuggestionAccount = initializeWalletSuggestions(
+    renderBalance,
+    (id, suggestionStatus, message) => {
+      if (suggestionStatus === 'queued' || suggestionStatus === 'applied') {
+        if (!confirmedSuggestionIds.has(id)) {
+          confirmedSuggestionIds.add(id);
+          suggestionDrawer.close();
+        } else if (suggestionDrawer.open) {
+          return;
+        }
+      } else if (suggestionDrawer.open) {
+        return;
+      }
+      suggestionFeedback.textContent = message;
+      suggestionFeedback.hidden = false;
+      if (suggestionFeedbackTimer !== undefined)
+        clearTimeout(suggestionFeedbackTimer);
+      suggestionFeedbackTimer = setTimeout(() => {
+        suggestionFeedback.hidden = true;
+        suggestionFeedback.textContent = '';
+        suggestionFeedbackTimer = undefined;
+      }, 8000);
+    },
+  );
   const signOutButton = requiredElement<HTMLButtonElement>('sign-out');
   const rootControls = requiredElement<HTMLElement>('root-controls');
   const rootSuggestion = requiredElement<HTMLElement>('root-suggestion');
@@ -298,6 +329,7 @@ export function initializeAccountUi() {
 
   onAuthStateChanged(auth, (user) => {
     revision += 1;
+    signupOffer.hidden = Boolean(user);
     suggestionAccountPrompt.hidden = Boolean(user);
     void setPaidSuggestionAccount();
     stopDiagnostics();
