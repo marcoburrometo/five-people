@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { CreditBalanceSchema } from './credits.ts';
+import { objectAffordance, objectEffects } from './object-affordances.ts';
+
+export type { ObjectEffect } from './object-affordances.ts';
+export { isObjectInRange, objectAffordance } from './object-affordances.ts';
 
 export const ContractVersionSchema = z.literal(1);
 export const AgentIdSchema = z
@@ -236,6 +240,30 @@ const characterUpdates = <T extends z.ZodType<{ agentId: string }>>(item: T) =>
       'Character update IDs must be unique',
     );
 
+export const BackgroundInfluenceSchema = z
+  .object({
+    id: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[\w-]+$/),
+    past: z.string().min(1).max(400),
+    tendency: z.enum([
+      'distracted',
+      'guarded',
+      'driven',
+      'sociable',
+      'supportive',
+      'reflective',
+      'playful',
+      'confident',
+      'irritable',
+    ]),
+    strength: z.enum(['subtle', 'noticeable']),
+  })
+  .strict();
+export type BackgroundInfluence = z.infer<typeof BackgroundInfluenceSchema>;
+
 export const AgentPrivateStateSchema = z
   .object({
     goals: z.array(z.string().min(1).max(240)).max(20),
@@ -246,11 +274,25 @@ export const AgentPrivateStateSchema = z
           .object({
             recordedAt: z.string().datetime(),
             content: z.string().min(1).max(1000),
+            provenance: z
+              .enum([
+                'direct-observation',
+                'reported-speech',
+                'private-whisper',
+                'root-suggestion',
+                'authoritative-event',
+              ])
+              .optional(),
+            sourceSequence: z.number().int().nonnegative().optional(),
+            sourceEventId: z.string().min(1).max(128).optional(),
+            importance: z.number().int().min(0).max(100).optional(),
+            certainty: z.number().min(0).max(1).optional(),
           })
           .strict(),
       )
       .max(100),
     narrative: AgentNarrativeSchema.optional(),
+    backgroundInfluence: BackgroundInfluenceSchema.optional(),
   })
   .strict();
 
@@ -266,6 +308,7 @@ export const AgentStateSchema = z
   .strict();
 
 export const MapObjectKindSchema = z.enum([
+  'power-switch',
   'chair',
   'armchair',
   'sofa',
@@ -806,6 +849,20 @@ export function createActionCommandSchema(world: WorldState) {
         path: ['action', 'objectId'],
       });
     }
+    if (
+      action.type === 'USE_OBJECT' &&
+      world.environment?.lighting === 'outage' &&
+      world.objects.some(
+        (object) =>
+          object.id === action.objectId &&
+          objectAffordance(object.kind).requiresPower,
+      )
+    )
+      context.addIssue({
+        code: 'custom',
+        message: 'Object requires power; restore it using a power-switch first',
+        path: ['action', 'objectId'],
+      });
   });
 }
 
@@ -823,22 +880,23 @@ const EventMetadataSchema = z
   })
   .strict();
 
+export const StoredSuggestionTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine(
+    (value) =>
+      [...value].every((character) => {
+        const code = character.charCodeAt(0);
+        return code >= 32 && code !== 127;
+      }),
+    'Control characters are not allowed',
+  );
 export const RootInterventionRequestSchema = z
   .object({
     idempotencyKey: z.uuid(),
-    text: z
-      .string()
-      .trim()
-      .min(1)
-      .max(120)
-      .refine(
-        (value) =>
-          [...value].every((character) => {
-            const code = character.charCodeAt(0);
-            return code >= 32 && code !== 127;
-          }),
-        'Control characters are not allowed',
-      ),
+    text: StoredSuggestionTextSchema.max(120),
   })
   .strict();
 
@@ -942,7 +1000,7 @@ export const PublicSuggestionQueueSchema = z
         z
           .object({
             sequence: z.number().int().positive(),
-            text: RootInterventionRequestSchema.shape.text,
+            text: StoredSuggestionTextSchema,
           })
           .strict(),
       )
@@ -953,7 +1011,7 @@ export const PublicSuggestionQueueSchema = z
         z
           .object({
             sequence: z.number().int().positive().optional(),
-            text: RootInterventionRequestSchema.shape.text.optional(),
+            text: StoredSuggestionTextSchema.optional(),
             initialEpisodeId: z.string().min(1).max(128).optional(),
             legacyEpisodeId: z.string().min(1).max(128).optional(),
             status: z.enum([
@@ -975,6 +1033,15 @@ export const PublicSuggestionQueueSchema = z
               ])
               .optional(),
             retryAt: z.string().datetime().optional(),
+            physicalResponse: z
+              .object({
+                episodeId: z.string().min(1).max(128),
+                eventId: z.string().min(1).max(128),
+                sequence: z.number().int().positive(),
+                changeCount: z.number().int().min(1).max(5),
+              })
+              .strict()
+              .optional(),
             response: z
               .object({
                 episodeId: z.string().min(1).max(128),
@@ -1019,7 +1086,10 @@ export const WorldEventSchema = z.discriminatedUnion('type', [
   EventMetadataSchema.extend({
     type: z.literal('root.intervention'),
     payload: z
-      .object({ text: RootInterventionRequestSchema.shape.text })
+      .object({
+        text: StoredSuggestionTextSchema,
+        memoryVersion: z.literal(1).optional(),
+      })
       .strict(),
   }),
   EventMetadataSchema.extend({
@@ -1027,9 +1097,17 @@ export const WorldEventSchema = z.discriminatedUnion('type', [
     payload: z
       .object({
         change: SceneChangeSchema,
+        changes: z.array(SceneChangeSchema).min(2).max(5).optional(),
+        memoryVersion: z.literal(1).optional(),
         characterUpdates: characterUpdates(CharacterUpdateSchema),
       })
-      .strict(),
+      .strict()
+      .refine(
+        (payload) =>
+          !payload.changes ||
+          JSON.stringify(payload.changes[0]) === JSON.stringify(payload.change),
+        'Scene plan must start with its primary change',
+      ),
   }),
   EventMetadataSchema.extend({
     type: z.literal('action.applied'),
@@ -1038,9 +1116,18 @@ export const WorldEventSchema = z.discriminatedUnion('type', [
         agentId: AgentIdSchema,
         action: AgentActionSchema,
         recordMemories: z.literal(true).optional(),
+        memoryVersion: z.literal(1).optional(),
+        environment: EnvironmentSchema.optional(),
+        objectEffect: z.enum(objectEffects).optional(),
         characterUpdates: characterUpdates(CharacterUpdateSchema).optional(),
       })
-      .strict(),
+      .strict()
+      .refine(
+        (payload) =>
+          (!payload.environment && !payload.objectEffect) ||
+          payload.action.type === 'USE_OBJECT',
+        'Only object use can record object effects',
+      ),
   }),
   EventMetadataSchema.extend({
     type: z.literal('world.object_added'),
@@ -1112,18 +1199,23 @@ const PublicAgentActionSchema = z.discriminatedUnion('type', [
 export const PublicWorldEventSchema = z.discriminatedUnion('type', [
   EventMetadataSchema.extend({
     type: z.literal('root.intervention'),
-    payload: z
-      .object({ text: RootInterventionRequestSchema.shape.text.optional() })
-      .strict(),
+    payload: z.object({ text: StoredSuggestionTextSchema.optional() }).strict(),
   }),
   EventMetadataSchema.extend({
     type: z.literal('world.context_changed'),
     payload: z
       .object({
         change: SceneChangeSchema,
+        changes: z.array(SceneChangeSchema).min(2).max(5).optional(),
         characterUpdates: characterUpdates(PublicCharacterUpdateSchema),
       })
-      .strict(),
+      .strict()
+      .refine(
+        (payload) =>
+          !payload.changes ||
+          JSON.stringify(payload.changes[0]) === JSON.stringify(payload.change),
+        'Scene plan must start with its primary change',
+      ),
   }),
   EventMetadataSchema.extend({
     type: z.literal('action.applied'),
@@ -1131,11 +1223,19 @@ export const PublicWorldEventSchema = z.discriminatedUnion('type', [
       .object({
         agentId: AgentIdSchema,
         action: PublicAgentActionSchema,
+        environment: EnvironmentSchema.optional(),
+        objectEffect: z.enum(objectEffects).optional(),
         characterUpdates: characterUpdates(
           PublicCharacterUpdateSchema,
         ).optional(),
       })
-      .strict(),
+      .strict()
+      .refine(
+        (payload) =>
+          (!payload.environment && !payload.objectEffect) ||
+          payload.action.type === 'USE_OBJECT',
+        'Only object use can record object effects',
+      ),
   }),
   EventMetadataSchema.extend({
     type: z.literal('agent.action_hidden'),
@@ -1277,6 +1377,9 @@ export function toPublicWorldEvent(event: WorldEvent): PublicWorldEvent {
       ...validatedEvent,
       payload: {
         change: validatedEvent.payload.change,
+        ...(validatedEvent.payload.changes
+          ? { changes: validatedEvent.payload.changes }
+          : {}),
         characterUpdates: validatedEvent.payload.characterUpdates.map(
           ({ agentId, dynamics }) => ({
             agentId,
@@ -1312,12 +1415,15 @@ export function toPublicWorldEvent(event: WorldEvent): PublicWorldEvent {
     });
   }
   if (validatedEvent.type === 'action.applied') {
-    const { agentId, action, characterUpdates } = validatedEvent.payload;
+    const { agentId, action, characterUpdates, environment, objectEffect } =
+      validatedEvent.payload;
     return PublicWorldEventSchema.parse({
       ...validatedEvent,
       payload: {
         agentId,
         action,
+        ...(environment ? { environment } : {}),
+        ...(objectEffect ? { objectEffect } : {}),
         ...(characterUpdates
           ? {
               characterUpdates: characterUpdates.map(

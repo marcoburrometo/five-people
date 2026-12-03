@@ -33,6 +33,51 @@ const event = (
   payload,
 });
 
+test('scene context and history consume every compound change and recorded object repairs', () => {
+  const context = new LiveSceneContext({
+    objects: [],
+    environment: {
+      weather: 'clear',
+      lighting: 'normal',
+      fire: null,
+      smoke: false,
+    },
+  });
+  const blackout = { type: 'lighting', lighting: 'outage' };
+  const dog = {
+    type: 'add-object',
+    object: { id: 'dog', kind: 'dog', position: { x: 1, y: 1 } },
+  };
+  const compound = event(1, 'world.context_changed', {
+    change: blackout,
+    changes: [blackout, dog],
+    characterUpdates: [],
+  });
+  context.add(compound, true);
+  assert.deepEqual(context.view().conditions, ['Power outage', 'Dog present']);
+  assert.match(
+    describePublicEvent(compound, new Map()),
+    /lights went out.*dog entered/,
+  );
+  const repair = event(2, 'action.applied', {
+    agentId: 'mara',
+    action: { type: 'USE_OBJECT', objectId: 'breaker' },
+    objectEffect: 'restore-power',
+    environment: {
+      weather: 'clear',
+      lighting: 'normal',
+      fire: null,
+      smoke: false,
+    },
+  });
+  context.add(repair, true);
+  assert.deepEqual(context.view().conditions, ['Dog present']);
+  assert.match(
+    describePublicEvent(repair, new Map([['mara', 'Mara']])),
+    /Mara restored the power/,
+  );
+});
+
 test('history resumes without duplicates and rejects gaps or another episode', () => {
   const cursor = new PublicEventCursor('episode-one');
   assert.equal(cursor.accept(event(1)), true);

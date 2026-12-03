@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@five-people/contracts": "workspace:*"
+    "@five-people/contracts": "workspace:*",
+    "@five-people/world-engine": "workspace:*"
   }
 }

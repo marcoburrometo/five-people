@@ -73,6 +73,15 @@ function fakeFireAction(context: AgentContext): AgentAction {
   const { position } = context.self;
   const distance = (point: { x: number; y: number }) =>
     Math.abs(point.x - fire.x) + Math.abs(point.y - fire.y);
+  const extinguisher = context.objects.find(
+    (object) =>
+      object.kind === 'extinguisher' &&
+      Math.abs(object.position.x - position.x) +
+        Math.abs(object.position.y - position.y) <=
+        3,
+  );
+  if (extinguisher && distance(position) <= 3)
+    return { type: 'USE_OBJECT', objectId: extinguisher.id };
   if (distance(position) <= 3) {
     const destinations = [
       { x: position.x - 1, y: position.y },
@@ -102,6 +111,65 @@ function fakeFireAction(context: AgentContext): AgentAction {
   return context.sequence % 2 === 0
     ? { type: 'SPEAK', text: 'We should move away from the fire.' }
     : { type: 'REACT', reaction: 'surprised' };
+}
+
+function fakeBackgroundAction(context: AgentContext): AgentAction {
+  const influence = context.decisionGuidance?.backgroundInfluence;
+  if (!influence) throw new Error('Background influence is missing');
+  const use = (effect: string): AgentAction | undefined => {
+    const object = context.objectAffordances?.find(
+      (candidate) =>
+        candidate.effect === effect &&
+        candidate.actions.includes('USE_OBJECT') &&
+        !context.decisionGuidance?.repeatedActions.some(
+          (repeated) =>
+            repeated.actionType === 'USE_OBJECT' &&
+            repeated.target === candidate.objectId &&
+            repeated.count > 1,
+        ),
+    );
+    return object
+      ? { type: 'USE_OBJECT', objectId: object.objectId }
+      : undefined;
+  };
+  switch (influence.tendency) {
+    case 'distracted':
+      return context.sequence % 2 === 0
+        ? { type: 'WAIT', seconds: 5 }
+        : { type: 'SPEAK', text: 'Sorry, could you repeat that last part?' };
+    case 'guarded':
+      return {
+        type: 'SPEAK',
+        text: 'Can we check the details before agreeing?',
+      };
+    case 'driven':
+      return (
+        use('focus') ?? {
+          type: 'SPEAK',
+          text: 'I would rather tackle one concrete task at a time.',
+        }
+      );
+    case 'sociable':
+      return { type: 'SPEAK', text: 'Anyone feel like talking for a minute?' };
+    case 'supportive':
+      return { type: 'SPEAK', text: 'Does anyone need a hand?' };
+    case 'reflective':
+      return use('relax') ?? { type: 'WAIT', seconds: 5 };
+    case 'playful':
+      return (
+        use('entertain') ?? {
+          type: 'SPEAK',
+          text: 'Any votes for a tiny break before the next spreadsheet?',
+        }
+      );
+    case 'confident':
+      return { type: 'REACT', reaction: 'happy' };
+    case 'irritable':
+      return {
+        type: 'SPEAK',
+        text: 'Give me a moment to collect my thoughts.',
+      };
+  }
 }
 
 export function createLiveProvider(
@@ -142,10 +210,17 @@ export function createLiveProvider(
           action: context.environment?.fire
             ? fakeFireAction(context)
             : context.environment?.lighting === 'outage'
-              ? {
-                  type: 'SPEAK',
-                  text: 'The lights are out. Let us stay together.',
-                }
+              ? (() => {
+                  const breaker = context.objects.find(
+                    (object) => object.kind === 'power-switch',
+                  );
+                  return breaker
+                    ? { type: 'USE_OBJECT' as const, objectId: breaker.id }
+                    : {
+                        type: 'SPEAK' as const,
+                        text: 'The lights are out. We need to find the power switch.',
+                      };
+                })()
               : context.self.private.memories
                     .at(-1)
                     ?.content.startsWith(ROOT_SUGGESTION_PREFIX)
@@ -167,18 +242,20 @@ export function createLiveProvider(
                           text: 'I heard the suggestion, and I’ll respond on my own terms.',
                         };
                   })()
-                : context.sequence % 3 === 0
-                  ? {
-                      type: 'MOVE_TO',
-                      position: {
-                        x: context.self.position.x,
-                        y: context.self.position.y === 1 ? 2 : 1,
+                : context.decisionGuidance?.backgroundInfluence
+                  ? fakeBackgroundAction(context)
+                  : context.sequence % 3 === 0
+                    ? {
+                        type: 'MOVE_TO',
+                        position: {
+                          x: context.self.position.x,
+                          y: context.self.position.y === 1 ? 2 : 1,
+                        },
+                      }
+                    : {
+                        type: 'SPEAK',
+                        text: lines[context.sequence % lines.length],
                       },
-                    }
-                  : {
-                      type: 'SPEAK',
-                      text: lines[context.sequence % lines.length],
-                    },
         },
         usage: { inputTokens: 0, outputTokens: 0 },
       })),

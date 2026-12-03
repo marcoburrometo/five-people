@@ -53,12 +53,19 @@ whispers. Its output is validated against current world rules, and unsupported
 or failed requests are reported in root diagnostics. Agents perceive the
 resulting environment; snapshots and event replay reconstruct it without an
 LLM. Existing episodes without an environment use the default clear, lit room.
-Each trigger currently applies at most one change, so a compound suggestion
-may be only partially represented. Effects persist until another supported
+Each root trigger can apply up to five physical consequences atomically in one
+ordered event, including its durable job association. The full plan is
+validated before any consequence is committed; invalid or stale plans retry
+without partial effects. Social consequences remain pending separately, with
+the physical event reference persisted and projected in the suggestion queue.
+Effects persist until another supported
 change clears them or the episode restarts. The offline fake director recognizes
 simple fire, blackout, weather and a limited vocabulary of scene entities; it
 does not interpret arbitrary text.
-Public conversation signals are rate-limited to one per 30 seconds; later
+Public conversation signals can propose only optional object additions, never
+establish that a repair, extinguishing or weather change occurred. Such novelty
+is sampled separately; authoritative object effects are not. Signals are
+rate-limited to one per 30 seconds; later
 signals in that interval are not queued. Root diagnostics are process-local.
 See [ADR 0017](adr/0017-authoritative-scene-context.md).
 
@@ -71,12 +78,26 @@ reinterpreted. The catalog includes birds, rabbits, passive children/workers,
 bicycles, cacti, plant variants, decorative furniture, appliances, electronics,
 exercise equipment and instruments. Inanimate objects support USE_OBJECT within
 three tiles; seating objects support SIT and beds/sofas/couches support SLEEP.
+Decision contexts list typed object affordances and interaction range.
+Using a `power-switch` during an outage restores lighting immediately in the
+committed action; using an extinguisher clears fire and smoke only when the
+actor can reach the fire. Other useful object families have bounded condition
+effects: refreshments reduce rest urgency, entertainment reduces connection
+urgency and improves mood, exercise improves mood with a small fatigue cost,
+work reduces arousal, and relaxation reduces rest urgency and arousal.
+These are abstract interactions, not inventories or detailed appliance
+simulations. Unmodeled props retain generic interaction. Electrical appliances
+require normal lighting/power. Action events record environment and condition
+outcomes; both the renderer and replay consume those outcomes. Historical
+generic uses are not reinterpreted with new condition effects.
 Suggestions are limited to 120 characters. Compound suggestions may commit up
 to five grounded scene changes; character reactions remain separate bounded
 social follow-through jobs. Each episode allows
 at most 24 intervention-created extra objects. Rare scene signals may trigger
 one supported extra change, with seeded deterministic replay and no model calls
 during rendering or replay. See [ADR 0019](adr/0019-visible-scene-entities.md).
+The limit applies to new submissions, not historical stored jobs, events or
+spoken signals, which retain their 500-character compatibility.
 
 The `@five-people/world-engine` package provides a pure `reduceWorld` transition
 for validated actions, including map bounds, occupied positions and nearby object
@@ -127,9 +148,42 @@ provider-side spending cap. Never deploy it as a production financial control.
 
 Async action events mark observation recording. Nearby agents remember public
 actions, while only sender and recipient remember whispers; replay reproduces
-the memories and older events retain their original semantics. Memory is bounded
-to the most recent 100 entries; the oldest memories are omitted from a decision
-context when necessary to fit its configured input budget. Public projections omit the recording marker and
+the memories and older events retain their original semantics. New events use
+`memoryVersion: 1`: private observations include source event/sequence,
+provenance and importance. Committed effects have confirmed evidence; speech
+and whispers remain unverified claims. Scene observations record only nearby
+object changes plus shared environmental changes. Compound observations use
+the single final event sequence. Old events keep their original memory shape.
+Memory is bounded to 100 stored entries; decision contexts rank relevant,
+important and recent memories within the configured input budget rather than
+discarding only the oldest. Own goals, authored traits, conditions and repeated
+own action patterns form advisory decision guidance, never another character's
+private profile or model reasoning. Narrow completed-effect guards reject
+English repair/extinguishing claims contradicted by the current world, without
+treating intentions, questions or reported claims as completed actions. These
+guards are deliberately not a general natural-language truth detector.
+
+New office worlds sample zero (25%), one (55%) or two (20%) characters for an
+optional private `backgroundInfluence`. Eighteen fictional past experiences mix
+opportunities, successes, tensions and disappointments, with several possible
+tendencies for each. Sampling uses an injected random source, or a seeded source
+keyed by episode ID by default; restarting or restoring an initial world cannot
+reroll it. The selected threads live in private checkpoints, not public profiles.
+Legacy private states without the field stay unchanged.
+
+An assigned thread enters only its owner's `decisionGuidance` in approximately
+25% of 16-world-event windows. Selection is deterministic for the same episode,
+agent, thread and window, independent of how often context is read. Inactive
+threads are withheld from provider context. Active ones suggest a subtle or
+noticeable tendency, not a required line, disclosure, numerical work penalty or
+guaranteed failure. They may change what the character chooses to do: pause,
+seek company, focus on a task or offer help. Safety, present evidence and needs
+take precedence. The live fake demonstrates these bounded choices without model
+calls; replay applies recorded actions without reactivating influences. Actual
+narrative quality with a live model still needs measurement.
+See [ADR 0031](adr/0031-episodic-backstory-influences.md).
+
+Public projections omit the recording marker and
 whisper contents. The underlying private event log must remain server-only.
 Firestore commits observation-marked events and all corresponding private
 agent states together, so private-agent reads remain consistent with the world.
@@ -156,3 +210,10 @@ estimated cost, and a transparent heuristic coherence score based on event
 sequence integrity, cast participation, goal-related dialogue, director-beat
 follow-through, and response to the audience intervention. These are experiment
 signals, not a qualitative or production-readiness guarantee.
+
+The report also includes keyword-detectable physical claims checked against earlier committed effects,
+requested-object completion, exact normalized dialogue and action-pattern
+repetition, and replay equality. A null claim rate means there was no detectable
+claim, not perfect grounding. Seeded repeat-run regression tests compare actual
+events, usage and metrics. These offline fake-provider signals can reveal
+regressions but do not establish that one live model is better than another.

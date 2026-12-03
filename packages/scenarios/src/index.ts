@@ -1,5 +1,10 @@
 import type { WorldState } from '@five-people/contracts';
 import { WorldStateSchema } from '@five-people/contracts';
+import {
+  createKeyedRandom,
+  type RandomSource,
+} from '@five-people/world-engine';
+import { sampleBackstories } from './backstories.ts';
 
 export interface OfficeCharacter {
   id: string;
@@ -185,7 +190,13 @@ const officePositions = [
 export function createOfficeWorld(
   episodeId: string,
   updatedAt: string,
+  options?: { random?: RandomSource },
 ): WorldState {
+  const backgrounds = sampleBackstories(
+    officeScenario.cast.map(({ id }) => id),
+    options?.random ??
+      createKeyedRandom(JSON.stringify(['office-background-v1', episodeId])),
+  );
   return WorldStateSchema.parse({
     version: 1,
     episodeId,
@@ -205,6 +216,9 @@ export function createOfficeWorld(
           secrets: [character.secret],
           memories: [],
           narrative: character.narrative,
+          ...(backgrounds.has(character.id)
+            ? { backgroundInfluence: backgrounds.get(character.id) }
+            : {}),
         },
       };
     }),
@@ -216,8 +230,17 @@ export function createOfficeWorld(
       { id: 'desk-leah', kind: 'desk', position: { x: 14, y: 3 } },
       { id: 'meeting-table', kind: 'table', position: { x: 8, y: 7 } },
       { id: 'office-phone', kind: 'phone', position: { x: 15, y: 7 } },
-      { id: 'office-printer', kind: 'other', position: { x: 2, y: 7 } },
+      { id: 'office-printer', kind: 'printer', position: { x: 2, y: 7 } },
       { id: 'office-plant', kind: 'plant', position: { x: 5, y: 7 } },
+      { id: 'office-power', kind: 'power-switch', position: { x: 10, y: 0 } },
+      {
+        id: 'office-extinguisher',
+        kind: 'extinguisher',
+        position: { x: 0, y: 4 },
+      },
+      { id: 'office-coffee', kind: 'coffee-machine', position: { x: 0, y: 2 } },
+      { id: 'office-radio', kind: 'radio', position: { x: 16, y: 3 } },
+      { id: 'office-sofa', kind: 'sofa', position: { x: 12, y: 7 } },
     ],
   });
 }

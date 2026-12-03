@@ -3,12 +3,24 @@ import type {
   DecisionProvider,
   TokenUsage,
 } from '@five-people/ai-provider';
-import type { AgentAction, WorldState } from '@five-people/contracts';
+import type {
+  AgentAction,
+  AgentPrivateState,
+  BackgroundInfluence,
+  CharacterCondition,
+  Environment,
+  MapObject,
+  ObjectEffect,
+  Position,
+  WorldState,
+} from '@five-people/contracts';
 import {
   AgentActionSchema,
+  isObjectInRange,
   isSceneCharacterKind,
   isSittableObjectKind,
   isSleepableObjectKind,
+  objectAffordance,
   toPrivateSnapshot,
   toPublicSnapshot,
   WorldStateSchema,
@@ -20,6 +32,7 @@ import type {
   SimulationStepResult,
 } from '@five-people/world-engine';
 import {
+  createKeyedRandom,
   INTERACTION_RANGE,
   ROOT_SUGGESTION_PREFIX,
   reduceWorld,
@@ -29,11 +42,259 @@ import {
 const FALLBACK: AgentAction = { type: 'WAIT', seconds: 20 };
 const PERCEPTION_RADIUS = 5;
 
+export interface RepeatedActionGuidance {
+  actionType: string;
+  target?: string;
+  count: number;
+  latestSequence?: number;
+}
+
+export interface AgentDecisionGuidance {
+  goals: string[];
+  traits: string[];
+  condition?: CharacterCondition | undefined;
+  repeatedActions: RepeatedActionGuidance[];
+  backgroundInfluence?: BackgroundInfluence;
+}
+
+export type AgentAffordanceAction = 'USE_OBJECT' | 'SIT' | 'SLEEP';
+
+export interface AgentObjectAffordance {
+  objectId: string;
+  actions: AgentAffordanceAction[];
+  effect: ObjectEffect;
+  requiresPower: boolean;
+  inRange: boolean;
+}
+
+export interface AgentDecisionContext extends AgentContext {
+  decisionGuidance: AgentDecisionGuidance;
+  objectAffordances: AgentObjectAffordance[];
+}
+
+type PrivateMemory = AgentPrivateState['memories'][number];
+
+const MEMORY_PROVENANCE_WEIGHT: Record<
+  NonNullable<PrivateMemory['provenance']>,
+  number
+> = {
+  'direct-observation': 8,
+  'reported-speech': 0,
+  'private-whisper': 1,
+  'root-suggestion': 2,
+  'authoritative-event': 10,
+};
+
+function actionSignature(memory: PrivateMemory, selfId: string) {
+  try {
+    const parsed: unknown = JSON.parse(memory.content);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      !('agentId' in parsed) ||
+      parsed.agentId !== selfId ||
+      !('action' in parsed) ||
+      typeof parsed.action !== 'object' ||
+      parsed.action === null ||
+      !('type' in parsed.action) ||
+      typeof parsed.action.type !== 'string'
+    ) {
+      return undefined;
+    }
+    const action = parsed.action;
+    const target =
+      'objectId' in action && typeof action.objectId === 'string'
+        ? action.objectId
+        : 'targetAgentId' in action && typeof action.targetAgentId === 'string'
+          ? action.targetAgentId
+          : undefined;
+    return {
+      actionType: action.type as string,
+      ...(target ? { target } : {}),
+      ...(memory.sourceSequence === undefined
+        ? {}
+        : { latestSequence: memory.sourceSequence }),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function buildDecisionGuidance(
+  selfId: string,
+  privateState: AgentPrivateState,
+  condition: CharacterCondition | undefined,
+  backgroundInfluence: BackgroundInfluence | undefined,
+): AgentDecisionGuidance {
+  const recent = privateState.memories
+    .map((memory) => ({ memory, signature: actionSignature(memory, selfId) }))
+    .filter(
+      (
+        entry,
+      ): entry is {
+        memory: PrivateMemory;
+        signature: NonNullable<ReturnType<typeof actionSignature>>;
+      } => entry.signature !== undefined,
+    )
+    .slice(-20);
+  const repeated = new Map<
+    string,
+    RepeatedActionGuidance & { lastSeen: number }
+  >();
+  for (const [index, { signature }] of recent.entries()) {
+    const key = `${signature.actionType}\u0000${signature.target ?? ''}`;
+    const previous = repeated.get(key);
+    repeated.set(key, {
+      actionType: signature.actionType,
+      ...(signature.target ? { target: signature.target } : {}),
+      count: (previous?.count ?? 0) + 1,
+      ...(signature.latestSequence === undefined
+        ? previous?.latestSequence === undefined
+          ? {}
+          : { latestSequence: previous.latestSequence }
+        : { latestSequence: signature.latestSequence }),
+      lastSeen: index,
+    });
+  }
+  return {
+    goals: privateState.goals.slice(0, 5).map((goal) => goal.slice(0, 160)),
+    traits: (privateState.narrative?.traits ?? [])
+      .slice(0, 5)
+      .map((trait) => trait.slice(0, 120)),
+    ...(condition ? { condition } : {}),
+    ...(backgroundInfluence ? { backgroundInfluence } : {}),
+    repeatedActions: [...repeated.values()]
+      .filter((action) => action.count > 1)
+      .sort((left, right) => right.lastSeen - left.lastSeen)
+      .slice(0, 3)
+      .map(({ lastSeen: _lastSeen, ...action }) => action),
+  };
+}
+
+function buildObjectAffordances(
+  visibleObjects: MapObject[],
+  position: Position,
+  environment: Environment | undefined,
+): AgentObjectAffordance[] {
+  return visibleObjects
+    .filter((object) => !isSceneCharacterKind(object.kind))
+    .map((object) => {
+      const { effect, requiresPower } = objectAffordance(object.kind);
+      const actions: AgentAffordanceAction[] = [];
+      if (!(requiresPower && environment?.lighting === 'outage')) {
+        actions.push('USE_OBJECT');
+      }
+      if (isSittableObjectKind(object.kind)) actions.push('SIT');
+      if (isSleepableObjectKind(object.kind)) actions.push('SLEEP');
+      return {
+        objectId: object.id,
+        actions,
+        effect,
+        requiresPower,
+        inRange: isObjectInRange(position, object.position),
+      };
+    });
+}
+
+function memoryTerms(value: string): Set<string> {
+  return new Set(
+    value
+      .normalize('NFKC')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]{3,}/gu) ?? [],
+  );
+}
+
+function memoryRelevance(
+  memory: PrivateMemory,
+  index: number,
+  total: number,
+  goals: string[],
+  repeatedActions: RepeatedActionGuidance[],
+): number {
+  const content = memory.content.toLowerCase();
+  const contentTerms = memoryTerms(memory.content);
+  const goalTerms = new Set(goals.flatMap((goal) => [...memoryTerms(goal)]));
+  const overlap = [...goalTerms].filter((term) =>
+    contentTerms.has(term),
+  ).length;
+  const repeatedCue = repeatedActions.some(
+    (action) =>
+      content.includes(action.actionType.toLowerCase()) ||
+      (action.target && content.includes(action.target.toLowerCase())),
+  );
+  return (
+    (index + 1) * (20 / Math.max(total, 1)) +
+    (memory.importance ?? 0) * 0.5 +
+    Math.min(overlap, 3) * 15 +
+    (memory.certainty ?? 0) * 5 +
+    (memory.provenance ? MEMORY_PROVENANCE_WEIGHT[memory.provenance] : 0) +
+    (repeatedCue ? 5 : 0)
+  );
+}
+
+function selectRelevantMemories(
+  context: AgentDecisionContext,
+  maxInputTokens: number,
+): void {
+  const original = context.self.private.memories;
+  const recentSuggestion = original
+    .map((memory, index) => ({ memory, index }))
+    .reverse()
+    .find(({ memory }) => memory.content.startsWith(ROOT_SUGGESTION_PREFIX));
+  const baseSize = () => {
+    const memories = context.self.private.memories;
+    context.self.private.memories = [];
+    const size =
+      new TextEncoder().encode(JSON.stringify(JSON.stringify(context))).length +
+      4096;
+    context.self.private.memories = memories;
+    return size;
+  };
+  const size = () =>
+    new TextEncoder().encode(JSON.stringify(JSON.stringify(context))).length +
+    4096;
+  const budgetLeft = maxInputTokens - baseSize();
+  if (budgetLeft <= 0) {
+    context.self.private.memories = [];
+    return;
+  }
+  const selected = new Set<number>();
+  const ranked = original
+    .map((memory, index) => ({
+      memory,
+      index,
+      score:
+        memoryRelevance(
+          memory,
+          index,
+          original.length,
+          context.decisionGuidance.goals,
+          context.decisionGuidance.repeatedActions,
+        ) + (recentSuggestion?.index === index ? 1_000_000 : 0),
+    }))
+    .sort(
+      (left, right) => right.score - left.score || right.index - left.index,
+    );
+  context.self.private.memories = [];
+  for (const { memory, index } of ranked) {
+    context.self.private.memories = [...context.self.private.memories, memory];
+    if (size() <= maxInputTokens) {
+      selected.add(index);
+    } else {
+      context.self.private.memories.pop();
+    }
+  }
+  context.self.private.memories = original.filter((_, index) =>
+    selected.has(index),
+  );
+}
+
 export function buildAgentContext(
   world: WorldState,
   agentId: string,
   options?: { includeRootInterventions?: boolean },
-): AgentContext {
+): AgentDecisionContext {
   const publicWorld = toPublicSnapshot(world);
   const privateAgent = toPrivateSnapshot(world, agentId).agent;
   if (options?.includeRootInterventions === false) {
@@ -43,27 +304,47 @@ export function buildAgentContext(
   }
   const self = publicWorld.agents.find((agent) => agent.id === agentId);
   if (!self) throw new Error('Agent does not exist in this world');
+  const condition = self.condition
+    ? {
+        mood: self.condition.mood,
+        needs: self.condition.needs,
+        personality: self.condition.personality,
+      }
+    : undefined;
   const nearby = (position: { x: number; y: number }) =>
     Math.abs(position.x - self.position.x) +
       Math.abs(position.y - self.position.y) <=
     PERCEPTION_RADIUS;
+  const visibleObjects = publicWorld.objects.filter((object) =>
+    nearby(object.position),
+  );
+  const { backgroundInfluence, ...decisionPrivate } = privateAgent.private;
+  const backgroundActive =
+    backgroundInfluence !== undefined &&
+    createKeyedRandom(
+      JSON.stringify([
+        'background-activation-v1',
+        world.episodeId,
+        agentId,
+        backgroundInfluence.id,
+        Math.floor(world.sequence / 16),
+      ]),
+    ).next() < 0.25;
   return {
     episodeId: publicWorld.episodeId,
     sequence: publicWorld.sequence,
     map: publicWorld.map,
     self: {
       ...self,
-      ...(self.condition
-        ? {
-            condition: {
-              mood: self.condition.mood,
-              needs: self.condition.needs,
-              personality: self.condition.personality,
-            },
-          }
-        : {}),
-      private: privateAgent.private,
+      ...(condition ? { condition } : {}),
+      private: decisionPrivate,
     },
+    decisionGuidance: buildDecisionGuidance(
+      agentId,
+      privateAgent.private,
+      condition,
+      backgroundActive ? backgroundInfluence : undefined,
+    ),
     agents: publicWorld.agents
       .filter((agent) => agent.id !== agentId && nearby(agent.position))
       .map(({ id, name, position, status }) => ({
@@ -72,7 +353,12 @@ export function buildAgentContext(
         position,
         status,
       })),
-    objects: publicWorld.objects.filter((object) => nearby(object.position)),
+    objects: visibleObjects,
+    objectAffordances: buildObjectAffordances(
+      visibleObjects,
+      self.position,
+      publicWorld.environment,
+    ),
     ...(publicWorld.environment
       ? { environment: publicWorld.environment }
       : {}),
@@ -423,6 +709,60 @@ function repairAgentAction(
   }
 }
 
+const COMPLETED_POWER_CLAIM =
+  /\b(?:(?:(?:i|we|he|she|they|you)(?:\s+have|\s+has|'ve|'s)?|[\p{L}][\p{L}'-]*\s+(?:has|have))\s+(?:successfully\s+|just\s+|already\s+)?(?:fixed|repaired|restored)\s+(?:the\s+)?(?:power|electricity|lights)|(?:the\s+)?(?:power|electricity|lights)\s+(?:(?:is|are)\s+(?:back(?:\s+on)?|restored|fixed|repaired|working(?:\s+again)?)|(?:has|have)\s+been\s+(?:restored|fixed|repaired)))\b/gu;
+const COMPLETED_FIRE_CLAIM =
+  /\b(?:(?:(?:i|we|he|she|they|you)(?:\s+have|\s+has|'ve|'s)?|[\p{L}][\p{L}'-]*\s+(?:has|have))\s+(?:successfully\s+|just\s+|already\s+)?(?:extinguished\s+(?:the\s+)?fire|put\s+out\s+(?:the\s+)?fire|put\s+(?:the\s+)?fire\s+out)|(?:the\s+)?fire\s+(?:(?:is)\s+(?:out|extinguished)|has\s+been\s+(?:extinguished|put\s+out)))\b/gu;
+
+// Only completed, affirmative English claims are covered. This is a bounded
+// contradiction check, not a semantic truth detector or a world-change parser.
+function containsCompletedClaim(text: string, pattern: RegExp): boolean {
+  for (const sentence of text.split(/[.!;\n]+/u)) {
+    if (sentence.includes('?')) continue;
+    for (const match of sentence.matchAll(pattern)) {
+      const prefix = sentence.slice(0, match.index);
+      if (
+        /\b(?:if|unless|whether|when|once|suppose|imagine|wish|hope|maybe|perhaps|will|might|could|would|should|said|says|claimed|claims|heard|wonder|believe|think|thought)\b/u.test(
+          prefix,
+        ) ||
+        /\b(?:not|never|no|cannot|can't|didn't|haven't|hasn't|isn't|aren't|don't|doesn't)\b/u.test(
+          prefix,
+        ) ||
+        /["“”]/u.test(prefix) ||
+        /^(?:will|would|could|should|might)\b/u.test(match[0])
+      ) {
+        continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+function contradictedCompletedEffect(
+  world: WorldState,
+  text: string,
+): 'power-restored' | 'fire-extinguished' | undefined {
+  const speech = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[’‘]/gu, "'")
+    .replace(/[ \t]+/gu, ' ');
+  if (
+    world.environment?.lighting === 'outage' &&
+    containsCompletedClaim(speech, COMPLETED_POWER_CLAIM)
+  ) {
+    return 'power-restored';
+  }
+  if (
+    world.environment?.fire &&
+    containsCompletedClaim(speech, COMPLETED_FIRE_CLAIM)
+  ) {
+    return 'fire-extinguished';
+  }
+  return undefined;
+}
+
 export function validateAgentAction(
   world: WorldState,
   agentId: string,
@@ -453,6 +793,13 @@ export function validateAgentAction(
       })
     ) {
       return fallback('private-suggestion');
+    }
+    const contradictedEffect = contradictedCompletedEffect(world, action.text);
+    if (contradictedEffect) {
+      return fallback(
+        'invalid-action',
+        `SPEAK: completed ${contradictedEffect} claim contradicts current environment`,
+      );
     }
   }
   const repair = repairAgentAction(world, agentId, action);
@@ -518,19 +865,7 @@ export async function decideAgentAction(
   const contextSize = () =>
     new TextEncoder().encode(JSON.stringify(JSON.stringify(context))).length +
     4096;
-  const recentSuggestion = context.self.private.memories
-    .slice()
-    .reverse()
-    .find((memory) => memory.content.startsWith(ROOT_SUGGESTION_PREFIX));
-  while (
-    contextSize() > dependencies.budget.options.maxInputTokens &&
-    context.self.private.memories.length > 0
-  ) {
-    const removable = context.self.private.memories.findIndex(
-      (memory) => memory !== recentSuggestion,
-    );
-    context.self.private.memories.splice(removable < 0 ? 0 : removable, 1);
-  }
+  selectRelevantMemories(context, dependencies.budget.options.maxInputTokens);
   if (contextSize() > dependencies.budget.options.maxInputTokens) {
     return fallback('context-too-large');
   }

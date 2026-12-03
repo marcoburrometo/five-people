@@ -37,7 +37,7 @@ Beds, sofas and couches accept SLEEP. Living entities never accept object use.
 
 The fake director recognizes a small explicit vocabulary for additions and
 removals. Gemini remains subject to budget, timeout and grounding checks.
-Only one change per trigger is supported. Existing `other` objects retain their
+Root triggers support up to five atomic changes (see ADR 0030). Existing `other` objects retain their
 meaning: historic suggestions or dialogue are insufficient to safely infer
 their identity, so old generic objects are not silently reclassified.
 
@@ -59,7 +59,7 @@ for validation and bounded random placement.
 AI decisions become slightly less predictable by varying permitted dialogue,
 actions and response timing. A separate, rare cooldown prevents repeated
 unprompted additions from a character action. The director may translate an
-explicit or clearly grounded `sceneSignal` into one supported catalog change,
+explicit `sceneSignal` into one optional supported catalog addition,
 but it never adds arbitrary generated types or names. Fake providers remain
 deterministic; replay does not call a provider and never invents a new scene
 change. Gemini remains subject to budget, timeout, grounding and validation.
@@ -67,8 +67,13 @@ change. Gemini remains subject to budget, timeout, grounding and validation.
 ## Compound suggestions and input limit
 
 Suggestions are limited to 120 characters. A compound suggestion may request
-up to five grounded physical consequences; the worker validates and applies
-each consequence rather than choosing only the first match. If the same
+up to five grounded physical consequences; the worker validates the whole plan
+and commits all consequences in one event rather than choosing the first match
+or committing a partial prefix. If the same
 suggestion names a character reaction, the physical changes commit first and
 the original text becomes a separate awaited social follow-through for that
 character. Unsupported consequences are reported instead of silently invented.
+Physical progress is recorded durably and visible while social work is pending.
+More than five physical consequences are unsupported, never silently truncated.
+Only new submissions have the 120-character limit; historical data keeps its
+original 500-character limit.

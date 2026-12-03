@@ -141,6 +141,11 @@ export class LiveSceneContext {
       else if (event.payload.action.type !== 'WAIT') this.action = event;
     }
     if (!live) return;
+    if (event.type === 'action.applied' && event.payload.environment)
+      Object.assign(
+        this.environment,
+        structuredClone(event.payload.environment),
+      );
     if (event.type === 'world.weather_changed')
       this.environment.weather = event.payload.weather;
     if (event.type === 'world.object_added')
@@ -148,18 +153,19 @@ export class LiveSceneContext {
     if (event.type === 'world.object_removed')
       this.objects.delete(event.payload.objectId);
     if (event.type !== 'world.context_changed') return;
-    const change = event.payload.change;
-    if (change.type === 'fire') {
-      this.environment.fire = change.position;
-      this.environment.smoke = change.smoke;
-    } else if (change.type === 'lighting') {
-      this.environment.lighting = change.lighting;
-    } else if (change.type === 'weather') {
-      this.environment.weather = change.weather;
-    } else if (change.type === 'add-object') {
-      this.objects.set(change.object.id, change.object);
-    } else if (change.type === 'remove-object') {
-      this.objects.delete(change.objectId);
+    for (const change of event.payload.changes ?? [event.payload.change]) {
+      if (change.type === 'fire') {
+        this.environment.fire = change.position;
+        this.environment.smoke = change.smoke;
+      } else if (change.type === 'lighting') {
+        this.environment.lighting = change.lighting;
+      } else if (change.type === 'weather') {
+        this.environment.weather = change.weather;
+      } else if (change.type === 'add-object') {
+        this.objects.set(change.object.id, change.object);
+      } else if (change.type === 'remove-object') {
+        this.objects.delete(change.objectId);
+      }
     }
   }
 
@@ -217,6 +223,21 @@ export function describePublicEvent(
     case 'world.weather_changed':
       return `Weather changed to ${event.payload.weather}.`;
     case 'world.context_changed': {
+      if (event.payload.changes)
+        return event.payload.changes
+          .map((change) =>
+            describePublicEvent(
+              {
+                ...event,
+                payload: {
+                  change,
+                  characterUpdates: event.payload.characterUpdates,
+                },
+              },
+              names,
+            ),
+          )
+          .join(' ');
       const change = event.payload.change;
       switch (change.type) {
         case 'fire':
@@ -263,6 +284,16 @@ export function describePublicEvent(
         case 'SPEAK':
           return `${name}: ${action.text}`;
         case 'USE_OBJECT':
+          if (
+            event.payload.environment?.lighting === 'normal' &&
+            event.payload.objectEffect === 'restore-power'
+          )
+            return `${name} restored the power using ${action.objectId}.`;
+          if (
+            event.payload.environment?.fire === null &&
+            event.payload.objectEffect === 'extinguish-fire'
+          )
+            return `${name} extinguished the fire using ${action.objectId}.`;
           return `${name} used ${action.objectId}.`;
         case 'WAIT':
           return `${name} waited ${action.seconds} seconds.`;

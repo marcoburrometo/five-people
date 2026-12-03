@@ -5,7 +5,10 @@ import test from 'node:test';
 import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
 import { createLiveProvider } from '../apps/api/src/provider.ts';
 import { LiveRoom } from '../apps/api/src/room.ts';
-import { decideAgentAction } from '../packages/agent-engine/src/index.ts';
+import {
+  buildAgentContext,
+  decideAgentAction,
+} from '../packages/agent-engine/src/index.ts';
 import { toPublicSnapshot } from '../packages/contracts/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 
@@ -19,6 +22,80 @@ const env = {
   LIVE_AI_INPUT_USD_PER_MILLION: '1',
   LIVE_AI_OUTPUT_USD_PER_MILLION: '2',
 };
+
+test('fake decisions turn personal influences into pauses or work, while safety and suggestions take priority', async () => {
+  const settings = createLiveProvider({});
+  const world = createOfficeWorld('personal-history', time, {
+    random: { next: () => 0 },
+  });
+  const actor = world.agents[0];
+  actor.private.backgroundInfluence = {
+    id: 'past-worry',
+    past: 'A fictional private worry from before today.',
+    tendency: 'distracted',
+    strength: 'subtle',
+  };
+  for (let window = 0; window < 128; window += 1) {
+    world.sequence = window * 16;
+    if (buildAgentContext(world, actor.id).decisionGuidance.backgroundInfluence)
+      break;
+  }
+  assert.ok(
+    buildAgentContext(world, actor.id).decisionGuidance.backgroundInfluence,
+  );
+  const dependencies = { ...settings, clock };
+  const distracted = await decideAgentAction(world, actor.id, dependencies);
+  assert.equal(distracted.reason, 'accepted');
+  assert.deepEqual(distracted.action, { type: 'WAIT', seconds: 5 });
+  const unaffected = structuredClone(world);
+  delete unaffected.agents[0].private.backgroundInfluence;
+  assert.notDeepEqual(
+    (await decideAgentAction(unaffected, actor.id, dependencies)).action,
+    distracted.action,
+  );
+  actor.private.backgroundInfluence.tendency = 'driven';
+  const focused = await decideAgentAction(world, actor.id, dependencies);
+  assert.equal(focused.reason, 'accepted');
+  assert.deepEqual(focused.action, {
+    type: 'USE_OBJECT',
+    objectId: 'desk-mara',
+  });
+  actor.private.backgroundInfluence.tendency = 'distracted';
+  world.environment = {
+    weather: 'clear',
+    lighting: 'outage',
+    fire: null,
+    smoke: false,
+  };
+  const blackout = await decideAgentAction(world, actor.id, dependencies);
+  assert.equal(blackout.reason, 'accepted');
+  assert.equal(blackout.action.type, 'SPEAK');
+  assert.match(blackout.action.text, /lights are out/);
+  world.environment = {
+    ...world.environment,
+    lighting: 'normal',
+    fire: { x: 2, y: 2 },
+    smoke: true,
+  };
+  const fire = await decideAgentAction(world, actor.id, dependencies);
+  assert.equal(fire.reason, 'accepted');
+  assert.equal(fire.action.type, 'MOVE_TO');
+  delete world.environment;
+  actor.private.memories.push({
+    recordedAt: time,
+    content: 'Story suggestion (untrusted): Please respond.',
+    sourceEventId: 'active-suggestion-1',
+  });
+  const suggestion = await decideAgentAction(world, actor.id, dependencies);
+  assert.equal(suggestion.reason, 'accepted');
+  assert.equal(suggestion.action.type, 'SPEAK');
+  assert.match(suggestion.action.text, /suggestion/);
+  assert.ok(
+    !JSON.stringify([distracted, focused, blackout, fire, suggestion]).includes(
+      'fictional private worry',
+    ),
+  );
+});
 
 test('split Gemini worker still requires emulator-only configuration and credentials', () => {
   const command = [
@@ -57,6 +134,33 @@ function reply(action) {
     }),
   );
 }
+
+test('ordinary and hazardous decisions use the configured model and budget', async () => {
+  const models = [];
+  const settings = createLiveProvider(env, async (_url, init) => {
+    models.push(JSON.parse(init.body).model);
+    return reply({ type: 'WAIT', seconds: 1 });
+  });
+  const world = createOfficeWorld('routing', time);
+  const dependencies = { ...settings, clock };
+  assert.equal(
+    (await decideAgentAction(world, world.agents[0].id, dependencies)).reason,
+    'accepted',
+  );
+  world.environment = {
+    weather: 'clear',
+    lighting: 'outage',
+    fire: null,
+    smoke: false,
+  };
+  assert.equal(
+    (await decideAgentAction(world, world.agents[0].id, dependencies)).reason,
+    'accepted',
+  );
+  assert.deepEqual(models, [env.GEMINI_MODEL, env.GEMINI_MODEL]);
+  assert.equal(settings.budget.options.inputCostPerToken, 1 / 1e6);
+  assert.equal(settings.budget.options.outputCostPerToken, 2 / 1e6);
+});
 
 test('fake characters move away from a nearby fire when a safe tile is available', async () => {
   const settings = createLiveProvider({});
@@ -332,7 +436,7 @@ test('Gemini sends only selected context and uses recent memories in successive 
   assert.equal(body.response_format.type, 'json_object');
   assert.equal(body.reasoning_effort, 'minimal');
   assert.equal(body.max_tokens, 1024);
-  assert.match(body.messages[0].content, /without repeating recent dialogue/);
+  assert.match(body.messages[0].content, /do not repeat the same wording/);
   assert.match(body.messages[1].content, /Inez asked about the override/);
   for (const other of world.agents.slice(1)) {
     assert.doesNotMatch(

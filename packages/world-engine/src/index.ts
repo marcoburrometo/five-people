@@ -1,4 +1,6 @@
 import {
+  type AgentPrivateState,
+  AgentPrivateStateSchema,
   type CharacterDynamics,
   CharacterDynamicsSchema,
   type Environment,
@@ -8,8 +10,11 @@ import {
   isSleepableObjectKind,
   type MapObject,
   MapObjectKindSchema,
+  type ObjectEffect,
+  objectAffordance,
   type SceneChange,
   SceneChangeSchema,
+  WorldEventSchema,
 } from '@five-people/contracts';
 import { advanceCharacterDynamics } from './character-dynamics.ts';
 
@@ -31,19 +36,7 @@ export interface SimulationAgent {
   position: Position;
   status: AgentStatus;
   dynamics?: CharacterDynamics | undefined;
-  private: {
-    goals: string[];
-    secrets: string[];
-    memories: { recordedAt: string; content: string }[];
-    narrative?:
-      | {
-          traits: string[];
-          needs: string[];
-          thoughts: string[];
-          history: string;
-        }
-      | undefined;
-  };
+  private: AgentPrivateState;
 }
 
 export type ObjectKind = MapObject['kind'];
@@ -91,8 +84,13 @@ export interface ActionAppliedEvent {
   occurredAt: string;
   type: 'action.applied';
   payload: ActionCommand & {
-    recordMemories?: true;
-    characterUpdates?: { agentId: string; dynamics: CharacterDynamics }[];
+    recordMemories?: true | undefined;
+    memoryVersion?: 1 | undefined;
+    characterUpdates?:
+      | { agentId: string; dynamics: CharacterDynamics }[]
+      | undefined;
+    environment?: Environment | undefined;
+    objectEffect?: ObjectEffect | undefined;
   };
 }
 
@@ -105,7 +103,47 @@ export interface SceneChangedEvent {
   type: 'world.context_changed';
   payload: {
     change: SceneChange;
+    changes?: SceneChange[];
+    memoryVersion?: 1;
     characterUpdates: { agentId: string; dynamics: CharacterDynamics }[];
+  };
+}
+
+export function applySceneChanges(
+  world: SimulationWorld,
+  values: readonly SceneChange[],
+  occurredAt: Date,
+  eventId: string,
+  recordMemories = true,
+): { state: SimulationWorld; event: SceneChangedEvent } {
+  if (values.length < 1 || values.length > 5)
+    throw new RangeError('A scene plan requires one to five changes');
+  const changes = values.map((value) => SceneChangeSchema.parse(value));
+  let state = world;
+  let result: ReturnType<typeof applySceneChange> | undefined;
+  for (const change of changes) {
+    result = applySceneChange(state, change, occurredAt, eventId, false);
+    state = result.state;
+  }
+  if (!result) throw new Error('Empty scene plan');
+  const first = changes[0];
+  if (!first) throw new Error('Missing first scene change');
+  const event: SceneChangedEvent = {
+    ...result.event,
+    sequence: world.sequence + 1,
+    payload: {
+      ...result.event.payload,
+      change: first,
+      ...(changes.length > 1 ? { changes } : {}),
+      ...(recordMemories ? { memoryVersion: 1 } : {}),
+    },
+  };
+  const finalState = { ...state, sequence: event.sequence };
+  return {
+    state: recordMemories
+      ? recordSceneObservations(world, finalState, event)
+      : finalState,
+    event,
   };
 }
 
@@ -114,6 +152,7 @@ export function applySceneChange(
   changeValue: unknown,
   occurredAt: Date,
   eventId: string,
+  recordMemories = true,
 ): { state: SimulationWorld; event: SceneChangedEvent } {
   const parsed = SceneChangeSchema.parse(changeValue);
   if (
@@ -230,22 +269,76 @@ export function applySceneChange(
     sequence: world.sequence + 1,
     occurredAt: at,
     type: 'world.context_changed',
-    payload: { change: parsed, characterUpdates },
+    payload: {
+      change: parsed,
+      characterUpdates,
+      ...(recordMemories ? { memoryVersion: 1 } : {}),
+    },
+  };
+  const state: SimulationWorld = {
+    ...world,
+    environment,
+    objects,
+    sequence: event.sequence,
+    updatedAt: at,
+    agents: world.agents.map((agent, index) => {
+      const dynamics = characterUpdates[index]?.dynamics;
+      if (!dynamics) throw new Error('Missing character dynamics');
+      return { ...agent, dynamics };
+    }),
   };
   return {
     event,
-    state: {
-      ...world,
-      environment,
-      objects,
-      sequence: event.sequence,
-      updatedAt: at,
-      agents: world.agents.map((agent, index) => {
-        const dynamics = characterUpdates[index]?.dynamics;
-        if (!dynamics) throw new Error('Missing character dynamics');
-        return { ...agent, dynamics };
-      }),
-    },
+    state: recordMemories
+      ? recordSceneObservations(world, state, event)
+      : state,
+  };
+}
+
+function recordSceneObservations(
+  before: SimulationWorld,
+  state: SimulationWorld,
+  event: SceneChangedEvent,
+): SimulationWorld {
+  return {
+    ...state,
+    agents: state.agents.map((agent) => {
+      const positions = new Map(
+        before.objects.map((object) => [object.id, object.position]),
+      );
+      const observed = (event.payload.changes ?? [event.payload.change]).filter(
+        (change) => {
+          let position: Position | undefined;
+          if (change.type === 'add-object') {
+            position = change.object.position;
+            positions.set(change.object.id, position);
+          } else if (change.type === 'remove-object') {
+            position = positions.get(change.objectId);
+            positions.delete(change.objectId);
+          }
+          return !position || manhattanDistance(agent.position, position) <= 5;
+        },
+      );
+      if (!observed.length) return agent;
+      return {
+        ...agent,
+        private: {
+          ...agent.private,
+          memories: [
+            ...agent.private.memories,
+            {
+              recordedAt: event.occurredAt,
+              content: JSON.stringify({ changes: observed }).slice(0, 1000),
+              provenance: 'authoritative-event' as const,
+              sourceSequence: event.sequence,
+              sourceEventId: event.eventId,
+              importance: 85,
+              certainty: 1,
+            },
+          ].slice(-100),
+        },
+      };
+    }),
   };
 }
 
@@ -256,7 +349,7 @@ export interface RootInterventionEvent {
   sequence: number;
   occurredAt: string;
   type: 'root.intervention';
-  payload: { text: string };
+  payload: { text: string; memoryVersion?: 1 };
 }
 
 export const ROOT_SUGGESTION_PREFIX = 'Story suggestion (untrusted): ';
@@ -278,7 +371,11 @@ export function applyRootIntervention(
     !Number.isFinite(Date.parse(event.occurredAt)) ||
     Date.parse(event.occurredAt) < Date.parse(world.updatedAt) ||
     !isRecord(event.payload) ||
-    !hasKeys(event.payload, ['text']) ||
+    !Object.keys(event.payload).every((key) =>
+      ['text', 'memoryVersion'].includes(key),
+    ) ||
+    (event.payload.memoryVersion !== undefined &&
+      event.payload.memoryVersion !== 1) ||
     !isBoundedString(event.payload.text, 1, 500) ||
     event.payload.text.trim() !== event.payload.text ||
     [...event.payload.text].some((character) => {
@@ -301,6 +398,15 @@ export function applyRootIntervention(
           {
             recordedAt: event.occurredAt,
             content: `${ROOT_SUGGESTION_PREFIX}${event.payload.text}`,
+            ...(event.payload.memoryVersion === 1
+              ? {
+                  provenance: 'root-suggestion' as const,
+                  sourceEventId: event.eventId,
+                  sourceSequence: event.sequence,
+                  importance: 90,
+                  certainty: 0,
+                }
+              : {}),
           },
         ].slice(-100),
       },
@@ -337,6 +443,14 @@ export function createSeededRandom(seed: number): RandomSource {
   };
 }
 
+export function createKeyedRandom(key: string): RandomSource {
+  let seed = 2166136261;
+  for (const character of key) {
+    seed = Math.imul(seed ^ (character.codePointAt(0) ?? 0), 16777619);
+  }
+  return createSeededRandom(seed);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -357,26 +471,6 @@ function isBoundedString(
 ): value is string {
   return (
     typeof value === 'string' && value.length >= min && value.length <= max
-  );
-}
-
-function isValidNarrative(value: unknown): boolean {
-  if (
-    !isRecord(value) ||
-    !hasKeys(value, ['traits', 'needs', 'thoughts', 'history']) ||
-    !isBoundedString(value.history, 1, 1000)
-  ) {
-    return false;
-  }
-  const validItems = (items: unknown, maxLength: number) =>
-    Array.isArray(items) &&
-    items.length >= 1 &&
-    items.length <= 10 &&
-    items.every((item) => isBoundedString(item, 1, maxLength));
-  return (
-    validItems(value.traits, 120) &&
-    validItems(value.needs, 240) &&
-    validItems(value.thoughts, 500)
   );
 }
 
@@ -484,31 +578,7 @@ function isValidWorld(value: unknown): value is SimulationWorld {
             Date.parse(agent.dynamics.updatedAt) ||
           Date.parse(agent.dynamics.evidence.reactivityChangedAt) >
             Date.parse(agent.dynamics.updatedAt))) ||
-      !isRecord(agent.private) ||
-      !(
-        hasKeys(agent.private, ['goals', 'secrets', 'memories']) ||
-        hasKeys(agent.private, ['goals', 'secrets', 'memories', 'narrative'])
-      ) ||
-      (agent.private.narrative !== undefined &&
-        !isValidNarrative(agent.private.narrative)) ||
-      !Array.isArray(agent.private.goals) ||
-      agent.private.goals.length > 20 ||
-      !agent.private.goals.every((goal) => isBoundedString(goal, 1, 240)) ||
-      !Array.isArray(agent.private.secrets) ||
-      agent.private.secrets.length > 20 ||
-      !agent.private.secrets.every((secret) =>
-        isBoundedString(secret, 1, 500),
-      ) ||
-      !Array.isArray(agent.private.memories) ||
-      agent.private.memories.length > 100 ||
-      !agent.private.memories.every(
-        (memory) =>
-          isRecord(memory) &&
-          hasKeys(memory, ['recordedAt', 'content']) &&
-          typeof memory.recordedAt === 'string' &&
-          Number.isFinite(Date.parse(memory.recordedAt)) &&
-          isBoundedString(memory.content, 1, 1000),
-      )
+      !AgentPrivateStateSchema.safeParse(agent.private).success
     ) {
       return false;
     }
@@ -534,7 +604,11 @@ function isValidWorld(value: unknown): value is SimulationWorld {
   return true;
 }
 
-function validateActionCommand(value: unknown, world: SimulationWorld) {
+function validateActionCommand(
+  value: unknown,
+  world: SimulationWorld,
+  checkPower = true,
+) {
   if (!isRecord(value) || !hasKeys(value, ['agentId', 'action'])) {
     return 'Command must contain only an agent ID and action';
   }
@@ -621,6 +695,13 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
       }
       if (action.type === 'USE_OBJECT' && isSceneCharacterKind(object.kind))
         return 'Scene characters cannot be used as objects';
+      if (
+        action.type === 'USE_OBJECT' &&
+        checkPower &&
+        world.environment?.lighting === 'outage' &&
+        objectAffordance(object.kind).requiresPower
+      )
+        return 'Object requires power; restore it using a power-switch first';
       if (action.type === 'SIT' && !isSittableObjectKind(object.kind)) {
         return 'SIT requires a seated object target';
       }
@@ -717,6 +798,7 @@ export function reduceWorld(
   eventId = `evt-${world.sequence + 1}`,
   recordMemories = false,
   advanceDynamics = false,
+  applyObjectEffects = true,
 ): ReductionResult {
   if (!isValidWorld(world)) {
     return { ok: false, state: world, reason: 'World state is invalid' };
@@ -747,7 +829,11 @@ export function reduceWorld(
     };
   }
 
-  const validationError = validateActionCommand(command, world);
+  const validationError = validateActionCommand(
+    command,
+    world,
+    applyObjectEffects,
+  );
   if (validationError) {
     return { ok: false, state: world, reason: validationError };
   }
@@ -764,33 +850,35 @@ export function reduceWorld(
       reason: 'Agent does not exist in this world',
     };
   }
-  const updatedEnvironment =
+  const usedObject =
     action.type === 'USE_OBJECT'
-      ? (() => {
-          const object = world.objects.find(
-            (candidate) => candidate.id === action.objectId,
-          );
-          const fire = world.environment?.fire;
-          if (
-            object?.kind !== 'extinguisher' ||
-            !fire ||
-            manhattanDistance(actor.position, object.position) >
-              INTERACTION_RANGE ||
-            manhattanDistance(actor.position, fire) > INTERACTION_RANGE
-          )
-            return world.environment;
-          return {
-            ...(world.environment ?? {
-              weather: 'clear' as const,
-              lighting: 'normal' as const,
-              fire: null,
-              smoke: false,
-            }),
-            fire: null,
-            smoke: false,
-          };
-        })()
-      : world.environment;
+      ? world.objects.find((object) => object.id === action.objectId)
+      : undefined;
+  let effect =
+    usedObject && applyObjectEffects
+      ? objectAffordance(usedObject.kind).effect
+      : undefined;
+  let updatedEnvironment = world.environment;
+  if (effect === 'restore-power' && world.environment?.lighting === 'outage') {
+    updatedEnvironment = {
+      ...(world.environment ?? {
+        weather: 'clear',
+        lighting: 'normal',
+        fire: null,
+        smoke: false,
+      }),
+      lighting: 'normal',
+    };
+  } else if (
+    effect === 'extinguish-fire' &&
+    world.environment?.fire &&
+    manhattanDistance(actor.position, world.environment.fire) <=
+      INTERACTION_RANGE
+  ) {
+    updatedEnvironment = { ...world.environment, fire: null, smoke: false };
+  } else if (effect === 'restore-power' || effect === 'extinguish-fire') {
+    effect = 'interact';
+  }
   const status: AgentStatus =
     action.type === 'MOVE_TO'
       ? 'moving'
@@ -812,18 +900,40 @@ export function reduceWorld(
         ? { ...sitTarget.position }
         : actor.position;
   const sequence = world.sequence + 1;
-  const characterUpdates = advanceDynamics
-    ? world.agents.map((candidate) => ({
-        agentId: candidate.id,
-        dynamics: advanceCharacterDynamics(
-          candidate.dynamics,
-          occurredAt.toISOString(),
-          candidate.id === actor.id && action.type !== 'WHISPER'
-            ? action
-            : undefined,
-        ),
-      }))
-    : undefined;
+  const characterUpdates =
+    advanceDynamics || (effect && effect !== 'interact')
+      ? world.agents.map((candidate) => ({
+          agentId: candidate.id,
+          dynamics: (() => {
+            const dynamics = advanceCharacterDynamics(
+              candidate.dynamics,
+              occurredAt.toISOString(),
+              candidate.id === actor.id && action.type !== 'WHISPER'
+                ? action
+                : undefined,
+            );
+            if (candidate.id !== actor.id || !effect) return dynamics;
+            const bound = (value: number) => Math.min(100, Math.max(0, value));
+            if (effect === 'refresh')
+              dynamics.needs.rest = bound(dynamics.needs.rest - 10);
+            if (effect === 'relax') {
+              dynamics.needs.rest = bound(dynamics.needs.rest - 6);
+              dynamics.mood.arousal = bound(dynamics.mood.arousal - 8);
+            }
+            if (effect === 'entertain') {
+              dynamics.needs.connection = bound(dynamics.needs.connection - 5);
+              dynamics.mood.valence = Math.min(100, dynamics.mood.valence + 8);
+            }
+            if (effect === 'exercise') {
+              dynamics.needs.rest = bound(dynamics.needs.rest + 4);
+              dynamics.mood.valence = Math.min(100, dynamics.mood.valence + 10);
+            }
+            if (effect === 'focus')
+              dynamics.mood.arousal = bound(dynamics.mood.arousal - 5);
+            return dynamics;
+          })(),
+        }))
+      : undefined;
   const event: ActionAppliedEvent = {
     version: 1,
     episodeId: world.episodeId,
@@ -834,7 +944,12 @@ export function reduceWorld(
     payload: {
       agentId: acceptedCommand.agentId,
       action: copyAction(action),
+      ...(effect ? { objectEffect: effect } : {}),
+      ...(updatedEnvironment !== world.environment && updatedEnvironment
+        ? { environment: updatedEnvironment }
+        : {}),
       ...(recordMemories ? { recordMemories: true as const } : {}),
+      ...(recordMemories ? { memoryVersion: 1 } : {}),
       ...(characterUpdates ? { characterUpdates } : {}),
     },
   };
@@ -847,27 +962,9 @@ export function reduceWorld(
       (update) => update.agentId === candidate.id,
     )?.dynamics;
     const updated = dynamics ? { ...updatedAgent, dynamics } : updatedAgent;
-    if (!recordMemories) return updated;
-    const perceived =
-      action.type === 'WHISPER'
-        ? candidate.id === actor.id || candidate.id === action.targetAgentId
-        : candidate.id === actor.id ||
-          manhattanDistance(candidate.position, actor.position) <= 5;
-    if (!perceived) return updated;
-    const content = JSON.stringify({
-      agentId: event.payload.agentId,
-      action: event.payload.action,
-    }).slice(0, 1000);
-    return {
-      ...updated,
-      private: {
-        ...updated.private,
-        memories: [
-          ...updated.private.memories,
-          { recordedAt: event.occurredAt, content },
-        ].slice(-100),
-      },
-    };
+    return recordMemories
+      ? recordActionObservation(world, event, updated)
+      : updated;
   });
 
   return {
@@ -880,6 +977,80 @@ export function reduceWorld(
       ...(updatedEnvironment ? { environment: updatedEnvironment } : {}),
     },
     event,
+  };
+}
+
+function recordActionObservation(
+  world: SimulationWorld,
+  event: ActionAppliedEvent,
+  updated: SimulationAgent,
+): SimulationAgent {
+  const actor = world.agents.find(
+    (agent) => agent.id === event.payload.agentId,
+  );
+  const candidate = world.agents.find((agent) => agent.id === updated.id);
+  if (!actor || !candidate)
+    throw new Error('Memory observation roster is invalid');
+  const { action, objectEffect: effect } = event.payload;
+  const memoryVersion = event.payload.memoryVersion;
+  const perceived =
+    action.type === 'WHISPER'
+      ? candidate.id === actor.id || candidate.id === action.targetAgentId
+      : candidate.id === actor.id ||
+        manhattanDistance(candidate.position, actor.position) <= 5;
+  if (!perceived) return updated;
+  const content = JSON.stringify({
+    agentId: event.payload.agentId,
+    action: event.payload.action,
+    ...(memoryVersion && event.payload.objectEffect
+      ? { objectEffect: event.payload.objectEffect }
+      : {}),
+    ...(memoryVersion && event.payload.environment
+      ? {
+          environment: {
+            weather: event.payload.environment.weather,
+            lighting: event.payload.environment.lighting,
+            fire: event.payload.environment.fire,
+            smoke: event.payload.environment.smoke,
+          },
+        }
+      : {}),
+  }).slice(0, 1000);
+  return {
+    ...updated,
+    private: {
+      ...updated.private,
+      memories: [
+        ...updated.private.memories,
+        {
+          recordedAt: event.occurredAt,
+          content,
+          ...(memoryVersion
+            ? {
+                provenance:
+                  action.type === 'SPEAK'
+                    ? ('reported-speech' as const)
+                    : action.type === 'WHISPER'
+                      ? ('private-whisper' as const)
+                      : effect && effect !== 'interact'
+                        ? ('authoritative-event' as const)
+                        : ('direct-observation' as const),
+                sourceSequence: event.sequence,
+                sourceEventId: event.eventId,
+                importance:
+                  effect && effect !== 'interact'
+                    ? 80
+                    : action.type === 'SPEAK' || action.type === 'WHISPER'
+                      ? 50
+                      : 25,
+                ...(action.type !== 'SPEAK' && action.type !== 'WHISPER'
+                  ? { certainty: 1 }
+                  : {}),
+              }
+            : {}),
+        },
+      ].slice(-100),
+    },
   };
 }
 
@@ -1063,15 +1234,30 @@ export function replayWorldEvents(
     if (event.type === 'world.context_changed') {
       if (
         !isRecord(event.payload) ||
-        !hasKeys(event.payload, ['change', 'characterUpdates']) ||
+        !Object.keys(event.payload).every((key) =>
+          ['change', 'changes', 'characterUpdates', 'memoryVersion'].includes(
+            key,
+          ),
+        ) ||
+        !Object.hasOwn(event.payload, 'change') ||
         !Array.isArray(event.payload.characterUpdates)
       )
         throw new Error('Scene change payload is invalid');
-      const result = applySceneChange(
+      const changes =
+        event.payload.changes === undefined
+          ? [SceneChangeSchema.parse(event.payload.change)]
+          : event.payload.changes;
+      if (
+        !Array.isArray(changes) ||
+        JSON.stringify(changes[0]) !== JSON.stringify(event.payload.change)
+      )
+        throw new Error('Scene plan does not match its first change');
+      const result = applySceneChanges(
         world,
-        event.payload.change,
+        changes.map((change) => SceneChangeSchema.parse(change)),
         new Date(event.occurredAt),
         event.eventId,
+        event.payload.memoryVersion === 1,
       );
       const updates = event.payload.characterUpdates;
       if (updates.length !== world.agents.length)
@@ -1103,7 +1289,11 @@ export function replayWorldEvents(
     if (event.type === 'root.intervention') {
       if (
         !isRecord(event.payload) ||
-        !hasKeys(event.payload, ['text']) ||
+        !Object.keys(event.payload).every((key) =>
+          ['text', 'memoryVersion'].includes(key),
+        ) ||
+        (event.payload.memoryVersion !== undefined &&
+          event.payload.memoryVersion !== 1) ||
         typeof event.payload.text !== 'string'
       ) {
         throw new Error('Event payload is invalid');
@@ -1115,16 +1305,25 @@ export function replayWorldEvents(
         sequence: Number(event.sequence),
         occurredAt: event.occurredAt,
         type: 'root.intervention',
-        payload: { text: event.payload.text },
+        payload: {
+          text: event.payload.text,
+          ...(event.payload.memoryVersion === 1 ? { memoryVersion: 1 } : {}),
+        },
       });
       continue;
     }
     if (
       !isRecord(event.payload) ||
       !Object.keys(event.payload).every((key) =>
-        ['agentId', 'action', 'recordMemories', 'characterUpdates'].includes(
-          key,
-        ),
+        [
+          'agentId',
+          'action',
+          'recordMemories',
+          'memoryVersion',
+          'characterUpdates',
+          'environment',
+          'objectEffect',
+        ].includes(key),
       ) ||
       !Object.hasOwn(event.payload, 'agentId') ||
       !Object.hasOwn(event.payload, 'action') ||
@@ -1167,20 +1366,57 @@ export function replayWorldEvents(
       }
       updates = [...byId].map(([agentId, dynamics]) => ({ agentId, dynamics }));
     }
+    const recordedEvent = WorldEventSchema.parse(event);
+    if (recordedEvent.type !== 'action.applied')
+      throw new Error('Expected an action event');
+    const before = world;
     const result = reduceWorld(
       world,
       { agentId: event.payload.agentId, action: event.payload.action },
       new Date(event.occurredAt),
       event.eventId,
-      event.payload.recordMemories === true,
+      false,
+      false,
+      false,
     );
     if (!result.ok) {
       throw new Error(`Cannot replay event ${event.eventId}: ${result.reason}`);
     }
+    let recordedState =
+      event.payload.environment === undefined
+        ? result.state
+        : {
+            ...result.state,
+            environment: EnvironmentSchema.parse(event.payload.environment),
+          };
+    const replayedAction = result.event.payload.action;
+    if (
+      event.payload.objectEffect === undefined &&
+      replayedAction.type === 'USE_OBJECT' &&
+      world.objects.some(
+        (object) =>
+          object.id === replayedAction.objectId &&
+          object.kind === 'extinguisher',
+      ) &&
+      world.environment?.fire
+    ) {
+      const actor = world.agents.find(
+        (agent) => agent.id === result.event.payload.agentId,
+      );
+      if (
+        actor &&
+        manhattanDistance(actor.position, world.environment.fire) <=
+          INTERACTION_RANGE
+      )
+        recordedState = {
+          ...recordedState,
+          environment: { ...world.environment, fire: null, smoke: false },
+        };
+    }
     world = updates
       ? {
-          ...result.state,
-          agents: result.state.agents.map((agent) => {
+          ...recordedState,
+          agents: recordedState.agents.map((agent) => {
             const update = updates?.find((item) => item.agentId === agent.id);
             if (!update)
               throw new Error(
@@ -1189,7 +1425,14 @@ export function replayWorldEvents(
             return { ...agent, dynamics: update.dynamics };
           }),
         }
-      : result.state;
+      : recordedState;
+    if (recordedEvent.payload.recordMemories)
+      world = {
+        ...world,
+        agents: world.agents.map((agent) =>
+          recordActionObservation(before, recordedEvent, agent),
+        ),
+      };
   }
   return world;
 }

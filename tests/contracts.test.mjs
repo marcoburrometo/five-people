@@ -5,15 +5,44 @@ import {
   PrivateSnapshotSchema,
   PublicSnapshotSchema,
   PublicWorldEventSchema,
+  RootInterventionRequestSchema,
   toPrivateSnapshot,
   toPublicSnapshot,
   toPublicWorldEvent,
   validateActionCommand,
   WorldEventLogSchema,
+  WorldEventSchema,
   WorldStateSchema,
 } from '../packages/contracts/src/index.ts';
 
 const timestamp = '2026-01-01T00:00:00.000Z';
+
+test('new suggestions enforce 120 characters without rejecting historical 500-character events', () => {
+  const request = {
+    idempotencyKey: 'ad3276d2-8e27-47e0-8d3c-6e15de6c1f19',
+    text: 'a'.repeat(120),
+  };
+  assert.equal(RootInterventionRequestSchema.safeParse(request).success, true);
+  assert.equal(
+    RootInterventionRequestSchema.safeParse({
+      ...request,
+      text: 'a'.repeat(121),
+    }).success,
+    false,
+  );
+  const historical = {
+    version: 1,
+    episodeId: 'old',
+    eventId: 'root-1',
+    sequence: 1,
+    occurredAt: timestamp,
+    type: 'root.intervention',
+    payload: { text: 'a'.repeat(500) },
+  };
+  assert.equal(WorldEventSchema.safeParse(historical).success, true);
+  assert.equal(PublicWorldEventSchema.safeParse(historical).success, true);
+  assert.deepEqual(toPublicWorldEvent(historical).payload, {});
+});
 
 test('public suggestion events accept validated text without exposing private intervention projections', () => {
   const intervention = {
