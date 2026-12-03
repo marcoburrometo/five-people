@@ -157,6 +157,17 @@ test('fake director routes consensual adult intimacy suggestions to social respo
   );
 });
 
+test('a phone call is a social suggestion, not a new phone object', async () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('call-test', '2035-05-01T00:00:00.000Z'),
+  );
+  const text = 'Mara gets a phone call from her son: he won $100000.';
+  assert.deepEqual(
+    await createFakeDirector()({ sequence: 1, source: 'root', text }, snapshot),
+    { outcome: 'social' },
+  );
+});
+
 test('fake director adds and removes recognizable scene entities from suggestions', async () => {
   const fake = createFakeDirector();
   const snapshot = toPublicSnapshot(
@@ -2123,6 +2134,159 @@ test(
       assert.equal(queue.followThrough[0].status, 'awaiting-response');
     } finally {
       await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'a call suggestion reaches the named character and a nearby listener can respond',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-call-${Date.now()}` },
+      `call-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const text = 'Mara gets a phone call from her son: he won $100000.';
+    const response = 'My son just called: he won $100,000! Can you believe it?';
+    const seen = [];
+    const settings = createLiveProvider(
+      {
+        LIVE_AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'test-key',
+        GEMINI_MODEL: 'test-model',
+        LIVE_AI_DAILY_BUDGET_USD: '1',
+        LIVE_AI_INPUT_USD_PER_MILLION: '1',
+        LIVE_AI_OUTPUT_USD_PER_MILLION: '1',
+      },
+      async (_url, init) => {
+        const { messages } = JSON.parse(init.body);
+        const prompt = messages[0].content;
+        const input = JSON.parse(messages[1].content);
+        let output;
+        if (prompt.includes('fictional scene director')) {
+          assert.match(prompt, /offscreen phone call or message/);
+          assert.equal(input.text, text);
+          seen.push('director');
+          output = { outcome: 'social' };
+        } else if (prompt.includes('Assess completion')) {
+          assert.match(prompt, /requested caller and essential news/);
+          assert.equal(input.candidate.text, response);
+          seen.push('assessment');
+          output = { related: true };
+        } else {
+          assert.match(prompt, /offscreen call or message/);
+          if (input.self.id === 'mara-chen') {
+            assert.ok(
+              input.self.private.memories.some(
+                (memory) =>
+                  memory.sourceEventId?.startsWith('active-suggestion-') &&
+                  memory.content.includes(text),
+              ),
+            );
+            seen.push('recipient');
+            output = { action: { type: 'SPEAK', text: response } };
+          } else {
+            assert.equal(input.self.id, 'inez-ortega');
+            assert.ok(
+              input.self.private.memories.some((memory) =>
+                memory.content.includes(response),
+              ),
+            );
+            seen.push('listener');
+            output = {
+              action: {
+                type: 'SPEAK',
+                text: 'That is incredible! What will he do with it?',
+              },
+            };
+          }
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify(output) } }],
+            usage: { prompt_tokens: 100, completion_tokens: 20 },
+          }),
+          { status: 200 },
+        );
+      },
+    );
+    const options = {
+      ...settings,
+      rootInterventions: true,
+      reflectionProvider: undefined,
+      random: { next: () => 0 },
+    };
+    const first = new LiveRoom(
+      repository,
+      clock,
+      settings.provider,
+      'call-1',
+      options,
+    );
+    const second = new LiveRoom(
+      repository,
+      clock,
+      settings.provider,
+      'call-2',
+      options,
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text,
+      });
+      await first.tick();
+      await first.stop();
+      const episode = await first.currentEpisode();
+      assert.equal(
+        (await repository.nextDirectorJob(episode.id)).phase,
+        'social',
+      );
+      await second.tick();
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'responded',
+      );
+      await second.tick();
+      const events = await repository.readEventsAfter(episode.id, 0);
+      const speeches = events.filter(
+        (event) =>
+          event.type === 'action.applied' &&
+          event.payload.action.type === 'SPEAK',
+      );
+      assert.deepEqual(
+        speeches.map((event) => event.payload.agentId),
+        ['mara-chen', 'inez-ortega'],
+      );
+      assert.deepEqual(seen, [
+        'director',
+        'recipient',
+        'assessment',
+        'listener',
+      ]);
+      assert.deepEqual(
+        replayWorldEvents(
+          createOfficeWorld(episode.id, episode.startsAt),
+          events,
+        ),
+        await repository.loadCurrentState(episode.id),
+      );
+    } finally {
+      await first.stop();
+      await second.stop();
       await deleteApp(app);
     }
   },

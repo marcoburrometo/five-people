@@ -1370,7 +1370,7 @@ test('an injected random source biases selection toward agents that heard speech
       maxInputTokens: 100000,
       maxOutputTokens: 200,
     });
-  const run = async (random) => {
+  const run = async (random, events = [spoken.event]) => {
     let committed;
     const repository = {
       async acquireWorkerLease() {
@@ -1381,7 +1381,7 @@ test('an injected random source biases selection toward agents that heard speech
       },
       async loadCheckpoint() {},
       async readEventsAfter() {
-        return [spoken.event];
+        return events;
       },
       async saveCheckpoint() {},
       async commitEvent(event) {
@@ -1413,6 +1413,47 @@ test('an injected random source biases selection toward agents that heard speech
   // selecting the first agent.
   const roundRobin = await run(undefined);
   assert.equal(roundRobin.payload.agentId, speaker.id);
+
+  const laterSpeech = reduceWorld(
+    spoken.state,
+    {
+      agentId: initial.agents[4].id,
+      action: { type: 'SPEAK', text: 'Anyone have a minute?' },
+    },
+    date,
+    'evt-2',
+    true,
+  );
+  assert.equal(laterSpeech.ok, true);
+  const latestHearer = await run({ next: () => 0 }, [
+    spoken.event,
+    laterSpeech.event,
+  ]);
+  assert.equal(latestHearer.payload.agentId, initial.agents[3].id);
+
+  for (const action of [
+    { type: 'WAIT', seconds: 1 },
+    {
+      type: 'WHISPER',
+      targetAgentId: initial.agents[1].id,
+      text: 'Between us.',
+    },
+  ]) {
+    const laterAction = reduceWorld(
+      laterSpeech.state,
+      { agentId: initial.agents[0].id, action },
+      date,
+      'evt-3',
+      true,
+    );
+    assert.equal(laterAction.ok, true);
+    const unbiased = await run({ next: () => 0 }, [
+      spoken.event,
+      laterSpeech.event,
+      laterAction.event,
+    ]);
+    assert.equal(unbiased.payload.agentId, initial.agents[0].id);
+  }
 });
 
 test('random scheduling without speech draws uniformly across agents', async () => {

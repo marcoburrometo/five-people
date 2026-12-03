@@ -120,6 +120,11 @@ are not rewritten and can receive missing objects through suggestions.
 Compound physical suggestions commit together or remain unapplied; social
 follow-through stays pending separately, with physical progress visible in
 the queue. See [ADR 0032](docs/adr/0032-grounded-agent-decisions.md).
+Social suggestions can inspire an independent character response, including
+sharing fictional offscreen news. Nearby characters may then respond to the
+recorded speech. These responses and their relevance assessments are fallible;
+speech does not create physical world effects. See
+[ADR 0033](docs/adr/0033-social-suggestions-and-conversation.md).
 Private memories retain evidence provenance; relevant memories and advice
 derived from the character's own goals, personality and repeated behavior guide
 decisions without sharing private state. Offline experiments report grounding,

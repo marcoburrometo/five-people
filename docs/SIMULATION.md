@@ -188,6 +188,15 @@ whisper contents. The underlying private event log must remain server-only.
 Firestore commits observation-marked events and all corresponding private
 agent states together, so private-agent reads remain consistent with the world.
 
+For social suggestions, the selected character may incorporate fictional
+offscreen news, such as a phone call, into an independent public response.
+That speech is a character's account, not a committed external event or
+physical change; generic acknowledgements do not complete the suggestion.
+Random live scheduling favors agents who recorded the immediately preceding
+public speech, not stale speaking statuses or private whispers. The response
+and relevance assessment remain fallible. See
+[ADR 0033](adr/0033-social-suggestions-and-conversation.md).
+
 ## Narrative evaluation
 Run 60-minute accelerated office experiments with fixed seeds. Evaluate
 coherence, repetitive dialogue, secret leakage, goal progression, meaningful

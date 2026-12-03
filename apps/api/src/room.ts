@@ -34,9 +34,6 @@ import type { RootDiagnostics } from './root-diagnostics.ts';
 import type { SuggestionAssessor } from './suggestion-assessment.ts';
 
 const DAY_MS = 86_400_000;
-// Mirrors the memory perception radius in the world engine so the
-// scheduling bias only favors agents that actually recorded the speech.
-const HEARING_RANGE = 5;
 const RESPONSE_BIAS = 0.7;
 
 export function episodeAt(date: Date) {
@@ -343,17 +340,25 @@ export class LiveRoom {
       const index = Math.floor((Number.isFinite(value) ? value : 0) * size);
       return Math.min(Math.max(index, 0), size - 1);
     };
-    const speakers = agents.filter((agent) => agent.status === 'speaking');
-    const hearers = agents.filter(
-      (agent) =>
-        agent.status !== 'speaking' &&
-        speakers.some(
-          (speaker) =>
-            Math.abs(speaker.position.x - agent.position.x) +
-              Math.abs(speaker.position.y - agent.position.y) <=
-            HEARING_RANGE,
-        ),
+    const speaker = agents.find((agent) =>
+      agent.private.memories.some(
+        (memory) =>
+          memory.sourceSequence === world.sequence &&
+          memory.provenance === 'reported-speech' &&
+          memory.content.startsWith(`{"agentId":${JSON.stringify(agent.id)},`),
+      ),
     );
+    const hearers = speaker
+      ? agents.filter(
+          (agent) =>
+            agent.id !== speaker.id &&
+            agent.private.memories.some(
+              (memory) =>
+                memory.sourceSequence === world.sequence &&
+                memory.provenance === 'reported-speech',
+            ),
+        )
+      : [];
     const pool =
       hearers.length > 0 && random.next() < RESPONSE_BIAS ? hearers : agents;
     return pool[draw(pool.length)];

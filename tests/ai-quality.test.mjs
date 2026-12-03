@@ -69,6 +69,10 @@ test('action prompt grounds physical claims and describes affordance use', async
   );
   assert.match(prompt, /private goals and personality/);
   assert.match(prompt, /do not repeat the same wording/);
+  assert.match(prompt, /Build on what someone nearby just said/);
+  assert.match(prompt, /sourceEventId beginning active-suggestion-/);
+  assert.match(prompt, /offscreen call or message/);
+  assert.match(prompt, /not a committed external event or physical effect/);
 });
 
 test('offline experiment evaluates runtime effects, diversity, cost and replay', async () => {
