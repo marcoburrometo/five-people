@@ -613,7 +613,7 @@ export class RoomScene extends Phaser.Scene {
       agent.narrative?.history ?? 'Character recap is not available yet.';
     const thought = document.createElement('p');
     const thoughtLabel = document.createElement('strong');
-    thoughtLabel.textContent = 'Current thought: ';
+    thoughtLabel.textContent = 'Public reflection: ';
     thought.append(
       thoughtLabel,
       document.createTextNode(

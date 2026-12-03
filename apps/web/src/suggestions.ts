@@ -144,7 +144,8 @@ export function initializeWalletSuggestions() {
     busy = true;
     updateSubmit();
     text.disabled = true;
-    status.textContent = 'Moderating before holding credits...';
+    status.textContent =
+      'Moderating your suggestion before reserving credits...';
     void (async () => {
       try {
         sessionStorage.setItem(key('request'), JSON.stringify(command.data));
@@ -160,7 +161,7 @@ export function initializeWalletSuggestions() {
           status.textContent =
             response.status === 402
               ? 'Not enough credits. Top up first; nothing was held.'
-              : 'Moderation rejected this suggestion. No credits were held. Edit the text and retry.';
+              : "This suggestion didn't pass moderation, so no credits were held. Edit the text and try again.";
           return;
         }
         if (response.status === 503) {

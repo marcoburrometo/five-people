@@ -30,7 +30,7 @@ state and reads the existing public event stream up to a fixed cursor. Seeking
 reconstructs the scene from that checkpoint; it never exposes private state or
 calls a model. See [ADR 0022](adr/0022-current-episode-replay.md).
 
-The local live-room API runs a fenced worker and a cursor-based WebSocket
+A local live-room API runs a fenced worker and a cursor-based WebSocket
 gateway against a dedicated Firestore emulator. UTC-day episodes currently
 select the sole authored office scenario. The gateway reads committed public
 events; reconnecting clients resume by sequence or reload a snapshot after an
@@ -44,7 +44,7 @@ revisions fence decisions already in flight; reads and the queue remain
 available. UTC episode boundaries continue while paused. See
 [ADR 0021](adr/0021-root-simulation-controls.md).
 
-The local worker additionally requires an active event-stream viewer. Presence
+An active event-stream viewer is also required for the local worker. Presence
 transitions invalidate lease revisions, independently of the persisted root
 preference; startup fails closed and failed synchronization is retried.
 Presence is process-local and is not suitable for multiple replicas. See
@@ -57,7 +57,7 @@ denied by the default security rules. The isolated local live-room setup uses
 both Auth and Firestore emulators. See
 [ADR 0006](adr/0006-authentication-and-credit-ledger.md).
 
-The local root submits AI-moderated suggestions to a durable FIFO queue. A
+Locally, the root submits AI-moderated suggestions to a durable FIFO queue. A
 local-only anonymous projection exposes pending text, while the fenced worker
 commits suggestions at least 30 seconds apart. The queue is separate from the
 credit ledger. Newly applied queued text is included in public history, while
@@ -92,7 +92,7 @@ processing, waiting, retry, response and unsupported states without exposing
 private initial prompts. See [ADR 0025](adr/0025-suggestion-follow-through.md)
 for provider and legacy-migration limitations.
 
-The local statistics endpoint reports worker process uptime, active WebSocket
+Local statistics report worker process uptime, active WebSocket
 connections, and a count of distinct local suggestion contributors derived
 from private operations without exposing identities. These are local prototype
 statistics, not multi-replica audience analytics. See

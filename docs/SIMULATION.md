@@ -126,7 +126,10 @@ Firestore commits observation-marked events and all corresponding private
 agent states together, so private-agent reads remain consistent with the world.
 
 ## Narrative evaluation
-Run 60-minute accelerated office experiments with fixed seeds. Evaluate coherence, repetitive dialogue, secret leakage, goal progression, meaningful conflict, intervention consequences, and cost. Store replayable event logs. No hidden reasoning exposed.
+Run 60-minute accelerated office experiments with fixed seeds. Evaluate
+coherence, repetitive dialogue, secret leakage, goal progression, meaningful
+conflict, intervention consequences, and cost. Do not expose hidden reasoning.
+Store replayable event logs.
 
 Run the local office experiment from the repository root:
 

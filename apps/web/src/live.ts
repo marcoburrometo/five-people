@@ -272,7 +272,7 @@ async function run() {
         detailsElement.append(current);
         const reflection = document.createElement('p');
         const reflectionHeading = document.createElement('strong');
-        reflectionHeading.textContent = 'Current thought: ';
+        reflectionHeading.textContent = 'Public reflection: ';
         reflection.append(
           reflectionHeading,
           document.createTextNode(
