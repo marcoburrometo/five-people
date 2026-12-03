@@ -23,12 +23,14 @@ import {
 import {
   describePublicEvent,
   EpisodeRecap,
+  formatHistoryTime,
   historyEventCategory,
   LivePlaybackBacklog,
   LiveSceneContext,
   PublicEventCursor,
   showInHistory,
 } from './history.js';
+import { followHistory } from './history-scroll.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { formatWorkerUptime } from './stats.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
@@ -110,6 +112,9 @@ const placeholder = document.querySelector<HTMLElement>('#room-placeholder');
 const episodeLabel = document.querySelector<HTMLElement>('#episode');
 const status = document.querySelector<HTMLElement>('#status');
 const historyList = document.querySelector<HTMLOListElement>('#history-list');
+const historyReturnLive = document.querySelector<HTMLButtonElement>(
+  '#history-return-live',
+);
 const historyStatus = document.querySelector<HTMLElement>('#history-status');
 const recapStatus = document.querySelector<HTMLElement>('#recap-status');
 const recapDevelopments = document.querySelector<HTMLUListElement>(
@@ -131,6 +136,7 @@ if (
   !episodeLabel ||
   !status ||
   !historyList ||
+  !historyReturnLive ||
   !historyStatus ||
   !recapStatus ||
   !recapDevelopments ||
@@ -147,6 +153,7 @@ const placeholderElement = placeholder;
 const episodeElement = episodeLabel;
 const statusElement = status;
 const historyElement = historyList;
+const historyFollowing = followHistory(historyElement, historyReturnLive);
 const historyStatusElement = historyStatus;
 const recapStatusElement = recapStatus;
 const recapDevelopmentsElement = recapDevelopments;
@@ -174,6 +181,7 @@ async function run() {
       episodeElement.dataset.episodeId = episode.id;
       episodeElement.textContent = `${episode.scenario} · ${snapshot.episodeId} · ends ${episode.endsAt}`;
       historyElement.replaceChildren();
+      historyFollowing.reset();
       recapDevelopmentsElement.replaceChildren();
       recapInteractionsElement.replaceChildren();
       recapStatusElement.textContent = 'Loading public events...';
@@ -319,16 +327,10 @@ async function run() {
       let pending: HTMLLIElement[] = [];
       const flushHistory = () => {
         historyTimer = undefined;
-        const following =
-          historyElement.scrollHeight -
-            historyElement.scrollTop -
-            historyElement.clientHeight <
-          24;
         const fragment = document.createDocumentFragment();
         fragment.append(...pending);
         pending = [];
-        historyElement.append(fragment);
-        if (following) historyElement.scrollTop = historyElement.scrollHeight;
+        historyFollowing.append(fragment);
         historyStatusElement.textContent =
           cursor.sequence < snapshot.sequence
             ? `Loading earlier events (${cursor.sequence} of ${snapshot.sequence})...`
@@ -421,7 +423,8 @@ async function run() {
                 label.textContent = category.label;
                 const timestamp = document.createElement('time');
                 timestamp.dateTime = event.occurredAt;
-                timestamp.textContent = `#${event.sequence} · ${new Date(event.occurredAt).toISOString()}`;
+                timestamp.title = new Date(event.occurredAt).toISOString();
+                timestamp.textContent = `#${event.sequence} · ${formatHistoryTime(event.occurredAt)}`;
                 metadata.append(label, timestamp);
                 const description = document.createElement('p');
                 description.className = 'history-description';
@@ -488,6 +491,7 @@ async function run() {
       historyStatusElement.textContent = 'History unavailable; retrying...';
       recapStatusElement.textContent = 'Room unavailable; retrying...';
       historyElement.replaceChildren();
+      historyFollowing.reset();
       recapDevelopmentsElement.replaceChildren();
       recapInteractionsElement.replaceChildren();
       castElement.replaceChildren();

@@ -8,7 +8,7 @@
   </head>
   <body class="live-view">
     <a class="skip-link" href="#live-room">Skip to live room</a>
-    <main class="live-page">
+    <main class="live-page live-room-page">
       <header class="live-header">
         <div class="brand">
           <a class="brand-mark" href="/" aria-label="Five People home">5<span>●</span></a>
@@ -27,27 +27,36 @@
           <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" hidden>Dark theme <span id="theme-state" aria-hidden="true">Off</span></button>
         </nav>
       </header>
-      <section class="show-intro" aria-labelledby="show-heading">
-        <div>
-          <p class="show-label">A shared world, in real time</p>
-          <h2 id="show-heading">Five lives.<br />One unfolding story.</h2>
-          <p class="show-description">Meet five characters sharing a room. Watch what happens, catch up on the story, and make a suggestion of your own.</p>
-        </div>
-        <div class="show-actions">
-          <button id="suggestions-open" class="participate-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Make a suggestion <span aria-hidden="true">↗</span></button>
-          <div id="wallet-shortcut" class="wallet-shortcut" hidden>
-            <p aria-live="polite" aria-atomic="true"><strong id="wallet-shortcut-count">—</strong> <span id="wallet-shortcut-label">credits available</span></p>
-            <button id="wallet-add" class="primary" type="button" aria-haspopup="dialog" aria-controls="wallet-drawer" disabled>Add credits</button>
-          </div>
-          <p>Characters decide what happens next.</p>
-          <a id="queue-shortcut" class="queue-shortcut" href="#suggestion-queue">View queue · loading...</a>
-        </div>
-      </section>
       <div class="room-layout">
+        <div class="live-toolbar">
+          <div class="show-actions">
+            <button id="suggestions-open" class="participate-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Make a suggestion <span aria-hidden="true">↗</span></button>
+            <div id="wallet-shortcut" class="wallet-shortcut" hidden>
+              <p aria-live="polite" aria-atomic="true"><strong id="wallet-shortcut-count">—</strong> <span id="wallet-shortcut-label">credits available</span></p>
+              <button id="wallet-add" class="primary" type="button" aria-haspopup="dialog" aria-controls="wallet-drawer" disabled>Add credits</button>
+            </div>
+            <a id="queue-shortcut" class="queue-shortcut" href="#suggestion-queue">View queue · loading...</a>
+          </div>
+          <aside class="room-stats" aria-label="Live room statistics">
+            <dl>
+              <div>
+                <dt>Simulation uptime</dt>
+                <dd id="stat-uptime" title="Time since the local simulation worker started">Unavailable</dd>
+              </div>
+              <div>
+                <dt>Viewing now</dt>
+                <dd id="stat-viewers" title="Active room connections; multiple tabs count separately">Unavailable</dd>
+              </div>
+              <div>
+                <dt>Contributors</dt>
+                <dd id="stat-contributors" title="Distinct people who submitted a local suggestion">Unavailable</dd>
+              </div>
+            </dl>
+          </aside>
+        </div>
         <section id="live-room" class="room-stage" aria-labelledby="live-room-heading" tabindex="-1">
           <div class="stage-heading">
             <div>
-              <p class="section-number">01 / WATCH</p>
               <h2 id="live-room-heading">Inside the room</h2>
             </div>
             <div class="live-meta">
@@ -77,7 +86,10 @@
               <span>Public feed</span>
             </div>
             <p id="history-status" role="status">Waiting for the room...</p>
-            <ol id="history-list" aria-label="Public episode events" tabindex="0"></ol>
+            <div class="history-list-wrap">
+              <ol id="history-list" aria-label="Public episode events; scroll for earlier events" tabindex="0"></ol>
+              <button id="history-return-live" type="button" aria-controls="history-list" hidden>Back to live</button>
+            </div>
           </div>
           <section class="recap" aria-labelledby="recap-heading">
             <h2 id="recap-heading">The story so far</h2>
@@ -112,6 +124,14 @@
           </div>
         </section>
       </div>
+      <section class="show-intro" aria-labelledby="show-heading">
+        <div>
+          <p class="show-label">A shared world, in real time</p>
+          <h2 id="show-heading">Five lives.<br />One unfolding story.</h2>
+          <p class="show-description">Meet five characters sharing a room. Watch what happens, catch up on the story, and make a suggestion of your own.</p>
+          <p class="show-description">Characters decide what happens next.</p>
+        </div>
+      </section>
       <section id="suggestion-queue" class="suggestion-queue public-queue" aria-labelledby="suggestion-queue-heading" tabindex="-1">
         <div class="queue-heading">
           <h2 id="suggestion-queue-heading">Coming up in the room</h2>
@@ -126,22 +146,6 @@
           <ul id="suggestion-follow-through" aria-label="Recent suggestion response status"></ul>
         </details>
       </section>
-      <aside class="room-stats" aria-label="Live room statistics">
-        <dl>
-          <div>
-            <dt>Simulation uptime</dt>
-            <dd id="stat-uptime" title="Time since the local simulation worker started">Unavailable</dd>
-          </div>
-          <div>
-            <dt>Viewing now</dt>
-            <dd id="stat-viewers" title="Active room connections; multiple tabs count separately">Unavailable</dd>
-          </div>
-          <div>
-            <dt>Contributors</dt>
-            <dd id="stat-contributors" title="Distinct people who submitted a local suggestion">Unavailable</dd>
-          </div>
-        </dl>
-      </aside>
       <section class="cast" aria-labelledby="cast-heading">
         <p class="section-number">02 / THE PEOPLE</p>
         <h2 id="cast-heading">Meet the cast</h2>

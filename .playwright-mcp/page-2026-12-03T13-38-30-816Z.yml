@@ -1,0 +1,125 @@
+- generic [active] [ref=e1]:
+  - link "Skip to live room" [ref=e2] [cursor=pointer]:
+    - /url: "#live-room"
+  - main [ref=e3]:
+    - generic [ref=e4]:
+      - generic [ref=e5]:
+        - link "Five People home" [ref=e6] [cursor=pointer]:
+          - /url: /
+          - text: "5"
+          - generic [ref=e7]: ●
+        - generic [ref=e8]:
+          - heading "Five People" [level=1] [ref=e9]
+          - paragraph [ref=e10]: An unfolding story
+      - navigation "Room navigation" [ref=e11]:
+        - link "The story" [ref=e12] [cursor=pointer]:
+          - /url: "#story"
+        - link "Watch" [ref=e13] [cursor=pointer]:
+          - /url: "#live-room"
+        - link "The cast" [ref=e14] [cursor=pointer]:
+          - /url: "#cast-heading"
+        - link "Replay" [ref=e15] [cursor=pointer]:
+          - /url: /replay/
+        - link "About" [ref=e16] [cursor=pointer]:
+          - /url: /about/
+        - link "Account" [ref=e17] [cursor=pointer]:
+          - /url: "#account-heading"
+        - button "Dark theme" [ref=e18] [cursor=pointer]: Dark theme Off
+    - generic [ref=e19]:
+      - generic [ref=e20]:
+        - generic [ref=e21]:
+          - button "Make a suggestion" [ref=e22] [cursor=pointer]:
+            - text: Make a suggestion
+            - generic [aria-hidden] [ref=e23]: ↗
+          - link "View queue · loading..." [ref=e24] [cursor=pointer]:
+            - /url: "#suggestion-queue"
+        - complementary "Live room statistics" [ref=e25]:
+          - generic [ref=e26]:
+            - generic [ref=e27]:
+              - term [ref=e28]: Simulation uptime
+              - definition [ref=e29]: Unavailable
+            - generic [ref=e30]:
+              - term [ref=e31]: Viewing now
+              - definition [ref=e32]: Unavailable
+            - generic [ref=e33]:
+              - term [ref=e34]: Contributors
+              - definition [ref=e35]: Unavailable
+      - region "Inside the room" [ref=e36]:
+        - generic [ref=e37]:
+          - heading "Inside the room" [level=2] [ref=e39]
+          - generic [ref=e40]:
+            - status [ref=e41]: Connecting
+            - paragraph [ref=e42]: Simulation status unavailable.
+        - status [ref=e45]:
+          - strong [ref=e46]: Opening the room
+          - generic [ref=e47]: Connecting to the live story...
+        - generic [ref=e48]:
+          - paragraph [ref=e49]: Connecting to the local room...
+          - link "Watch from the beginning" [ref=e50] [cursor=pointer]:
+            - /url: /replay/
+            - text: Watch from the beginning ↗
+      - region "What happened" [ref=e51]:
+        - generic [ref=e52]:
+          - generic [ref=e53]:
+            - generic [ref=e54]:
+              - paragraph [ref=e55]: THE STORY / SO FAR
+              - heading "What happened" [level=2] [ref=e56]
+            - generic [ref=e57]: Public feed
+          - status [ref=e58]: Waiting for the room...
+          - list "Public episode events"
+        - region "The story so far" [ref=e59]:
+          - heading "The story so far" [level=2] [ref=e60]
+          - paragraph [ref=e61]: Waiting for the room...
+          - generic [ref=e62]:
+            - heading "Scene developments" [level=3] [ref=e63]
+            - list
+          - generic [ref=e64]:
+            - heading "Recent interactions" [level=3] [ref=e65]
+            - list
+      - region "On air" [ref=e66]:
+        - generic [ref=e67]:
+          - heading "On air" [level=2] [ref=e68]
+          - generic [ref=e69]: Public scene
+        - list "Current scene conditions" [ref=e70]:
+          - listitem [ref=e71]: Loading scene...
+        - generic [ref=e72]:
+          - generic [ref=e73]:
+            - heading "Last public dialogue" [level=3] [ref=e74]
+            - paragraph [ref=e75]: Loading public events...
+          - generic [ref=e76]:
+            - heading "Last visible action" [level=3] [ref=e77]
+            - paragraph [ref=e78]: Loading public events...
+    - region "Five lives. One unfolding story." [ref=e79]:
+      - generic [ref=e80]:
+        - paragraph [ref=e81]: A shared world, in real time
+        - heading "Five lives. One unfolding story." [level=2] [ref=e82]: Five lives.One unfolding story.
+        - paragraph [ref=e83]: Meet five characters sharing a room. Watch what happens, catch up on the story, and make a suggestion of your own.
+        - paragraph [ref=e84]: Characters decide what happens next.
+    - region "Coming up in the room" [ref=e85]:
+      - generic [ref=e86]:
+        - heading "Coming up in the room" [level=2] [ref=e87]
+        - paragraph [ref=e88]: Loading queue...
+      - paragraph [ref=e89]: Approved suggestions enter the story in this order, at least 30 seconds apart. Characters decide how to respond; no specific outcome is guaranteed.
+      - status [ref=e90]: Loading queue...
+      - list "Pending suggestions in queue order"
+      - group [ref=e91]:
+        - generic "What happened to recent suggestions?" [ref=e92]
+    - region "Meet the cast" [ref=e93]:
+      - paragraph [ref=e94]: 02 / THE PEOPLE
+      - heading "Meet the cast" [level=2] [ref=e95]
+      - paragraph [ref=e96]: Hover over a character in the room for a recap, or tap to inspect. Select a cast member below for their full story.
+      - generic "Characters"
+      - generic [ref=e97]: Select a character to see their details.
+    - region "Spectator account" [ref=e99]:
+      - paragraph [ref=e100]: 03 / PARTICIPATE
+      - heading "Spectator account" [level=2] [ref=e101]
+      - generic [ref=e103]:
+        - generic [ref=e104]:
+          - text: Email
+          - textbox "Email" [ref=e105]
+        - generic [ref=e106]:
+          - text: Password
+          - textbox "Password" [ref=e107]
+        - button "Sign in" [ref=e108] [cursor=pointer]
+        - button "Create account" [ref=e109] [cursor=pointer]
+      - status [ref=e110]: Sign in to use a spectator credit wallet.

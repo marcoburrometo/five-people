@@ -79,6 +79,12 @@ html[data-theme="dark"] .live-view {
   padding: 1.25rem clamp(1rem, 3vw, 3rem) 5rem;
 }
 
+.live-room-page {
+  max-width: none;
+  padding-right: clamp(1rem, 2vw, 2rem);
+  padding-left: clamp(1rem, 2vw, 2rem);
+}
+
 .live-page a {
   text-decoration-color: currentColor;
 }
@@ -205,16 +211,24 @@ html[data-theme="dark"] .live-view {
 }
 
 .show-actions {
-  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.live-toolbar {
+  grid-area: toolbar;
+  min-width: 0;
+  padding: 1rem 1.25rem 0;
+  background: var(--story-panel);
 }
 
 .live-page .participate-button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 2.5rem;
-  min-height: 3.5rem;
-  padding: 0.8rem 1.1rem;
+  gap: 1rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.9rem;
   border: 1px solid #242135;
   border-radius: 0;
   background: #d7ed88;
@@ -227,7 +241,7 @@ html[data-theme="dark"] .live-view {
 }
 
 .live-page .show-actions p {
-  margin: 0.5rem 0 0;
+  margin: 0;
   color: var(--cream-dim);
   font-size: 0.75rem;
 }
@@ -264,8 +278,10 @@ html[data-theme="dark"] .live-view {
 
 .queue-shortcut {
   display: inline-block;
-  margin-top: 0.9rem;
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .live-page .public-queue {
@@ -335,23 +351,24 @@ html[data-theme="dark"] .live-view {
 }
 
 .live-page .room-layout {
-  grid-template-columns: minmax(0, 2fr) minmax(300px, 0.85fr);
-  gap: 1rem 1.5rem;
-  margin-top: 0;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 25vw, 360px);
+  grid-template-areas:
+    "stage toolbar"
+    "stage history"
+    "context history";
+  grid-template-rows: auto 1fr auto;
+  gap: 0 1.25rem;
+  margin-top: 1rem;
 }
 
 .live-page .stage-heading {
-  align-items: end;
-  min-height: 4.5rem;
-  margin-bottom: 1rem;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-bottom: 0.5rem;
 }
 
 .live-page .stage-heading h2 {
-  font-size: clamp(1.6rem, 2vw, 2rem);
-}
-
-.live-page .stage-heading .section-number {
-  margin-bottom: 0.35rem;
+  font-size: 1.2rem;
 }
 
 .live-page .live-meta {
@@ -385,6 +402,10 @@ html[data-theme="dark"] .live-view {
   border: 0;
   background: #17151d;
   box-shadow: none;
+}
+
+.live-page #room {
+  max-height: min(78vh, 900px);
 }
 
 .live-page .stage-frame::before,
@@ -451,6 +472,27 @@ html[data-theme="dark"] .live-view {
   color: var(--story-muted);
 }
 
+.history-list-wrap {
+  position: relative;
+}
+
+.live-page #history-return-live {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  border-color: var(--selected-bg);
+  background: var(--selected-bg);
+  color: var(--selected-text);
+  font-size: 0.8rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+}
+
+.live-page #history-return-live:hover {
+  border-color: var(--selected-bg);
+  background: var(--selected-bg);
+  color: var(--selected-text);
+}
+
 .live-page #history-list {
   max-height: min(46vh, 500px);
   scrollbar-color: var(--story-scroll) transparent;
@@ -489,24 +531,28 @@ html[data-theme="dark"] .live-view {
 }
 
 .live-page .room-stats {
-  margin-top: 1.5rem;
-  padding: 1.25rem 0;
+  margin: 0.75rem 0 0;
+  padding: 0.65rem 0;
   border: 0;
-  border-bottom: 1px solid var(--cream);
+  border-top: 1px solid var(--story-line);
   background: transparent;
 }
 
 .live-page .room-stats dl {
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
 }
 
 .live-page .room-stats dt {
-  font-size: 0.75rem;
+  color: var(--story-muted);
+  font-size: 0.68rem;
 }
 
 .live-page .room-stats dd {
   font-family: var(--font-display);
-  font-size: 1.15rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
 }
 
 .live-page .cast,
@@ -633,7 +679,32 @@ html[data-theme="dark"] .live-view {
 @media (max-width: 900px) {
   .live-page .room-layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "toolbar"
+      "stage"
+      "history"
+      "context";
+    grid-template-rows: auto;
     gap: 1rem;
+  }
+
+  .live-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .live-toolbar .show-actions {
+    flex: 1 1 14rem;
+  }
+
+  .live-page .room-stats {
+    flex: 1 1 18rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   .live-page .history {
@@ -663,10 +734,6 @@ html[data-theme="dark"] .live-view {
     padding: 1.25rem 0;
   }
 
-  .live-page .participate-button {
-    width: 100%;
-  }
-
   .live-page .stage-heading {
     align-items: start;
     flex-direction: column;
@@ -691,23 +758,16 @@ html[data-theme="dark"] .live-view {
 
 /* ---------- story prominence ---------- */
 
-@media (min-width: 901px) {
-  .live-page .room-layout {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  }
-}
-
 .live-page .history {
-  padding: 1.75rem;
-  border-top: 4px solid var(--live);
+  padding: 0.75rem 1.25rem 1.25rem;
 }
 
 .live-page .history h2 {
-  font-size: clamp(1.75rem, 1.4rem + 1vw, 2.25rem);
+  font-size: clamp(1.5rem, 1.25rem + 0.6vw, 1.8rem);
 }
 
 .live-page #history-list {
-  max-height: min(70vh, 720px);
+  max-height: clamp(18rem, calc(100vh - 26rem), 42rem);
 }
 
 .live-page .history-description {

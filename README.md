@@ -22,9 +22,14 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   alongside temporary speech panels anchored to the speaking character.
   Names sit below each character; hover or tap for their public recap.
   Cast buttons also provide keyboard access to full character details.
-- A live event feed and episode timeline help viewers catch up.
-- The live room puts the scene and episode history first, with the story recap
-  below the history. The public suggestion queue follows the scene, with
+- A live event feed and episode timeline help viewers catch up. The feed
+  follows new events at the end, while preserving the viewer's place when
+  reading earlier events; “Back to live” returns to the latest. Event times
+  are shown in UTC.
+- The live room leads with a large scene and episode history alongside it on
+  wide screens, with the story recap below the history. The suggestion shortcut
+  and live statistics sit above the feed on wide screens and above the scene on
+  narrow screens; the introduction follows the scene. The public suggestion queue has
   pending counts, explicit positions and recent response details. A shortcut
   beside the suggestion CTA links to it. The Suggestions drawer opens directly
   on the eligible submission input. **Add credits** opens an independent wallet

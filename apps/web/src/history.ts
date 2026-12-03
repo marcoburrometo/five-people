@@ -38,6 +38,10 @@ export class LivePlaybackBacklog {
   }
 }
 
+export function formatHistoryTime(occurredAt: string): string {
+  return `${new Date(occurredAt).toISOString().slice(11, 19)} UTC`;
+}
+
 export function showInHistory(event: PublicWorldEvent): boolean {
   return (
     event.type !== 'action.applied' ||

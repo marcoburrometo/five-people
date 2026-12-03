@@ -12,13 +12,16 @@ story feed and a lime participation accent. The scene itself stays dark, like a
 screen within the page. Space Grotesk carries headings and controls; IBM Plex
 Mono is used for labels and event data. Fonts remain self-hosted.
 
-The masthead offers direct navigation. The opening explains the premise and
-provides a clear entry to the existing suggestions drawer. The scene and
-public feed sit side by side on wide screens; on narrow screens the feed
-follows the scene. The public suggestion queue follows the scene layout,
-with a pending count, an emphasized next suggestion and explicit queue
-positions separate from suggestion IDs. The main participation area links
-directly to the queue with its current count; unavailable is never shown as
+The masthead offers direct navigation. Suggestions, wallet access, the queue
+shortcut and live statistics sit above the public feed in a compact side column
+next to the maximized scene. On narrow screens these controls precede the scene and the
+feed follows it. The introduction follows the scene layout. The public
+suggestion queue follows, with a pending count, an emphasized next suggestion
+and explicit queue positions separate from suggestion IDs. History shows
+concise UTC times, retains full timestamps on each event and follows new
+events when the viewer is at the end; a floating control returns to live after
+scrolling back. The participation area links directly
+to the queue with its current count; unavailable is never shown as
 an empty queue. Recent suggestion responses remain available in a disclosure.
 Suggestions and wallet management use independent native drawers. The
 suggestion CTA focuses the eligible text input; Add credits opens only the
@@ -30,7 +33,7 @@ Cost and balance-adjustment messages remain beside submission. Each drawer's
 close control remains visible while scrolling, and only one drawer is open at
 a time. Checkout returns open the wallet, not the suggestion composer.
 The episode bar links to replay, while scene context,
-statistics, cast and account controls follow the show. Cast cards lead to
+cast and account controls follow the show. Cast cards lead to
 public character details. The account and root controls retain their existing
 behavior and factual privacy and test-mode copy.
 

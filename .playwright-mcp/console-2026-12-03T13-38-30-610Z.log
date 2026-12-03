@@ -1,0 +1,31 @@
+[     168ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:5173/favicon.ico:1
+[     611ms] [LOG] %c %c %c %c %c Phaser v3.90.0 (Canvas | Web Audio) %c https://phaser.io/v390 background: #ff0000 background: #ffff00 background: #00ff00 background: #00ffff color: #ffffff; background: #000000 background: transparent @ http://127.0.0.1:5173/node_modules/.vite/deps/phaser.js?v=d2cf2927:12088
+[  105739ms] [LOG] %c %c %c %c %c Phaser v3.90.0 (Canvas | Web Audio) %c https://phaser.io/v390 background: #ff0000 background: #ffff00 background: #00ff00 background: #00ffff color: #ffffff; background: #000000 background: transparent @ http://127.0.0.1:5173/node_modules/.vite/deps/phaser.js?v=d2cf2927:12088
+[  161464ms] [ERROR] Failed to load resource: the server responded with a status of 503 (Service Unavailable) @ http://127.0.0.1:5173/api/suggestions/queue:1
+[  161464ms] [ERROR] Suggestion queue unavailable: Error: Queue HTTP 503
+    at refreshSuggestions (http://127.0.0.1:5173/src/live.ts?t=1796305215688:61:27) @ http://127.0.0.1:5173/src/live.ts?t=1796305215688:65
+[  161771ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:5173/api/events?episode=episode-2026-12-03&after=295' failed: Error during WebSocket handshake: Unexpected response code: 503 @ http://127.0.0.1:5173/src/live.ts?t=1796305215688:263
+[  194003ms] [ERROR] Failed to load resource: the server responded with a status of 429 (Too Many Requests) @ http://127.0.0.1:5173/api/suggestions/queue:1
+[  194004ms] [ERROR] Suggestion queue unavailable: Error: Queue HTTP 429
+    at refreshSuggestions (http://127.0.0.1:5173/src/live.ts?t=1796305215688:61:27) @ http://127.0.0.1:5173/src/live.ts?t=1796305215688:65
+[  214491ms] [ERROR] Failed to load resource: the server responded with a status of 429 (Too Many Requests) @ http://127.0.0.1:5173/api/simulation:1
+[  214493ms] [ERROR] Simulation status unavailable: Error: Simulation status HTTP 429
+    at refreshControl (http://127.0.0.1:5173/src/account.ts:63:28) @ http://127.0.0.1:5173/src/account.ts:70
+[  216493ms] [ERROR] Failed to load resource: the server responded with a status of 429 (Too Many Requests) @ http://127.0.0.1:5173/api/stats:1
+[  216494ms] [ERROR] Room statistics unavailable: Error: Room statistics HTTP 429
+    at refreshStats (http://127.0.0.1:5173/src/live.ts?t=1796305215688:36:27) @ http://127.0.0.1:5173/src/live.ts?t=1796305215688:42
+[  251548ms] [ERROR] Failed to load resource: the server responded with a status of 429 (Too Many Requests) @ http://127.0.0.1:5173/api/stats:1
+[  251550ms] [ERROR] Room statistics unavailable: Error: Room statistics HTTP 429
+    at refreshStats (http://127.0.0.1:5173/src/live.ts?t=1796305215688:36:27) @ http://127.0.0.1:5173/src/live.ts?t=1796305215688:42
+[  257462ms] [ERROR] Failed to load resource: the server responded with a status of 429 (Too Many Requests) @ http://127.0.0.1:5173/api/suggestions/queue:1
+[  257462ms] [ERROR] Suggestion queue unavailable: Error: Queue HTTP 429
+    at refreshSuggestions (http://127.0.0.1:5173/src/live.ts?t=1796305215688:61:27) @ http://127.0.0.1:5173/src/live.ts?t=1796305215688:65
+[  278920ms] [ERROR] Failed to load resource: the server responded with a status of 429 (Too Many Requests) @ http://127.0.0.1:5173/api/simulation:1
+[  278920ms] [ERROR] Simulation status unavailable: Error: Simulation status HTTP 429
+    at refreshControl (http://127.0.0.1:5173/src/account.ts:63:28) @ http://127.0.0.1:5173/src/account.ts:70
+[  293769ms] [LOG] %c %c %c %c %c Phaser v3.90.0 (Canvas | Web Audio) %c https://phaser.io/v390 background: #ff0000 background: #ffff00 background: #00ff00 background: #00ffff color: #ffffff; background: #000000 background: transparent @ http://127.0.0.1:5173/node_modules/.vite/deps/phaser.js?v=d2cf2927:12088
+[  375056ms] [LOG] %c %c %c %c %c Phaser v3.90.0 (Canvas | Web Audio) %c https://phaser.io/v390 background: #ff0000 background: #ffff00 background: #00ff00 background: #00ffff color: #ffffff; background: #000000 background: transparent @ http://127.0.0.1:5173/node_modules/.vite/deps/phaser.js?v=d2cf2927:12088
+[  402822ms] [LOG] %c %c %c %c %c Phaser v3.90.0 (Canvas | Web Audio) %c https://phaser.io/v390 background: #ff0000 background: #ffff00 background: #00ff00 background: #00ffff color: #ffffff; background: #000000 background: transparent @ http://127.0.0.1:5173/node_modules/.vite/deps/phaser.js?v=d2cf2927:12088
+[  451503ms] [LOG] %c %c %c %c %c Phaser v3.90.0 (Canvas | Web Audio) %c https://phaser.io/v390 background: #ff0000 background: #ffff00 background: #00ff00 background: #00ffff color: #ffffff; background: #000000 background: transparent @ http://127.0.0.1:5173/node_modules/.vite/deps/phaser.js?v=d2cf2927:12088
+[  473150ms] [LOG] %c %c %c %c %c Phaser v3.90.0 (Canvas | Web Audio) %c https://phaser.io/v390 background: #ff0000 background: #ffff00 background: #00ff00 background: #00ffff color: #ffffff; background: #000000 background: transparent @ http://127.0.0.1:5173/node_modules/.vite/deps/phaser.js?v=d2cf2927:12088
+[  491716ms] [LOG] %c %c %c %c %c Phaser v3.90.0 (Canvas | Web Audio) %c https://phaser.io/v390 background: #ff0000 background: #ffff00 background: #00ff00 background: #00ffff color: #ffffff; background: #000000 background: transparent @ http://127.0.0.1:5173/node_modules/.vite/deps/phaser.js?v=d2cf2927:12088
