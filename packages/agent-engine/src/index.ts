@@ -7,6 +7,8 @@ import type { AgentAction, WorldState } from '@five-people/contracts';
 import {
   AgentActionSchema,
   isSceneCharacterKind,
+  isSittableObjectKind,
+  isSleepableObjectKind,
   toPrivateSnapshot,
   toPublicSnapshot,
   WorldStateSchema,
@@ -239,10 +241,10 @@ const worldRuleDetails = new Set([
   'WHISPER requires another agent and text between 1 and 500 characters',
   'Object target does not exist in this world',
   'Scene characters cannot be used as objects',
-  'SIT requires a chair or bed target',
+  'SIT requires a seated object target',
   'Object must be within three tiles to interact',
   'Seat is occupied by another agent',
-  'SLEEP requires a bed within three tiles',
+  'SLEEP requires a bed or sofa within three tiles',
 ]);
 
 interface TilePosition {
@@ -308,7 +310,7 @@ function resolveObjectTarget(
   const matches = world.objects.filter((object) => {
     const usable =
       action.type === 'SIT'
-        ? object.kind === 'chair' || object.kind === 'bed'
+        ? isSittableObjectKind(object.kind)
         : !isSceneCharacterKind(object.kind);
     if (!usable) return false;
     const id = object.id.toLowerCase();
@@ -368,9 +370,7 @@ function repairAgentAction(
       if (
         !object ||
         (action.type === 'USE_OBJECT' && isSceneCharacterKind(object.kind)) ||
-        (action.type === 'SIT' &&
-          object.kind !== 'chair' &&
-          object.kind !== 'bed')
+        (action.type === 'SIT' && !isSittableObjectKind(object.kind))
       )
         return { action };
       if (manhattan(actor.position, object.position) <= INTERACTION_RANGE) {
@@ -392,7 +392,9 @@ function repairAgentAction(
       };
     }
     case 'SLEEP': {
-      const beds = world.objects.filter((object) => object.kind === 'bed');
+      const beds = world.objects.filter((object) =>
+        isSleepableObjectKind(object.kind),
+      );
       if (
         beds.length === 0 ||
         beds.some(

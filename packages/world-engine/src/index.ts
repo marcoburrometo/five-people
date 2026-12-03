@@ -4,6 +4,8 @@ import {
   type Environment,
   EnvironmentSchema,
   isSceneCharacterKind,
+  isSittableObjectKind,
+  isSleepableObjectKind,
   type MapObject,
   MapObjectKindSchema,
   type SceneChange,
@@ -619,12 +621,8 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
       }
       if (action.type === 'USE_OBJECT' && isSceneCharacterKind(object.kind))
         return 'Scene characters cannot be used as objects';
-      if (
-        action.type === 'SIT' &&
-        object.kind !== 'chair' &&
-        object.kind !== 'bed'
-      ) {
-        return 'SIT requires a chair or bed target';
+      if (action.type === 'SIT' && !isSittableObjectKind(object.kind)) {
+        return 'SIT requires a seated object target';
       }
       const actor = world.agents.find((agent) => agent.id === value.agentId);
       if (
@@ -665,12 +663,12 @@ function validateActionCommand(value: unknown, world: SimulationWorld) {
         !actor ||
         !world.objects.some(
           (object) =>
-            object.kind === 'bed' &&
+            isSleepableObjectKind(object.kind) &&
             manhattanDistance(actor.position, object.position) <=
               INTERACTION_RANGE,
         )
       ) {
-        return 'SLEEP requires a bed within three tiles';
+        return 'SLEEP requires a bed or sofa within three tiles';
       }
       break;
     }
@@ -766,7 +764,33 @@ export function reduceWorld(
       reason: 'Agent does not exist in this world',
     };
   }
-
+  const updatedEnvironment =
+    action.type === 'USE_OBJECT'
+      ? (() => {
+          const object = world.objects.find(
+            (candidate) => candidate.id === action.objectId,
+          );
+          const fire = world.environment?.fire;
+          if (
+            object?.kind !== 'extinguisher' ||
+            !fire ||
+            manhattanDistance(actor.position, object.position) >
+              INTERACTION_RANGE ||
+            manhattanDistance(actor.position, fire) > INTERACTION_RANGE
+          )
+            return world.environment;
+          return {
+            ...(world.environment ?? {
+              weather: 'clear' as const,
+              lighting: 'normal' as const,
+              fire: null,
+              smoke: false,
+            }),
+            fire: null,
+            smoke: false,
+          };
+        })()
+      : world.environment;
   const status: AgentStatus =
     action.type === 'MOVE_TO'
       ? 'moving'
@@ -853,6 +877,7 @@ export function reduceWorld(
       sequence,
       updatedAt: event.occurredAt,
       agents,
+      ...(updatedEnvironment ? { environment: updatedEnvironment } : {}),
     },
     event,
   };

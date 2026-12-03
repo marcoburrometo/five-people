@@ -16,7 +16,9 @@ guess identity from dialogue or execute generated code.
 Extend the existing bounded map-object catalog with recognizable animals,
 passive human figures and common props. The catalog also includes birds,
 rabbits, children, workers, bicycles, cacti, plant variants, pots, shelves,
-cabinets and rugs. The director chooses a supported type only when the
+cabinets and rugs. The catalog also covers seating, appliances, electronics,
+exercise equipment, instruments, workspace objects and outdoor decor. The
+director chooses a supported type only when the
 suggestion warrants it; otherwise it reports unsupported. Its output is
 schema-validated and the worker validates and commits changes under the
 existing lease and fencing rules. Do not copy suggestion text, model code,
@@ -29,6 +31,9 @@ The five protagonists remain the only agents. Entities occupy a map tile and
 cannot be placed on another object, an agent or an active fire. They persist
 in public snapshots and events, render as original pixel art and can be
 removed through a later validated scene change. Replay never calls a model.
+Characters may use supported inanimate objects within range. Chairs, armchairs,
+sofas, couches, stools, benches, swings and ottomans accept SIT actions.
+Beds, sofas and couches accept SLEEP. Living entities never accept object use.
 
 The fake director recognizes a small explicit vocabulary for additions and
 removals. Gemini remains subject to budget, timeout and grounding checks.
