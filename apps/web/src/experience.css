@@ -363,8 +363,13 @@ html[data-theme="dark"] .live-view {
 
 .live-page .stage-heading {
   align-items: center;
+  flex-wrap: wrap;
   min-height: 2.75rem;
   margin-bottom: 0.5rem;
+}
+
+.live-page .stage-heading > div:first-child {
+  flex: 0 0 auto;
 }
 
 .live-page .stage-heading h2 {

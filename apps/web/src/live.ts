@@ -468,25 +468,34 @@ async function run() {
         clearTimeout(historyTimer);
         historyTimer = undefined;
       }
-      statusElement.textContent = 'Room unavailable; retrying...';
+      if (statusElement.dataset.state !== 'error')
+        statusElement.textContent = 'Room unavailable; retrying...';
       statusElement.dataset.state = 'error';
       episodeElement.textContent = 'Episode unavailable; reconnecting...';
       delete episodeElement.dataset.episodeId;
-      placeholderElement.hidden = false;
-      placeholderElement.replaceChildren();
-      const heading = document.createElement('strong');
-      heading.textContent = 'The room is unavailable';
-      const detail = document.createElement('span');
-      detail.textContent =
-        'Trying to reconnect. If this continues, check that the local API is running.';
-      placeholderElement.append(heading, detail);
+      if (
+        placeholderElement.hidden ||
+        placeholderElement.firstElementChild?.textContent !==
+          'The room is unavailable'
+      ) {
+        placeholderElement.hidden = false;
+        const heading = document.createElement('strong');
+        heading.textContent = 'The room is unavailable';
+        const detail = document.createElement('span');
+        detail.textContent =
+          'Trying to reconnect. Check your connection or try again later.';
+        placeholderElement.replaceChildren(heading, detail);
+      }
       conditionsElement.replaceChildren();
       const unavailable = document.createElement('li');
       unavailable.textContent = 'Scene unavailable';
       conditionsElement.append(unavailable);
       dialogueElement.textContent = 'Public dialogue unavailable.';
       actionElement.textContent = 'Visible actions unavailable.';
-      historyStatusElement.textContent = 'History unavailable; retrying...';
+      if (
+        historyStatusElement.textContent !== 'History unavailable; retrying...'
+      )
+        historyStatusElement.textContent = 'History unavailable; retrying...';
       recapStatusElement.textContent = 'Room unavailable; retrying...';
       historyElement.replaceChildren();
       historyFollowing.reset();
