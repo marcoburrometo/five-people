@@ -180,7 +180,7 @@
         <section id="root-suggestion" hidden aria-label="Administrator story suggestion">
           <form id="root-form" tabindex="-1">
             <label for="root-text">Your story suggestion</label>
-            <textarea id="root-text" name="text" maxlength="500" required aria-describedby="root-suggestion-hint" placeholder="e.g. Start a quiet rain shower in the courtyard"></textarea>
+            <textarea id="root-text" name="text" maxlength="120" required aria-describedby="root-suggestion-hint" placeholder="e.g. Start a quiet rain shower in the courtyard"></textarea>
             <p id="root-suggestion-hint" class="suggestion-input-hint">Suggest an action or event, not dialogue. You can name a place or character, such as “the group gathers in the kitchen.”</p>
             <a class="scene-catalog-link" href="#supported-scene">See which scene changes are supported</a>
             <button type="submit" class="primary">Submit suggestion</button>
@@ -196,7 +196,7 @@
             <h3 id="paid-suggestions-heading">Suggest a story event</h3>
             <p id="suggestion-mode-notice" class="wallet-notice"></p>
             <label for="paid-suggestion-text">What should happen?</label>
-            <textarea id="paid-suggestion-text" maxlength="500" required aria-describedby="paid-suggestion-hint" placeholder="e.g. Surprise the group with an unexpected parcel"></textarea>
+            <textarea id="paid-suggestion-text" maxlength="120" required aria-describedby="paid-suggestion-hint" placeholder="e.g. Surprise the group with an unexpected parcel"></textarea>
             <p id="paid-suggestion-hint" class="suggestion-input-hint">Describe one fictional action, place or small event. Characters may respond in their own way.</p>
             <p id="wallet-summary" role="status"></p>
             <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Submit suggestion</button>
@@ -316,7 +316,7 @@
               <h3>Restart episode</h3>
               <p>Start a new Office story for everyone until midnight UTC. The previous story remains in storage; pending suggestions stay in the queue.</p>
               <label for="root-restart-text">Initial story suggestion (optional)</label>
-              <input id="root-restart-text" name="text" type="text" maxlength="500" />
+              <input id="root-restart-text" name="text" type="text" maxlength="120" />
               <label><input id="root-restart-confirm" type="checkbox" required /> I understand this starts a new story for all viewers.</label>
               <button type="submit">Restart episode</button>
               <p id="root-restart-status" role="status"></p>

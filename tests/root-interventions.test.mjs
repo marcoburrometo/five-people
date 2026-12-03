@@ -218,6 +218,49 @@ test('fake director adds and removes recognizable scene entities from suggestion
   assert.equal(spontaneousBird.change.object.kind, 'bird');
 });
 
+test('fake director restores lighting for root and speech restoration cues', async () => {
+  const fake = createFakeDirector();
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('director-test', '2035-05-01T00:00:00.000Z'),
+  );
+  for (const [source, text] of [
+    ['root', 'The power is restored'],
+    ['speech', 'Mara fixed the outage'],
+  ]) {
+    assert.deepEqual(await fake({ sequence: 1, source, text }, snapshot), {
+      outcome: 'change',
+      change: { type: 'lighting', lighting: 'normal' },
+    });
+  }
+});
+
+test('fake director returns every supported consequence for compound suggestions', async () => {
+  const fake = createFakeDirector();
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('director-test', '2035-05-01T00:00:00.000Z'),
+  );
+  const result = await fake(
+    {
+      sequence: 1,
+      source: 'root',
+      text: 'power outage and Mara loses her mind and a dog appears',
+    },
+    snapshot,
+  );
+  assert.equal(result.outcome, 'change-and-social');
+  assert.equal(result.changes.length, 2);
+  assert.ok(
+    result.changes.some(
+      (change) => change.type === 'lighting' && change.lighting === 'outage',
+    ),
+  );
+  assert.ok(
+    result.changes.some(
+      (change) => change.type === 'add-object' && change.object.kind === 'dog',
+    ),
+  );
+});
+
 test('director accepts recognizable entities but rejects generic objects', async () => {
   let kind = 'dog';
   const director = createDirector({

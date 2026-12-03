@@ -429,6 +429,18 @@ export const DirectorOutputSchema = z.discriminatedUnion('outcome', [
   z
     .object({ outcome: z.literal('change'), change: SceneChangeSchema })
     .strict(),
+  z
+    .object({
+      outcome: z.literal('change-multiple'),
+      changes: z.array(SceneChangeSchema).min(2).max(5),
+    })
+    .strict(),
+  z
+    .object({
+      outcome: z.literal('change-and-social'),
+      changes: z.array(SceneChangeSchema).min(1).max(5),
+    })
+    .strict(),
   z.object({ outcome: z.literal('unsupported') }).strict(),
   z.object({ outcome: z.literal('none') }).strict(),
   z.object({ outcome: z.literal('social') }).strict(),
@@ -818,7 +830,7 @@ export const RootInterventionRequestSchema = z
       .string()
       .trim()
       .min(1)
-      .max(500)
+      .max(120)
       .refine(
         (value) =>
           [...value].every((character) => {
