@@ -52,9 +52,21 @@ The dark-theme toggle follows the system preference until a visitor chooses a
 theme, then remembers that choice locally across the live room and replay.
 Both themes retain the same hierarchy, status semantics and accessible contrast.
 
+## About page
+
+The About page opens with an oversized editorial headline beside an original,
+pixel-art-inspired illustration of the shared room. The scene uses simple
+runtime-independent SVG shapes rather than borrowed game assets; its single
+ambient lamp pulse stops for reduced-motion preferences. The explanation below
+uses open editorial sections rather than nested cards, while retaining the
+show's autonomy, moderation, replay, payment and privacy disclosures.
+
 ## Replay and scene
 
-Replay consumes recorded public events only and follows the viewer's theme.
-The Phaser scene uses original runtime-drawn pixel art, labelled
-characters and speaker-labelled subtitles. Character recaps and details
-contain public information only.
+Replay shares the live and About masthead, paper-and-ink palette, typography
+and theme toggle. Its scene remains the visual focus; play, event seeking and
+speed sit together in a lilac control rail, with the selected public event
+clearly readable below. Playback consumes recorded public events only and
+follows the viewer's theme. The Phaser scene uses original runtime-drawn pixel
+art, labelled characters and speaker-labelled subtitles. Character recaps and
+details contain public information only.

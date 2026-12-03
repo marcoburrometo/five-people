@@ -6,23 +6,35 @@
     <title>Five People - Replay</title>
     <script src="/theme-bootstrap.js"></script>
   </head>
-  <body>
+  <body class="live-view">
     <a class="skip-link" href="#replay-controls">Skip to replay controls</a>
-    <main class="replay-page">
+    <main class="live-page replay-page">
       <header class="live-header">
         <div class="brand">
-          <h1>Replay the current episode</h1>
-          <p>Watch from the episode's first event.</p>
+          <a class="brand-mark" href="/" aria-label="Five People home">5<span>●</span></a>
+          <div>
+            <h1>Five People</h1>
+            <p>An unfolding story</p>
+          </div>
         </div>
-        <nav aria-label="Room navigation">
-          <a href="/">Back to live room</a>
+        <nav aria-label="Site navigation">
+          <a href="/">Live room</a>
+          <a href="/#story">The story</a>
+          <a href="/replay/" aria-current="page">Replay</a>
+          <a href="/about/">About</a>
           <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" hidden>Dark theme <span id="theme-state" aria-hidden="true">Off</span></button>
         </nav>
+      </header>
+      <section class="replay-intro" aria-labelledby="replay-heading">
+        <div>
+          <h2 id="replay-heading">Replay the current episode</h2>
+          <p class="replay-description">Watch from the episode's first event.</p>
+        </div>
         <div class="live-meta">
           <p id="status" role="status">Loading public history...</p>
           <p id="episode">Loading episode...</p>
         </div>
-      </header>
+      </section>
       <div class="room-stage">
         <div class="stage-frame">
           <div id="room"></div>
@@ -30,15 +42,19 @@
       </div>
       <section id="replay-controls" class="replay-controls" aria-label="Replay controls" tabindex="-1">
         <button id="play" type="button" class="primary" disabled>Play</button>
-        <label for="timeline">Event timeline</label>
-        <input id="timeline" type="range" min="0" max="0" value="0" disabled />
-        <output id="position" for="timeline">Event 0 of 0</output>
-        <label for="speed">Speed</label>
-        <select id="speed" disabled>
-          <option value="1">1x</option>
-          <option value="2">2x</option>
-          <option value="4">4x</option>
-        </select>
+        <div class="replay-timeline">
+          <label for="timeline">Event timeline</label>
+          <input id="timeline" type="range" min="0" max="0" value="0" disabled />
+          <output id="position" for="timeline">Event 0 of 0</output>
+        </div>
+        <div class="replay-speed">
+          <label for="speed">Speed</label>
+          <select id="speed" disabled>
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="4">4x</option>
+          </select>
+        </div>
       </section>
       <p id="event" class="replay-event">Beginning of story</p>
       <p class="replay-note">Replay shows the episode as it was when you opened it. Pausing takes effect after the current event; seeking pauses playback.</p>

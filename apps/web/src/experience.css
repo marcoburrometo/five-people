@@ -870,21 +870,240 @@ html[data-theme="dark"] .live-view {
 
 /* ---------- about page ---------- */
 
+.about-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 5rem);
+  min-height: min(70vh, 48rem);
+  padding: clamp(3rem, 6vw, 5.5rem) 0 clamp(4rem, 7vw, 6rem);
+}
+
+.about-hero-copy {
+  max-width: 38rem;
+}
+
+.about-hero h2 {
+  margin: 0;
+  font-size: clamp(3.5rem, 6.5vw, 6rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 0.94;
+}
+
+.about-hero h2 span {
+  color: var(--live);
+}
+
+.about-description {
+  max-width: 46ch;
+  margin: 1.5rem 0 1.75rem;
+  color: var(--cream-dim);
+  font-size: clamp(1rem, 1.2vw, 1.15rem);
+  line-height: 1.65;
+}
+
+.about-watch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  min-height: 3.25rem;
+  min-width: 13.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #242135;
+  background: #d7ed88;
+  color: #242135;
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-decoration: none;
+  transition:
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-watch svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-watch:hover {
+  background: #e4f6a8;
+  color: #242135;
+  transform: translateY(-2px);
+}
+
+.about-watch:hover svg {
+  transform: translate(2px, -2px);
+}
+
+.about-watch:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.about-vignette {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #615a73;
+  background: #242135;
+  box-shadow: 0 1.2rem 3rem rgb(20 18 35 / 18%);
+}
+
+.about-room-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.about-room-lamp-glow {
+  animation: about-room-lamp-pulse 3.6s cubic-bezier(0.16, 1, 0.3, 1) infinite
+    alternate;
+}
+
+@keyframes about-room-lamp-pulse {
+  from {
+    opacity: 0.45;
+  }
+
+  to {
+    opacity: 0.95;
+  }
+}
+
+.about-vignette figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  border-top: 1px solid #615a73;
+  color: #f6f2e9;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .about-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: 2.5rem 3rem;
-  max-width: 64rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(3rem, 5vw, 5rem) clamp(2rem, 6vw, 6rem);
+  max-width: 76rem;
+  margin: 0 auto;
+}
+
+.about-grid section {
+  min-width: 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.about-grid section:first-child,
+.about-grid section:last-child {
+  grid-column: 1 / -1;
+}
+
+.about-grid section:first-child {
+  display: grid;
+  grid-template-columns: minmax(14rem, 0.8fr) minmax(0, 1.2fr);
+  gap: clamp(2rem, 5vw, 5rem);
 }
 
 .about-grid h2 {
-  margin: 0 0 0.75rem;
+  max-width: 22ch;
+  margin: 0 0 0.9rem;
+  font-size: clamp(1.45rem, 2vw, 1.8rem);
+  line-height: 1.15;
 }
 
-.about-grid p,
-.about-grid li {
+.live-page #about-sections p,
+.live-page #about-sections li {
   color: var(--cream-dim);
-  max-width: 60ch;
+  max-width: 65ch;
+}
+
+.live-page #about-sections p {
+  margin-bottom: 0.9rem;
+}
+
+.about-grid ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem 3rem;
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+@media (max-width: 900px) {
+  .about-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+    min-height: 0;
+  }
+
+  .about-hero-copy {
+    max-width: 48rem;
+  }
+
+  .about-vignette {
+    max-width: 48rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .about-hero {
+    gap: 2rem;
+    padding: 2.5rem 0 3.5rem;
+  }
+
+  .about-hero h2 {
+    font-size: clamp(3.35rem, 15vw, 5rem);
+  }
+
+  .about-description {
+    margin: 1.15rem 0 1.5rem;
+  }
+
+  .about-watch {
+    width: 100%;
+  }
+
+  .about-vignette figcaption {
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .about-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.75rem;
+  }
+
+  .about-grid section:first-child,
+  .about-grid section:last-child {
+    grid-column: auto;
+  }
+
+  .about-grid section:first-child {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .about-grid ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .about-room-lamp-glow {
+    animation: none;
+  }
+
+  .about-watch,
+  .about-watch svg {
+    transition: none;
+  }
 }
 
 .legal-page > section {

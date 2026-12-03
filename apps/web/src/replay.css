@@ -1,26 +1,117 @@
 .replay-page {
-  max-width: 1100px;
   padding-bottom: 3rem;
 }
 
-.replay-controls label {
-  color: var(--cream-dim);
-  font-size: 0.85rem;
+.replay-intro {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: clamp(1.5rem, 3vw, 2.5rem) 0;
 }
 
-.replay-controls output {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
+.replay-intro h2 {
+  max-width: 20ch;
+  margin: 0;
+  font-size: clamp(2rem, 3.8vw, 3.25rem);
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.replay-description {
+  margin: 0.65rem 0 0;
+  color: var(--cream-dim);
 }
 
 .replay-page .room-stage {
-  margin-top: 1.5rem;
+  margin-top: 0;
+}
+
+.replay-page .stage-frame {
+  border: 0;
+  background: #17151d;
+  box-shadow: none;
+}
+
+.replay-page .stage-frame::before,
+.replay-page .stage-frame::after {
+  display: none;
+}
+
+.replay-page #room {
+  max-height: min(78vh, 900px);
+}
+
+.replay-controls {
+  display: grid;
+  grid-template-areas: "play timeline speed";
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin-top: 0.75rem;
+  padding: 1rem clamp(1rem, 2vw, 1.5rem);
+  border: 1px solid var(--story-line);
+  background: var(--story-panel);
+}
+
+.replay-controls #play {
+  grid-area: play;
+}
+
+.replay-timeline {
+  display: grid;
+  grid-area: timeline;
+  grid-template-areas: "label range output";
+  grid-template-columns: auto minmax(5rem, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.replay-controls label {
+  color: var(--story-muted);
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.replay-timeline label {
+  grid-area: label;
+}
+
+.replay-timeline input {
+  grid-area: range;
+  min-width: 0;
+  margin: 0;
+}
+
+.replay-timeline output {
+  grid-area: output;
+  color: var(--story-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.replay-speed {
+  display: flex;
+  grid-area: speed;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.replay-speed select {
+  min-width: 4.5rem;
 }
 
 .replay-event {
-  margin: 1rem 0 0;
+  margin: 1.5rem 0 0;
   max-width: none;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  font-size: 1rem;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
@@ -29,48 +120,44 @@
   color: var(--cream-dim);
   font-size: 0.85rem;
 }
-html[data-theme="light"] {
-  color-scheme: light;
-  --ink-0: #f3f0e7;
-  --ink-1: #fffdf7;
-  --ink-2: #e9e5d9;
-  --well: #fffdf7;
-  --line: #c9c3b5;
-  --cream: #242135;
-  --cream-dim: #5e596a;
-  --on-cream: #fffdf7;
-  --live: #a72f25;
-  --on-live: #fffdf7;
-  --warn: #765400;
+
+@media (max-width: 800px) {
+  .replay-intro {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+
+  .replay-intro .live-meta {
+    justify-content: flex-start;
+  }
+
+  .replay-controls {
+    grid-template-areas:
+      "play speed"
+      "timeline timeline";
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .replay-timeline {
+    grid-template-areas:
+      "label output"
+      "range range";
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
 
-html[data-theme="dark"] {
-  color-scheme: dark;
-}
+@media (max-width: 600px) {
+  .replay-intro h2 {
+    font-size: clamp(2rem, 9vw, 2.75rem);
+  }
 
-.replay-page .theme-toggle {
-  min-height: 2.75rem;
-  padding: 0.3rem 0.55rem;
-  font-size: 0.8rem;
-}
+  .replay-controls {
+    gap: 0.75rem;
+    padding: 0.9rem;
+  }
 
-.replay-page .theme-toggle span {
-  margin-left: 0.25rem;
-  color: var(--cream-dim);
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-}
-
-html[data-theme="light"] .replay-page a:hover {
-  color: #5142ac;
-}
-
-html[data-theme="light"] .replay-page button.primary:hover:not(:disabled) {
-  background: #5142ac;
-  border-color: #5142ac;
-}
-
-html[data-theme="light"] .replay-page .stage-frame::before,
-html[data-theme="light"] .replay-page .stage-frame::after {
-  border-color: #eec27b;
+  .replay-timeline {
+    gap: 0.55rem 0.75rem;
+  }
 }
