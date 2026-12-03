@@ -162,6 +162,15 @@ test('fake director adds and removes recognizable scene entities from suggestion
     ['Un cucciolo entra nella stanza', 'dog'],
     ['A kitten arrives', 'cat'],
     ['A visitor enters', 'person'],
+    ['Un uccello entra nella stanza', 'bird'],
+    ['A rabbit arrives', 'rabbit'],
+    ['A child enters', 'child'],
+    ['Un lavoratore entra', 'worker'],
+    ['A bicycle appears', 'bicycle'],
+    ['Un cactus arriva', 'cactus'],
+    ['Una pianta alta arriva', 'tall-plant'],
+    ['A shelf appears', 'shelf'],
+    ['A rug appears', 'rug'],
     ['Aggiungi una scatola', 'box'],
   ]) {
     const result = await fake({ sequence: 1, source: 'root', text }, snapshot);
@@ -196,6 +205,12 @@ test('fake director adds and removes recognizable scene entities from suggestion
     await fake({ sequence: 3, source: 'speech', text: 'A puppy!' }, snapshot),
     { outcome: 'none' },
   );
+  const spontaneousBird = await fake(
+    { sequence: 4, source: 'speech', text: 'A bird appears at the window.' },
+    snapshot,
+  );
+  assert.equal(spontaneousBird.outcome, 'change');
+  assert.equal(spontaneousBird.change.object.kind, 'bird');
 });
 
 test('director accepts recognizable entities but rejects generic objects', async () => {

@@ -87,6 +87,7 @@ export class LiveRoom {
   private directorInFlight = false;
   private readonly suggestionAssessor: SuggestionAssessor | undefined;
   private readonly random: RandomSource | undefined;
+  private lastSpontaneousSceneSequence = -50;
 
   constructor(
     repository: FirestoreSimulationRepository,
@@ -634,7 +635,17 @@ export class LiveRoom {
         )
           reflection = undefined;
         if (decision.reason === 'accepted') {
-          const sceneSignal = decision.sceneSignal;
+          const canSignalSpontaneously =
+            world.sequence - this.lastSpontaneousSceneSequence >= 50;
+          let sceneSignal: true | undefined;
+          if (
+            decision.sceneSignal &&
+            canSignalSpontaneously &&
+            (!this.random || this.random.next() < 0.08)
+          ) {
+            sceneSignal = true;
+            this.lastSpontaneousSceneSequence = world.sequence;
+          }
           decision = validateAgentAction(
             socialJob
               ? this.withSuggestion(current, selectedId, socialJob.text)

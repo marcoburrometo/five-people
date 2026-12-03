@@ -14,10 +14,12 @@ guess identity from dialogue or execute generated code.
 ## Decision
 
 Extend the existing bounded map-object catalog with recognizable animals,
-passive human figures and common props. The director chooses a supported type
-only when the suggestion warrants it; otherwise it reports unsupported. Its
-output is schema-validated and the worker validates and commits changes under
-the existing lease and fencing rules. Do not copy suggestion text, model code,
+passive human figures and common props. The catalog also includes birds,
+rabbits, children, workers, bicycles, cacti, plant variants, pots, shelves,
+cabinets and rugs. The director chooses a supported type only when the
+suggestion warrants it; otherwise it reports unsupported. Its output is
+schema-validated and the worker validates and commits changes under the
+existing lease and fencing rules. Do not copy suggestion text, model code,
 names or private data into the new public representation.
 
 Animals and visitors are passive scene entities represented by typed map
@@ -40,3 +42,19 @@ The catalog is intentionally finite. Unsupported kinds, autonomous supporting
 characters, animal behavior and arbitrary generated art are not implemented.
 An accepted entity is a public consequence of a suggestion and may indirectly
 reveal a private initial restart suggestion.
+
+## Episode limit and controlled spontaneity
+
+An episode may accumulate at most 24 intervention-created extra objects.
+Scenario objects, including its original furniture and props, do not consume
+this budget. Removing an extra object releases its slot. The limit protects
+map legibility and snapshot/event size; the current office has enough free tiles
+for validation and bounded random placement.
+
+AI decisions become slightly less predictable by varying permitted dialogue,
+actions and response timing. A separate, rare cooldown prevents repeated
+unprompted additions from a character action. The director may translate an
+explicit or clearly grounded `sceneSignal` into one supported catalog change,
+but it never adds arbitrary generated types or names. Fake providers remain
+deterministic; replay does not call a provider and never invents a new scene
+change. Gemini remains subject to budget, timeout, grounding and validation.

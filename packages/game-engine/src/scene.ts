@@ -335,6 +335,36 @@ export class RoomScene extends Phaser.Scene {
         draw(0x374b5c, -5, 9, 4, 5);
         draw(0x374b5c, 1, 9, 4, 5);
         break;
+      case 'bird':
+        draw(ROOM_COLORS.ink, -9, -4, 18, 10);
+        draw(0x668fb3, -7, -7, 12, 10);
+        draw(0xdde7ed, 4, -5, 5, 5);
+        draw(ROOM_COLORS.ink, 9, -4, 2, 2);
+        draw(0xe2ad58, 11, -2, 5, 3);
+        break;
+      case 'rabbit':
+        draw(ROOM_COLORS.ink, -10, -2, 20, 11);
+        draw(0xd8d2c4, -8, -5, 15, 12);
+        draw(0xd8d2c4, -6, -13, 4, 9);
+        draw(0xd8d2c4, 1, -13, 4, 9);
+        draw(ROOM_COLORS.ink, 8, -4, 2, 2);
+        break;
+      case 'child':
+        draw(ROOM_COLORS.ink, -6, -12, 12, 24);
+        draw(0xf0b58c, -5, -9, 10, 8);
+        draw(0x7ea66c, -5, 0, 10, 9);
+        draw(0x5b4a41, -5, -12, 10, 4);
+        draw(0x354f68, -4, 9, 3, 5);
+        draw(0x354f68, 1, 9, 3, 5);
+        break;
+      case 'worker':
+        draw(ROOM_COLORS.ink, -7, -15, 14, 29);
+        draw(0xf0b58c, -5, -10, 10, 8);
+        draw(0xd9a84b, -6, -1, 12, 10);
+        draw(0x7a5c43, -6, -13, 12, 4);
+        draw(0x42586a, -5, 9, 4, 5);
+        draw(0x42586a, 1, 9, 4, 5);
+        break;
       case 'box':
         draw(ROOM_COLORS.ink, -12, -9, 24, 19);
         draw(0xbb8b55, -10, -7, 20, 15);
@@ -368,6 +398,59 @@ export class RoomScene extends Phaser.Scene {
         draw(0xf1775f, -6, -6, 12, 12);
         draw(0xf7dfb0, -1, -6, 3, 12);
         break;
+      case 'bicycle':
+        draw(ROOM_COLORS.ink, -14, 3, 28, 3);
+        draw(ROOM_COLORS.ink, -12, -8, 24, 16);
+        draw(0x91a3ae, -10, -6, 20, 12);
+        draw(ROOM_COLORS.ink, -14, -12, 5, 5);
+        draw(ROOM_COLORS.ink, 9, -12, 5, 5);
+        break;
+      case 'cactus':
+        draw(ROOM_COLORS.ink, -9, -12, 18, 24);
+        draw(0x4f9662, -5, -10, 10, 20);
+        draw(0x4f9662, -10, -3, 6, 8);
+        draw(0x4f9662, 4, 0, 6, 8);
+        break;
+      case 'small-plant':
+        draw(ROOM_COLORS.ink, -8, 2, 16, 12);
+        draw(0x9a674b, -6, 4, 12, 8);
+        draw(ROOM_COLORS.green, -3, -10, 6, 14);
+        draw(0x5a9666, -8, -5, 6, 8);
+        draw(0x5a9666, 2, -7, 6, 8);
+        break;
+      case 'tall-plant':
+        draw(ROOM_COLORS.ink, -10, 5, 20, 9);
+        draw(0x9a674b, -7, 7, 14, 7);
+        draw(ROOM_COLORS.green, -3, -15, 6, 22);
+        draw(0x5a9666, -10, -8, 8, 10);
+        draw(0x5a9666, 2, -11, 8, 10);
+        break;
+      case 'flower-pot':
+        draw(ROOM_COLORS.ink, -10, 1, 20, 14);
+        draw(0xc18a58, -8, 3, 16, 10);
+        draw(0xdbe6a3, -7, -8, 5, 5);
+        draw(0xe78d93, -1, -11, 6, 6);
+        draw(0x8eb7cf, 5, -7, 5, 5);
+        break;
+      case 'shelf':
+        draw(ROOM_COLORS.ink, -13, -14, 26, 28);
+        draw(0x9c704b, -11, -12, 22, 24);
+        draw(ROOM_COLORS.ink, -11, -4, 22, 3);
+        draw(0x6f8f9f, -8, -10, 5, 5);
+        draw(0xb8a76e, 2, 0, 7, 4);
+        break;
+      case 'cabinet':
+        draw(ROOM_COLORS.ink, -12, -14, 24, 28);
+        draw(0x9c704b, -10, -12, 20, 24);
+        draw(ROOM_COLORS.ink, 0, -10, 2, 20);
+        draw(ROOM_COLORS.ink, -7, 0, 3, 3);
+        draw(ROOM_COLORS.ink, 5, 0, 3, 3);
+        break;
+      case 'rug':
+        draw(ROOM_COLORS.ink, -16, -8, 32, 16);
+        draw(0x8e789f, -14, -6, 28, 12);
+        draw(0xd8c78b, -10, -2, 20, 4);
+        break;
       case 'other':
         draw(ROOM_COLORS.ink, -11, -9, 22, 19);
         draw(0x87908a, -9, -7, 18, 14);
@@ -377,7 +460,11 @@ export class RoomScene extends Phaser.Scene {
     if (
       object.kind === 'dog' ||
       object.kind === 'cat' ||
-      object.kind === 'person'
+      object.kind === 'person' ||
+      object.kind === 'bird' ||
+      object.kind === 'rabbit' ||
+      object.kind === 'child' ||
+      object.kind === 'worker'
     ) {
       container.add(
         this.add
