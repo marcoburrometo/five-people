@@ -14,6 +14,7 @@ import {
 import { productionConfig } from './production-config.ts';
 import { createProductionServer } from './production-server.ts';
 import { createLiveProvider } from './provider.ts';
+import { createInitialGrantEligibility } from './registration-grant.ts';
 import { createRootDiagnostics } from './root-diagnostics.ts';
 import { createSuggestionModerator } from './suggestion-moderation.ts';
 
@@ -57,10 +58,12 @@ const moderator =
       )
     : undefined;
 const firestore = initializeFirebaseAdmin(config.projectId);
+const auth = initializeFirebaseAdminAuth(config.projectId);
 const paymentSettings = liveWalletSettings(process.env);
 const credits = new FirestoreCreditLedger(firestore, {
   mode: paymentSettings ? 'live' : 'test',
   initialGrant: INITIAL_SPECTATOR_CREDITS,
+  initialGrantEligible: createInitialGrantEligibility(auth),
 });
 const wallet = paymentSettings
   ? new FirestoreWallet(firestore, credits)
@@ -86,7 +89,7 @@ server = await createProductionServer({
     singleInstanceId: workerId,
   }),
   credits,
-  auth: initializeFirebaseAdminAuth(config.projectId),
+  auth,
   settings,
   clock,
   workerId,
