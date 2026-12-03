@@ -3,6 +3,8 @@
 #!include:.gitignore
 .env*
 **/.env*
+gha-creds-*.json
+**/gha-creds-*.json
 .agents/
 .claude/
 .copilot/

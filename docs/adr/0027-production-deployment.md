@@ -74,9 +74,11 @@ spend and content risks must be explicitly reviewed before public exposure.
   access. Automated builds use the dedicated `five-people-build` service
   account and an explicit project-owned logs bucket, not the default Compute
   identity. The deployer may only receive `actAs` on the dedicated build and
-  runtime identities. Manual deployments retain their existing build identity
-  unless explicitly opted in. The build permissions and logging path must be
-  verified with a real build before activation.
+  runtime identities. Restrict the Cloud Build legacy service account through
+  project policy before granting build creation, to prevent legacy-trigger
+  privilege escalation. Manual deployments retain their existing Compute
+  build identity unless explicitly opted in. The build permissions and
+  logging path must be verified with a real build before activation.
   Serialize Actions releases, skip queued runs whose commit is no longer the
   tip of `main`, and keep the existing script checks and partial-failure
   behavior. Manual deployments are not covered by Actions concurrency.

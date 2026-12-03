@@ -9,6 +9,8 @@ const region = 'europe-west1';
 const serviceName = 'five-people-api';
 const webOrigin = 'https://five-people.live';
 const serviceAccount = `five-people-runtime@${project}.iam.gserviceaccount.com`;
+const buildServiceAccount = `five-people-build@${project}.iam.gserviceaccount.com`;
+const buildLogsBucket = 'gs://822223880106-global-cloudbuild-logs';
 
 function required(env, name) {
   const value = env[name];
@@ -129,6 +131,9 @@ export async function deploy({
   checkApi,
   log = console.log,
 }) {
+  const dedicatedBuild = env.DEPLOY_USE_DEDICATED_BUILD_ACCOUNT;
+  if (dedicatedBuild !== undefined && dedicatedBuild !== 'true')
+    throw new Error('DEPLOY_USE_DEDICATED_BUILD_ACCOUNT must be true or unset');
   const firebaseProject = required(env, 'NEXT_PUBLIC_FIREBASE_PROJECT_ID');
   if (firebaseProject !== project)
     throw new Error(
@@ -218,6 +223,12 @@ export async function deploy({
     `--project=${project}`,
     '--pack',
     `image=${image}`,
+    ...(dedicatedBuild === 'true'
+      ? [
+          `--service-account=projects/${project}/serviceAccounts/${buildServiceAccount}`,
+          `--gcs-log-dir=${buildLogsBucket}`,
+        ]
+      : []),
     '--quiet',
   ]);
   run('gcloud', [

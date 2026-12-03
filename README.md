@@ -17,7 +17,7 @@ The intended experience is a single public room, available 24/7, where everyone 
 
 The web interface uses original top-down 2D pixel art inspired by classic retro RPGs, with no copied game assets.
 
-- Characters walk, talk, interact with objects, express emotions, and pursue their own goals.
+- Characters walk, talk, interact with objects and each other, express emotions, and pursue their own goals. Recorded gestures range from greetings and affection to brief, non-graphic conflict; they do not cause injuries or damage.
 - Speaker-labelled subtitles below the enlarged scene communicate dialogue
   alongside temporary speech panels anchored to the speaking character.
   Names sit below each character; hover or tap for their public recap.
@@ -750,11 +750,23 @@ WebSockets, crash recovery or rollback. The Hosting deployment needs separate
 verification in a browser. Do not manually deploy `apps/web/dist` after a
 failed command without rebuilding its production configuration.
 
-This script is not wired to GitHub Actions. A future deployment job should
-run only after CI checks, use a protected production environment and approval,
-and authenticate through short-lived Google Workload Identity Federation
-credentials with least privilege; do not commit service-account keys. The
-public Firebase web configuration must be provided as CI variables.
+The CI workflow includes a production deploy job for successful pushes to
+`main`. It is skipped unless the repository variable
+`DEPLOY_AUTOMATION_ENABLED` is exactly `true`. It uses the same script and
+short-lived Workload Identity Federation credentials, skips superseded commits,
+and serializes Actions deploys. Enabling the gate means the next eligible push
+will publish without another manual approval. On GitHub Free, repository
+variables provide its configuration and `main` is not protected: anyone with
+push access can change the workflow and bypass its checks. IAM and the
+repository variables require separate setup; the cloud path has not been
+verified merely by adding the workflow. See the
+[setup and recovery runbook](docs/DEPLOY_AUTOMATION_PLAN.md).
+
+The automated job opts in to the dedicated Cloud Build service account and
+project-owned log bucket with `DEPLOY_USE_DEDICATED_BUILD_ACCOUNT=true`.
+Manual deployments keep the existing default build identity unless that
+variable is explicitly set. The dedicated build path still requires a real
+cloud build to verify its permissions and log configuration.
 
 ### Firebase emulators
 

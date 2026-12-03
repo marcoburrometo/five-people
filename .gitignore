@@ -5,6 +5,7 @@ dist/
 coverage/
 .env*
 !.env.example
+gha-creds-*.json
 .firebase/
 .artifacts/office-experiments/
 firebase-debug.log
