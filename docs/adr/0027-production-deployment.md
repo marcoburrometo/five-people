@@ -60,9 +60,14 @@ spend and content risks must be explicitly reviewed before public exposure.
   deployment are separate operations and may leave a partially updated release.
 - A GitHub Actions job may invoke that same script after successful checks on
   a push to `main`, using a dedicated deploy identity through short-lived OIDC
-  federation. The production environment and an explicit repository variable
-  gate activation; the gate defaults off. Federation must restrict immutable
-  repository and owner IDs, branch, push event and workflow. Never use a
+  federation. An explicit repository variable gates activation; the gate
+  defaults off. GitHub Free private repositories cannot configure deployment
+  environments, so the workflow uses repository variables and a branch-bound
+  OIDC subject instead. Branch protection and review are not enforced: anyone
+  who can push to `main` can alter the workflow and bypass its checks. This
+  residual production risk is accepted for the free-plan setup. Federation
+  must restrict immutable repository and owner IDs, branch, push event,
+  workflow and the branch-bound subject. Never use a
   long-lived service-account key or upload generated credentials. The deployer
   must not get direct access to runtime secrets or Firestore data; its ability
   to deploy code under the runtime identity is nevertheless production-level

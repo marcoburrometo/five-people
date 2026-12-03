@@ -114,6 +114,15 @@ random source for scripted runs. The reducer emits ordered `action.applied`
 events, which `replayWorldEvents` can apply to a checkpoint without rerunning
 agent decisions.
 
+Agents can choose a typed `INTERACT` action for another character: wave, nod,
+point, handshake, high-five, fist-bump, shoulder-pat, hug, kiss, push, slap,
+punch or kick. Contact gestures require one Manhattan tile; wave, nod and point
+allow five. The event is authoritative and replayable, while the renderer
+returns both sprites to their canonical positions. Conflict gestures are brief,
+non-graphic presentation only; there are no injury, damage or health effects.
+Suggestions remain optional cues, and the character can decline. See
+[ADR 0034](adr/0034-social-gesture-actions.md).
+
 The database workspace defines a `SimulationRepository` for ordered episode
 events and versioned world checkpoints. Its in-memory implementation rejects
 sequence gaps and conflicting event IDs, while duplicate appends are ignored.

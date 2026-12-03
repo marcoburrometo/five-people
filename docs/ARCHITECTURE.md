@@ -38,6 +38,13 @@ from dialogue or object kinds. Required effects bypass spontaneous-novelty
 sampling; speech-origin director proposals can only add optional props.
 See [ADR 0032](adr/0032-grounded-agent-decisions.md).
 
+Character-to-character gestures are typed `INTERACT` actions in the same
+ordered `action.applied` stream. They are validated by target and range,
+recorded in private memories as authoritative events, and animated by the
+public renderer without changing canonical positions. Conflict gestures are
+non-graphic and presentation-only. See
+[ADR 0034](adr/0034-social-gesture-actions.md).
+
 Office initialization persists sparse, seeded personal-history threads in
 owner-only private state. Decision contexts activate them intermittently with a
 deterministic event-window key; the provider receives only its own active

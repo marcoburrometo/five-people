@@ -550,12 +550,32 @@ export class LiveRoom {
         decision.action.type === 'SPEAK'
           ? decision.action.text
           : undefined;
+      const assessedInteraction =
+        socialJob &&
+        decision.reason === 'accepted' &&
+        decision.action.type === 'INTERACT'
+          ? {
+              type: 'interaction' as const,
+              agentId: selectedId,
+              targetAgentId: decision.action.targetAgentId,
+              interaction: decision.action.interaction,
+            }
+          : undefined;
+      const socialCandidate =
+        assessedInteraction ??
+        (assessedSpeech !== undefined
+          ? {
+              type: 'speech' as const,
+              agentId: selectedId,
+              text: assessedSpeech,
+            }
+          : undefined);
       const socialAssessment =
-        socialJob && assessedSpeech
+        socialJob && socialCandidate
           ? await this.suggestionAssessor?.(
               socialJob,
               toPublicSnapshot(world),
-              { type: 'speech', agentId: selectedId, text: assessedSpeech },
+              socialCandidate,
               (inputTokens, outputTokens) =>
                 this.recordAssessmentUsage(inputTokens, outputTokens),
             )
@@ -730,12 +750,21 @@ export class LiveRoom {
           actor.dynamics = structuredClone(update.dynamics);
         }
         if (viewerRevision !== this.viewersRevision) return;
+        const matchingSpeech =
+          assessedSpeech !== undefined &&
+          event.payload.action.type === 'SPEAK' &&
+          event.payload.action.text === assessedSpeech;
+        const matchingInteraction =
+          assessedInteraction !== undefined &&
+          event.payload.action.type === 'INTERACT' &&
+          event.payload.action.targetAgentId ===
+            assessedInteraction.targetAgentId &&
+          event.payload.action.interaction === assessedInteraction.interaction;
         const responded =
           socialJob !== undefined &&
           socialAssessment === 'related' &&
           decision.reason === 'accepted' &&
-          event.payload.action.type === 'SPEAK' &&
-          event.payload.action.text === assessedSpeech;
+          (matchingSpeech || matchingInteraction);
         await this.repository.commitEvent(
           event,
           state,
@@ -744,10 +773,11 @@ export class LiveRoom {
           {},
           this.clock.now().getTime(),
           undefined,
-          responded && socialJob && event.payload.action.type === 'SPEAK'
+          responded && socialJob
             ? {
                 job: socialJob,
-                ...(decision.sceneSignal
+                ...(decision.sceneSignal &&
+                event.payload.action.type === 'SPEAK'
                   ? { signal: event.payload.action.text }
                   : {}),
               }
@@ -761,7 +791,9 @@ export class LiveRoom {
             socialJob,
             renewed.fencingToken,
             this.clock.now().getTime(),
-            assessedSpeech && socialAssessment !== 'related'
+            (assessedSpeech !== undefined ||
+              assessedInteraction !== undefined) &&
+              socialAssessment !== 'related'
               ? socialAssessment === 'unrelated'
                 ? 'unrelated'
                 : 'provider-error'

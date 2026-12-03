@@ -152,6 +152,32 @@ test('history describes public dialogue, movement and hidden actions', () => {
   );
 });
 
+test('history describes friendly and hostile character interactions', () => {
+  const names = new Map([
+    ['mara', 'Mara'],
+    ['noah', 'Noah'],
+  ]);
+  for (const [sequence, interaction, expected] of [
+    [1, 'high-five', 'Mara high-fived Noah.'],
+    [2, 'punch', 'Mara punched Noah.'],
+  ]) {
+    assert.equal(
+      describePublicEvent(
+        event(sequence, 'action.applied', {
+          agentId: 'mara',
+          action: {
+            type: 'INTERACT',
+            interaction,
+            targetAgentId: 'noah',
+          },
+        }),
+        names,
+      ),
+      expected,
+    );
+  }
+});
+
 test('history distinguishes suggestions, dialogue and scene changes', () => {
   const names = new Map();
   const suggestion = event(1, 'root.intervention', {

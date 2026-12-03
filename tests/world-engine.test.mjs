@@ -651,6 +651,61 @@ test('reducer applies movement and nearby object interactions immutably', () => 
   assert.equal(tooFar.state, world);
 });
 
+test('character interactions are validated, recorded publicly and replayed without moving either actor', () => {
+  const world = makeWorld();
+  const command = {
+    agentId: 'agent-1',
+    action: {
+      type: 'INTERACT',
+      interaction: 'hug',
+      targetAgentId: 'agent-2',
+    },
+  };
+  assert.equal(validateContractAction(command, world).success, true);
+  const result = reduceWorld(
+    world,
+    command,
+    new Date(timestamp),
+    'hug-event',
+    true,
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.state.agents[0].position, world.agents[0].position);
+  assert.deepEqual(result.state.agents[1].position, world.agents[1].position);
+  assert.deepEqual(
+    toPublicWorldEvent(result.event).payload.action,
+    command.action,
+  );
+  assert.deepEqual(replayWorldEvents(world, [result.event]), result.state);
+  assert.equal(
+    result.state.agents[0].private.memories.at(-1).provenance,
+    'authoritative-event',
+  );
+
+  for (const action of [
+    { type: 'INTERACT', interaction: 'punch', targetAgentId: 'agent-3' },
+    { type: 'INTERACT', interaction: 'wave', targetAgentId: 'missing' },
+    { type: 'INTERACT', interaction: 'wave', targetAgentId: 'agent-1' },
+    { type: 'INTERACT', interaction: 'dance', targetAgentId: 'agent-2' },
+  ]) {
+    assert.equal(
+      reduceWorld(world, { agentId: 'agent-1', action }, new Date(timestamp))
+        .ok,
+      false,
+    );
+  }
+  const distantWave = {
+    agentId: 'agent-1',
+    action: {
+      type: 'INTERACT',
+      interaction: 'wave',
+      targetAgentId: 'agent-5',
+    },
+  };
+  assert.equal(validateContractAction(distantWave, world).success, true);
+  assert.equal(reduceWorld(world, distantWave, new Date(timestamp)).ok, true);
+});
+
 test('scheduler respects action cooldowns and leaves rejected actions unchanged', () => {
   const world = makeWorld();
   const state = createSimulationState(world);

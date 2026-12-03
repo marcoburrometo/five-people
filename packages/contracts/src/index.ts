@@ -11,6 +11,30 @@ export const AgentIdSchema = z
   .min(1)
   .max(64)
   .regex(/^[\w-]+$/);
+export const SocialInteractionSchema = z.enum([
+  'wave',
+  'nod',
+  'point',
+  'handshake',
+  'high-five',
+  'fist-bump',
+  'shoulder-pat',
+  'hug',
+  'kiss',
+  'push',
+  'slap',
+  'punch',
+  'kick',
+]);
+export type SocialInteraction = z.infer<typeof SocialInteractionSchema>;
+
+export function socialInteractionRange(interaction: SocialInteraction): number {
+  return interaction === 'wave' ||
+    interaction === 'nod' ||
+    interaction === 'point'
+    ? 5
+    : 1;
+}
 
 export const RootDiagnosticSchema = z
   .object({
@@ -60,6 +84,7 @@ export const RootDiagnosticSchema = z
         'MOVE_TO',
         'SPEAK',
         'WHISPER',
+        'INTERACT',
         'USE_OBJECT',
         'WAIT',
         'SIT',
@@ -729,6 +754,13 @@ export const AgentActionSchema = z.discriminatedUnion('type', [
     .strict(),
   z
     .object({
+      type: z.literal('INTERACT'),
+      targetAgentId: AgentIdSchema,
+      interaction: SocialInteractionSchema,
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal('USE_OBJECT'),
       objectId: ObjectIdSchema,
     })
@@ -809,6 +841,31 @@ export function createActionCommandSchema(world: WorldState) {
         message: 'Whisper target must be another agent in this world',
         path: ['action', 'targetAgentId'],
       });
+    }
+
+    if (action.type === 'INTERACT') {
+      const actor = world.agents.find((agent) => agent.id === command.agentId);
+      const target = world.agents.find(
+        (agent) => agent.id === action.targetAgentId,
+      );
+      if (!target || target.id === command.agentId) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Gesture target must be another agent in this world',
+          path: ['action', 'targetAgentId'],
+        });
+      } else if (
+        actor &&
+        Math.abs(actor.position.x - target.position.x) +
+          Math.abs(actor.position.y - target.position.y) >
+          socialInteractionRange(action.interaction)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          message: `Interaction target must be within ${socialInteractionRange(action.interaction)} tiles`,
+          path: ['action', 'targetAgentId'],
+        });
+      }
     }
 
     if (
@@ -1167,6 +1224,13 @@ const PublicAgentActionSchema = z.discriminatedUnion('type', [
     .object({
       type: z.literal('SPEAK'),
       text: z.string().min(1).max(500),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('INTERACT'),
+      targetAgentId: AgentIdSchema,
+      interaction: SocialInteractionSchema,
     })
     .strict(),
   z

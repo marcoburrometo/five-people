@@ -287,6 +287,26 @@ export function describePublicEvent(
           return `${name} moved to (${action.position.x}, ${action.position.y}).`;
         case 'SPEAK':
           return `${name}: ${action.text}`;
+        case 'INTERACT': {
+          const target =
+            names.get(action.targetAgentId) ?? action.targetAgentId;
+          const descriptions = {
+            wave: `waved to ${target}`,
+            nod: `nodded to ${target}`,
+            point: `pointed at ${target}`,
+            handshake: `shook hands with ${target}`,
+            'high-five': `high-fived ${target}`,
+            'fist-bump': `fist-bumped ${target}`,
+            'shoulder-pat': `patted ${target}'s shoulder`,
+            hug: `hugged ${target}`,
+            kiss: `kissed ${target}`,
+            push: `pushed ${target}`,
+            slap: `slapped ${target}`,
+            punch: `punched ${target}`,
+            kick: `kicked ${target}`,
+          } satisfies Record<typeof action.interaction, string>;
+          return `${name} ${descriptions[action.interaction]}.`;
+        }
         case 'USE_OBJECT':
           if (
             event.payload.environment?.lighting === 'normal' &&

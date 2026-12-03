@@ -1029,7 +1029,8 @@ export class FirestoreSimulationRepository
             !structurallyEqual(job, director.job) ||
             (job.phase === 'social'
               ? validEvent.type !== 'action.applied' ||
-                validEvent.payload.action.type !== 'SPEAK'
+                (validEvent.payload.action.type !== 'SPEAK' &&
+                  validEvent.payload.action.type !== 'INTERACT')
               : validEvent.type !== 'world.context_changed')
           )
             throw new Error('Director job changed');

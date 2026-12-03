@@ -27,7 +27,7 @@ test('automatic production deploy requires successful main CI and an explicit ga
   assert.match(deployJob, /github\.event_name == 'push'/);
   assert.match(deployJob, /github\.ref == 'refs\/heads\/main'/);
   assert.match(deployJob, /vars\.DEPLOY_AUTOMATION_ENABLED == 'true'/);
-  assert.match(deployJob, /environment: production/);
+  assert.doesNotMatch(deployJob, /^\s+environment:/m);
   assert.match(deployJob, /cancel-in-progress: false/);
   assert.match(
     deployJob,
