@@ -21,6 +21,7 @@ import {
   isSittableObjectKind,
   isSleepableObjectKind,
   objectAffordance,
+  socialInteractionRange,
   toPrivateSnapshot,
   toPublicSnapshot,
   WorldStateSchema,
@@ -675,6 +676,24 @@ function repairAgentAction(
       return {
         action: { type: 'MOVE_TO', position: approach },
         repaired: `${resolved ? `${resolved}; ` : ''}${action.type} target out of reach, moving closer`,
+      };
+    }
+    case 'INTERACT': {
+      const target = world.agents.find(
+        (candidate) => candidate.id === action.targetAgentId,
+      );
+      if (!target || target.id === agentId) return { action };
+      const range = socialInteractionRange(action.interaction);
+      if (manhattan(actor.position, target.position) <= range)
+        return { action };
+      const approach = nearestFreeTile(world, agentId, actor.position, {
+        center: target.position,
+        range,
+      });
+      if (!approach) return { action };
+      return {
+        action: { type: 'MOVE_TO', position: approach },
+        repaired: 'interaction target out of reach, moving closer',
       };
     }
     case 'SLEEP': {

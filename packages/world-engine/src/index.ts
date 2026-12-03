@@ -14,6 +14,8 @@ import {
   objectAffordance,
   type SceneChange,
   SceneChangeSchema,
+  SocialInteractionSchema,
+  socialInteractionRange,
   WorldEventSchema,
 } from '@five-people/contracts';
 import { advanceCharacterDynamics } from './character-dynamics.ts';
@@ -62,6 +64,24 @@ export type SimulationAction =
   | { type: 'MOVE_TO'; position: Position }
   | { type: 'SPEAK'; text: string }
   | { type: 'WHISPER'; targetAgentId: string; text: string }
+  | {
+      type: 'INTERACT';
+      interaction:
+        | 'wave'
+        | 'nod'
+        | 'point'
+        | 'handshake'
+        | 'high-five'
+        | 'fist-bump'
+        | 'shoulder-pat'
+        | 'hug'
+        | 'kiss'
+        | 'push'
+        | 'slap'
+        | 'punch'
+        | 'kick';
+      targetAgentId: string;
+    }
   | { type: 'USE_OBJECT'; objectId: string }
   | { type: 'WAIT'; seconds: number }
   | { type: 'SIT'; objectId: string }
@@ -679,6 +699,30 @@ function validateActionCommand(
         return 'WHISPER requires another agent and text between 1 and 500 characters';
       }
       break;
+    case 'INTERACT': {
+      if (
+        !hasKeys(action, ['type', 'targetAgentId', 'interaction']) ||
+        typeof action.targetAgentId !== 'string' ||
+        action.targetAgentId === value.agentId
+      ) {
+        return 'INTERACT requires another agent as its target';
+      }
+      const interaction = SocialInteractionSchema.safeParse(action.interaction);
+      if (!interaction.success)
+        return 'INTERACT requires a supported interaction';
+      const target = world.agents.find(
+        (agent) => agent.id === action.targetAgentId,
+      );
+      if (!target) return 'INTERACT target does not exist';
+      const actor = world.agents.find((agent) => agent.id === value.agentId);
+      if (
+        !actor ||
+        manhattanDistance(actor.position, target.position) >
+          socialInteractionRange(interaction.data)
+      )
+        return `INTERACT target must be within ${socialInteractionRange(interaction.data)} tiles`;
+      break;
+    }
     case 'USE_OBJECT':
     case 'SIT': {
       if (
@@ -784,6 +828,12 @@ function copyAction(action: SimulationAction): SimulationAction {
       return { ...action };
     case 'WHISPER':
       return { ...action };
+    case 'INTERACT':
+      return {
+        type: action.type,
+        targetAgentId: action.targetAgentId,
+        interaction: action.interaction,
+      };
     case 'USE_OBJECT':
     case 'SIT':
     case 'SLEEP':
@@ -1032,13 +1082,15 @@ function recordActionObservation(
                     ? ('reported-speech' as const)
                     : action.type === 'WHISPER'
                       ? ('private-whisper' as const)
-                      : effect && effect !== 'interact'
+                      : (effect && effect !== 'interact') ||
+                          action.type === 'INTERACT'
                         ? ('authoritative-event' as const)
                         : ('direct-observation' as const),
                 sourceSequence: event.sequence,
                 sourceEventId: event.eventId,
                 importance:
-                  effect && effect !== 'interact'
+                  (effect && effect !== 'interact') ||
+                  action.type === 'INTERACT'
                     ? 80
                     : action.type === 'SPEAK' || action.type === 'WHISPER'
                       ? 50

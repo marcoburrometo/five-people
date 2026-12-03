@@ -7,6 +7,7 @@ import {
   type PublicWorldEvent,
   PublicWorldEventSchema,
   type SceneChange,
+  type SocialInteraction,
 } from '@five-people/contracts';
 import Phaser from 'phaser';
 import {
@@ -924,6 +925,14 @@ export class RoomScene extends Phaser.Scene {
       case 'SLEEP':
         this.setAgentStatus(agentId, 'sleeping');
         break;
+      case 'INTERACT':
+        await this.showInteraction(
+          agentId,
+          action.targetAgentId,
+          action.interaction,
+          instant,
+        );
+        break;
       case 'REACT':
         this.setAgentStatus(agentId, 'idle');
         if (!instant) {
@@ -1046,7 +1055,12 @@ export class RoomScene extends Phaser.Scene {
     this.time.delayedCall(900, () => actor.sprite.clearTint());
   }
 
-  private showActionCue(agentId: string, label: string, object?: MapObject) {
+  private showActionCue(
+    agentId: string,
+    label: string,
+    object?: MapObject,
+    warning = false,
+  ) {
     this.actionCue?.destroy();
     const actor = this.requireAgent(agentId);
     const cue = this.add.container(0, 0).setDepth(UI_DEPTH + 3);
@@ -1063,8 +1077,8 @@ export class RoomScene extends Phaser.Scene {
         .text(actor.sprite.x, Math.max(12, actor.sprite.y - 74), label, {
           fontFamily: 'monospace',
           fontSize: '10px',
-          color: '#282b35',
-          backgroundColor: '#ffe49a',
+          color: warning ? '#fff8e6' : '#282b35',
+          backgroundColor: warning ? '#b54b45' : '#ffe49a',
           padding: { x: 4, y: 2 },
         })
         .setOrigin(0.5, 1),
@@ -1074,6 +1088,132 @@ export class RoomScene extends Phaser.Scene {
       cue.destroy();
       if (this.actionCue === cue) this.actionCue = undefined;
     });
+  }
+
+  private async showInteraction(
+    initiatorId: string,
+    targetId: string,
+    interaction: SocialInteraction,
+    instant: boolean,
+  ) {
+    const initiator = this.requireAgent(initiatorId);
+    const target = this.requireAgent(targetId);
+    this.setAgentStatus(initiatorId, 'idle');
+    if (instant) return;
+
+    const labels: Record<SocialInteraction, string> = {
+      wave: 'WAVES TO',
+      nod: 'NODS TO',
+      point: 'POINTS TO',
+      handshake: 'SHAKES HANDS WITH',
+      'high-five': 'HIGH-FIVES',
+      'fist-bump': 'FIST-BUMPS',
+      'shoulder-pat': 'PATS',
+      hug: 'HUGS',
+      kiss: 'KISSES',
+      push: 'PUSHES',
+      slap: 'SLAPS',
+      punch: 'PUNCHES',
+      kick: 'KICKS',
+    };
+    const hostile = ['push', 'slap', 'punch', 'kick'].includes(interaction);
+    this.showActionCue(
+      initiatorId,
+      `${labels[interaction]} ${target.name.text}`,
+      undefined,
+      hostile,
+    );
+    const paired = !['wave', 'nod', 'point'].includes(interaction);
+    const middleX = (initiator.sprite.x + target.sprite.x) / 2;
+    const middleY = Math.min(initiator.sprite.y, target.sprite.y) - 36;
+    const emblem =
+      interaction === 'hug' || interaction === 'kiss'
+        ? this.add
+            .text(middleX, middleY, '♥', {
+              fontFamily: 'monospace',
+              fontSize: '14px',
+              color: '#ef7f9a',
+              stroke: '#282b35',
+              strokeThickness: 2,
+            })
+            .setOrigin(0.5)
+            .setDepth(UI_DEPTH + 3)
+        : undefined;
+
+    if (this.prefersReducedMotion()) {
+      if (emblem) this.time.delayedCall(1200, () => emblem.destroy());
+      return;
+    }
+
+    const startInitiator = {
+      x: initiator.sprite.x,
+      y: initiator.sprite.y,
+    };
+    const startTarget = { x: target.sprite.x, y: target.sprite.y };
+    const dx = startTarget.x - startInitiator.x;
+    const dy = startTarget.y - startInitiator.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const endInitiator = paired
+      ? {
+          x: startInitiator.x + (dx / distance) * (hostile ? 4 : 8),
+          y: startInitiator.y + (dy / distance) * (hostile ? 4 : 8),
+        }
+      : {
+          x:
+            startInitiator.x +
+            (interaction === 'point' ? Math.sign(dx) * 4 : 0),
+          y: startInitiator.y + (interaction === 'nod' ? 3 : -4),
+        };
+    const endTarget = paired
+      ? {
+          x: startTarget.x - (dx / distance) * (hostile ? 10 : 8),
+          y: startTarget.y - (dy / distance) * (hostile ? 10 : 8),
+        }
+      : startTarget;
+    if (paired) {
+      initiator.sprite.setFlipX(dx < 0);
+      target.sprite.setFlipX(dx > 0);
+    }
+    const tweenTo = (
+      sprite: Phaser.GameObjects.Sprite,
+      position: { x: number; y: number },
+      duration: number,
+      ease: string,
+    ) =>
+      new Promise<void>((resolve) => {
+        this.tweens.add({
+          targets: sprite,
+          ...position,
+          duration,
+          ease,
+          onUpdate: () => {
+            this.positionAgentLabels(initiator);
+            if (paired) this.positionAgentLabels(target);
+          },
+          onComplete: () => resolve(),
+        });
+      });
+
+    await Promise.all([
+      tweenTo(initiator.sprite, endInitiator, 180, 'Sine.easeOut'),
+      ...(paired
+        ? [tweenTo(target.sprite, endTarget, 180, 'Sine.easeOut')]
+        : []),
+    ]);
+    await new Promise<void>((resolve) => {
+      this.time.delayedCall(220, () => resolve());
+    });
+    await Promise.all([
+      tweenTo(initiator.sprite, startInitiator, 180, 'Sine.easeIn'),
+      ...(paired
+        ? [tweenTo(target.sprite, startTarget, 180, 'Sine.easeIn')]
+        : []),
+    ]);
+    initiator.sprite.setFlipX(false);
+    target.sprite.setFlipX(false);
+    this.positionAgentLabels(initiator);
+    if (paired) this.positionAgentLabels(target);
+    emblem?.destroy();
   }
 
   private setAgentStatus(agentId: string, status: AgentStatus) {

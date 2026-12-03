@@ -408,6 +408,52 @@ test('compound planning reserves distinct object positions, retains one-change s
     }),
     'related',
   );
+  const interactionSuggestion = {
+    sequence: 6,
+    source: 'root',
+    text: 'Inez Ortega gives Noah Patel a high-five',
+    phase: 'social',
+  };
+  assert.equal(
+    await assessor(interactionSuggestion, snapshot, {
+      type: 'interaction',
+      agentId: 'inez-ortega',
+      targetAgentId: 'noah-patel',
+      interaction: 'high-five',
+    }),
+    'related',
+  );
+  assert.equal(
+    await assessor(interactionSuggestion, snapshot, {
+      type: 'interaction',
+      agentId: 'inez-ortega',
+      targetAgentId: 'mara-chen',
+      interaction: 'high-five',
+    }),
+    'unrelated',
+  );
+  assert.equal(
+    await assessor(interactionSuggestion, snapshot, {
+      type: 'interaction',
+      agentId: 'inez-ortega',
+      targetAgentId: 'noah-patel',
+      interaction: 'punch',
+    }),
+    'unrelated',
+  );
+  assert.equal(
+    await assessor(
+      { ...interactionSuggestion, text: 'Give Noah Patel a hug' },
+      snapshot,
+      {
+        type: 'interaction',
+        agentId: 'inez-ortega',
+        targetAgentId: 'noah-patel',
+        interaction: 'hug',
+      },
+    ),
+    'related',
+  );
 });
 
 test(
