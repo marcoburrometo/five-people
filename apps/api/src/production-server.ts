@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type {
   FirestoreCreditLedger,
   FirestoreSimulationRepository,
+  FirestoreWallet,
 } from '@five-people/database';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import 'reflect-metadata';
+import type { WalletConfig } from '@five-people/contracts';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { createAccountApi, type TokenVerifier } from './account-api.ts';
 import { createAdminApi } from './admin-api.ts';
@@ -19,7 +21,9 @@ import {
   createRootDiagnostics,
   type RootDiagnostics,
 } from './root-diagnostics.ts';
+import type { WalletCheckoutProvider } from './stripe-wallet.ts';
 import type { SuggestionModerator } from './suggestion-moderation.ts';
+import { createWalletApi } from './wallet-api.ts';
 
 export async function createProductionServer(options: {
   repository: FirestoreSimulationRepository;
@@ -32,7 +36,15 @@ export async function createProductionServer(options: {
   onOwnershipLost: () => void;
   rootDiagnostics?: RootDiagnostics;
   moderate?: SuggestionModerator;
+  wallet?: {
+    store: FirestoreWallet;
+    provider: WalletCheckoutProvider;
+    config: WalletConfig;
+    projectId: string;
+  };
 }) {
+  if (options.wallet && !options.moderate)
+    throw new Error('Live wallet requires moderation');
   const { repository, settings, clock } = options;
   const rootDiagnostics =
     options.rootDiagnostics ?? createRootDiagnostics(clock);
@@ -58,6 +70,7 @@ export async function createProductionServer(options: {
   Module({})(AppModule);
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: false,
+    rawBody: true,
   });
   let stopping = false;
   app.use(
@@ -95,7 +108,50 @@ export async function createProductionServer(options: {
       next();
     },
   );
-  app.useBodyParser('json', { limit: '16kb' });
+  app.useBodyParser('json', { limit: options.wallet ? '256kb' : '16kb' });
+  let walletSweep: Promise<unknown> | undefined;
+  let lastRecovery = 0;
+  const settleWallet = () => {
+    if (stopping || !options.wallet || walletSweep) return;
+    const wallet = options.wallet;
+    walletSweep = (async () => {
+      await wallet.store.settlePending(100, clock.now());
+      if (
+        wallet.provider.recover &&
+        clock.now().getTime() >= lastRecovery + 30_000
+      ) {
+        lastRecovery = clock.now().getTime();
+        await wallet.provider.recover();
+      }
+    })()
+      .catch(() => console.error('Live wallet settlement failed; will retry.'))
+      .finally(() => {
+        walletSweep = undefined;
+      });
+  };
+  if (options.wallet) {
+    const moderate = options.moderate;
+    if (!moderate) throw new Error('Live wallet requires moderation');
+    app.use(
+      createWalletApi(
+        options.auth,
+        options.wallet.store,
+        options.credits,
+        options.wallet.provider,
+        moderate,
+        options.wallet.config,
+        {
+          live: true,
+          projectId: options.wallet.projectId,
+          nodeEnv: 'production',
+        },
+        clock,
+      ),
+    );
+  }
+  const walletTimer = options.wallet
+    ? setInterval(settleWallet, 5000)
+    : undefined;
   app.use(createAccountApi(options.auth, options.credits, false, true));
   app.use(
     createAdminApi(options.auth, repository, clock, randomUUID, {
@@ -248,6 +304,8 @@ export async function createProductionServer(options: {
       stopping = true;
       clearInterval(timer);
       clearInterval(ownershipTimer);
+      if (walletTimer) clearInterval(walletTimer);
+      await walletSweep;
       fanout.stop();
       for (const socket of sockets.clients) socket.terminate();
       sockets.close();

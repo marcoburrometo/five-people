@@ -45,6 +45,40 @@ function validateService(service) {
   }
   if (!env.get('GEMINI_API_KEY')?.valueFrom?.secretKeyRef)
     throw new Error('Cloud Run GEMINI_API_KEY must use Secret Manager');
+  const live = env.get('STRIPE_LIVE_ENABLED')?.value;
+  if (live !== undefined && live !== 'true' && live !== 'false')
+    throw new Error('Cloud Run STRIPE_LIVE_ENABLED must be true or false');
+  if (live === 'true') {
+    for (const name of [
+      'STRIPE_LIVE_SECRET_KEY',
+      'STRIPE_LIVE_WEBHOOK_SECRET',
+    ]) {
+      if (!env.get(name)?.valueFrom?.secretKeyRef)
+        throw new Error(`Cloud Run ${name} must use Secret Manager`);
+    }
+    if (env.get('STRIPE_LIVE_COMMERCIAL_READY')?.value !== 'true')
+      throw new Error('Live commercial and fiscal review must be confirmed');
+    for (const name of [
+      'STRIPE_LIVE_TOPUPS_ENABLED',
+      'STRIPE_LIVE_SUGGESTIONS_ENABLED',
+    ]) {
+      if (!['true', 'false'].includes(env.get(name)?.value))
+        throw new Error(`Cloud Run ${name} must be true or false`);
+    }
+    for (const name of [
+      'STRIPE_LIVE_TOPUP_PACKS',
+      'STRIPE_LIVE_TOPUP_CURRENCY',
+      'SUGGESTION_CREDIT_COST',
+      'STRIPE_LIVE_TAX_CODE',
+      'LIVE_TERMS_URL',
+      'LIVE_PRIVACY_URL',
+      'LIVE_SUPPORT_URL',
+      'SUGGESTION_MODERATION_MODEL',
+    ]) {
+      if (!env.get(name)?.value)
+        throw new Error(`Cloud Run configuration missing: ${name}`);
+    }
+  }
   if (
     env.has('FIRESTORE_EMULATOR_HOST') ||
     env.has('FIREBASE_AUTH_EMULATOR_HOST')
@@ -128,7 +162,8 @@ export async function deploy({
     ],
     { capture: true },
   );
-  const apiOrigin = validateService(JSON.parse(description));
+  const currentService = JSON.parse(description);
+  const apiOrigin = validateService(currentService);
   webEnv.VITE_LIVE_API_ORIGIN = apiOrigin;
 
   log('Running local checks...');
@@ -142,6 +177,23 @@ export async function deploy({
   run('pnpm', ['build']);
   log('Building the production web app...');
   run('pnpm', ['--filter', '@five-people/web', 'build'], { env: webEnv });
+  if (
+    currentService.spec.template.spec.containers[0].env.some(
+      (entry) => entry.name === 'STRIPE_LIVE_ENABLED' && entry.value === 'true',
+    )
+  ) {
+    log('Publishing wallet query indexes before the live API...');
+    run('pnpm', [
+      'exec',
+      'firebase',
+      'deploy',
+      '--only',
+      'firestore:indexes',
+      '--project',
+      project,
+      '--non-interactive',
+    ]);
+  }
 
   const image = `${region}-docker.pkg.dev/${project}/five-people/api:deploy-${randomUUID()}`;
   log(

@@ -37,9 +37,10 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   episode through the latest committed public event when opened; reload for a
   newer view. Playback uses event order rather than original wall-clock gaps.
 - Anonymous visitors can watch and see the local suggestion queue.
-- Verified local roots can submit AI-moderated suggestions. An opt-in,
-  test-mode-only Stripe flow lets authenticated non-root spectators submit
-  individually paid, AI-moderated suggestions. There are no auctions.
+- Verified operators can submit AI-moderated suggestions. Authenticated
+  spectators can optionally fund suggestions with a Stripe credit wallet:
+  local test mode remains available; live mode is implemented but disabled
+  pending commercial/fiscal setup and real verification. There are no auctions.
 - A verified local root can pause and resume the simulation without resetting
   the story or losing queued suggestions. In-flight model calls may finish and
   incur costs, but their results cannot commit after a pause.
@@ -122,10 +123,11 @@ suitable for production.
 
 Characters may react rather than blindly executing a suggestion. The outcome
 remains unpredictable. The existing free-credit ledger is separate and is not
-used by the queue. Non-root spectators can optionally use the separate
+used by the administrator queue. Non-root spectators can optionally use the separate
 [Stripe test credit wallet](docs/STRIPE_TEST_SUGGESTIONS.md), with automatic
-moderation before checkout and signed server payment confirmation before
-enqueueing. There are no live payments. See
+moderation before reserving credits and signed server payment confirmation
+before crediting a top-up. Live payments remain disabled; see the
+[production wallet runbook](docs/STRIPE_LIVE_WALLET.md) and
 [audience interaction](docs/AUCTIONS.md).
 
 The local director can turn supported developments into recorded physical
@@ -162,7 +164,7 @@ from recorded public state and events, not from model-generated UI code.
 | Live transport | WebSockets |
 | Agent memory | Firestore, optional vector retrieval when needed |
 | LLM | Provider abstraction, structured outputs |
-| Payments | Stripe test-mode-only local experiment; live payments unapproved |
+| Payments | Local Stripe sandbox wallet; production wallet implemented but disabled pending commercial/fiscal setup and live verification |
 | Hosting | Firebase Hosting / Cloud Run candidates |
 
 ```mermaid
@@ -212,10 +214,12 @@ These are scenario calculations, not current provider quotes. Actual costs depen
 
 ## Commercial model
 
-An opt-in local Stripe test-mode experiment supports one payment per moderated
-suggestion, with explicitly configured test pricing and no credit packages.
-Live payments require separate product approval and legal, payment, tax and
-refund design.
+The opt-in local Stripe sandbox wallet sells explicitly configured test credit
+packs. The separately configured production wallet initially offers EUR 1,
+including applicable taxes, per credit and one credit per suggestion.
+Implementation is approved, but live sales remain disabled pending completed
+commercial documents, fiscal setup, credentials, deployment and real
+verification. See the [production runbook](docs/STRIPE_LIVE_WALLET.md).
 
 ## Related projects and research
 
@@ -604,7 +608,14 @@ environment variables and Stripe test mode are rejected. The existing
 `LIVE_AI_PROVIDER`, Gemini configuration and local estimated budget settings
 also apply; use a managed secret for the Gemini key, not browser configuration.
 
-The production prototype does not enable Stripe. A verified, non-revoked
+Stripe is disabled by default. The separately configured
+[production wallet](docs/STRIPE_LIVE_WALLET.md) isolates real balances and handles
+signed payments, external refunds, lost disputes and periodic recovery.
+It is **not live yet**: commercial documents are drafts, tax treatment is
+unconfirmed, and deployment/payment verification are pending. Live secrets are
+installed and bound to Cloud Run, but all live payment flags remain off and the
+webhook destination is temporarily disabled. Do not treat
+implementation approval as a completed go-live check. A verified, non-revoked
 Firebase token with the boolean `admin` custom claim enables pause/resume,
 moderated suggestions, episode restart and process-local diagnostics in the
 account panel. The separate local-only `root` claim does not grant production
@@ -635,7 +646,10 @@ The command deploys to the existing `five-people-api` service in
 `europe-west1` and Firebase Hosting. It checks the existing service
 configuration, runs lint, typecheck, unit and emulator tests and a build,
 builds the production web app, builds and deploys a new API image, checks the
-API, then deploys **only** Hosting. It requires the public
+API, then deploys Hosting. When the service is explicitly configured for the
+live wallet, it first requires managed payment secrets and publishes the wallet
+Firestore query indexes before the API; wait for index readiness before opening
+sales. It never deploys Firestore rules. It requires the public
 `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_API_KEY`,
 `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, and `NEXT_PUBLIC_FIREBASE_APP_ID`
 settings in `.env.local` or the environment. The Firebase project must match.
@@ -643,7 +657,8 @@ settings in `.env.local` or the environment. The Firebase project must match.
 The Cloud Run environment, Secret Manager bindings, IAM and Firestore rules
 are **not** changed by this command. In particular, changing Gemini or budget
 values in `.env.local` does not update Cloud Run. Update its configuration
-separately and deliberately. Stripe remains disabled. Source upload uses
+separately and deliberately. The script does not enable Stripe or synchronize
+live credentials from local files. Source upload uses
 `.gcloudignore` and includes current working-tree changes; review them before
 deploying. The command uploads source, publishes to production and can incur
 costs. The emulator test ports must be free.

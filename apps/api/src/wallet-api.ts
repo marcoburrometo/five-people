@@ -34,6 +34,7 @@ type WalletStore = Pick<
   | 'submitSuggestion'
   | 'settleSuggestion'
   | 'balance'
+  | 'allowRequest'
 >;
 
 export function createWalletApi(
@@ -43,10 +44,19 @@ export function createWalletApi(
   stripe: WalletCheckoutProvider,
   moderate: SuggestionModerator,
   config: Omit<WalletConfig, 'enabled'>,
-  localSettings: Parameters<typeof assertLocalRootEnvironment>[0],
+  localSettings:
+    | Parameters<typeof assertLocalRootEnvironment>[0]
+    | { live: true; projectId: string; nodeEnv: string },
   clock = { now: () => new Date() },
 ) {
-  assertLocalRootEnvironment(localSettings);
+  if ('live' in localSettings) {
+    if (
+      localSettings.nodeEnv !== 'production' ||
+      localSettings.projectId.startsWith('demo-') ||
+      config.mode !== 'live'
+    )
+      throw new Error('Production wallet requires explicit live configuration');
+  } else assertLocalRootEnvironment(localSettings);
   const publicConfig = WalletConfigSchema.parse({ enabled: true, ...config });
   return async (
     request: {
@@ -104,7 +114,11 @@ export function createWalletApi(
         return response.status(400).json({ error: 'Invalid Stripe webhook' });
       }
       try {
-        if (payment) await wallet.confirmTopUp(payment, clock.now());
+        if (payment && 'kind' in payment) {
+          if (!stripe.reconcile)
+            throw new Error('Financial processing unavailable');
+          await stripe.reconcile(payment);
+        } else if (payment) await wallet.confirmTopUp(payment, clock.now());
         return response.json({ received: true });
       } catch {
         console.error(
@@ -131,13 +145,24 @@ export function createWalletApi(
         .status(401)
         .json({ error: 'Invalid authentication token' });
     }
-    if (identity.root === true)
+    if (identity.root === true || identity.admin === true)
       return response
         .status(403)
         .json({ error: 'Root controls are separate from spectator credits' });
     const userId = identity.uid;
 
     try {
+      if (
+        (routes.topUp || routes.suggest) &&
+        !(await wallet.allowRequest(
+          userId,
+          routes.topUp ? 'topup' : 'suggestion',
+          clock.now().getTime(),
+        ))
+      )
+        return response
+          .status(429)
+          .json({ error: 'Too many requests; retry in a minute' });
       if (routes.wallet) {
         const balance = await wallet.balance(userId);
         return response.json(
@@ -171,6 +196,10 @@ export function createWalletApi(
       }
 
       if (routes.topUp) {
+        if (config.topUpsEnabled === false)
+          return response
+            .status(503)
+            .json({ error: 'Top-ups are temporarily disabled' });
         const parsed = WalletTopUpRequestSchema.safeParse(request.body);
         const pack = parsed.success
           ? config.packs.find(
@@ -207,6 +236,10 @@ export function createWalletApi(
       }
 
       const parsed = SuggestionCheckoutRequestSchema.safeParse(request.body);
+      if (config.suggestionsEnabled === false)
+        return response
+          .status(503)
+          .json({ error: 'New suggestions are temporarily disabled' });
       if (!parsed.success)
         return response.status(400).json({ error: 'Invalid suggestion' });
       const command = parsed.data;
@@ -217,7 +250,10 @@ export function createWalletApi(
         throw new WalletConflict();
       if (!suggestion) {
         const balance = await wallet.balance(userId);
-        if (balance.availableCredits < config.suggestionCost)
+        if (
+          balance.availableCredits < config.suggestionCost ||
+          (balance.creditDeficit ?? 0) > 0
+        )
           return response
             .status(402)
             .json({ error: 'Insufficient credits; top up your wallet' });

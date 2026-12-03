@@ -120,6 +120,46 @@ test('deploy stops before mutation for wrong project or unsafe Cloud Run setting
   const wrongProject = harness({
     env: { ...publicEnv, NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'other-project' },
   });
+
+  test('live deploy requires managed payment secrets and publishes query indexes before the API', async () => {
+    const liveService = service();
+    const entries = liveService.spec.template.spec.containers[0].env;
+    const values = {
+      STRIPE_LIVE_ENABLED: 'true',
+      STRIPE_LIVE_COMMERCIAL_READY: 'true',
+      STRIPE_LIVE_TOPUPS_ENABLED: 'false',
+      STRIPE_LIVE_SUGGESTIONS_ENABLED: 'false',
+      STRIPE_LIVE_TOPUP_PACKS: '[{"id":"one","credits":1,"amount":100}]',
+      STRIPE_LIVE_TOPUP_CURRENCY: 'eur',
+      SUGGESTION_CREDIT_COST: '1',
+      STRIPE_LIVE_TAX_CODE: 'txcd_fixture',
+      LIVE_TERMS_URL: 'https://example.test/terms/',
+      LIVE_PRIVACY_URL: 'https://example.test/privacy/',
+      LIVE_SUPPORT_URL: 'https://example.test/support/',
+      SUGGESTION_MODERATION_MODEL: 'test-model',
+    };
+    entries.push(
+      ...Object.entries(values).map(([name, value]) => ({ name, value })),
+    );
+    const missingSecrets = harness({ service: liveService });
+    await assert.rejects(deploy(missingSecrets.options), /Secret Manager/);
+    assert.equal(missingSecrets.calls.length, 1);
+    for (const name of ['STRIPE_LIVE_SECRET_KEY', 'STRIPE_LIVE_WEBHOOK_SECRET'])
+      entries.push({
+        name,
+        valueFrom: { secretKeyRef: { name: name.toLowerCase() } },
+      });
+    const live = harness({ service: liveService });
+    await deploy(live.options);
+    const indexes = live.calls.findIndex(({ args }) =>
+      args.includes('firestore:indexes'),
+    );
+    const api = live.calls.findIndex(
+      ({ command, args }) => command === 'gcloud' && args[1] === 'deploy',
+    );
+    assert.ok(indexes > 0 && indexes < api);
+    assert.ok(!live.calls.some(({ args }) => args.includes('firestore:rules')));
+  });
   await assert.rejects(deploy(wrongProject.options), /project/);
   assert.equal(wrongProject.calls.length, 0);
 

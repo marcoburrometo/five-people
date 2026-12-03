@@ -2,9 +2,10 @@
 
 ## Status
 
-Proposed for discussion. This ADR does not approve real-money functionality,
-deployment, Stripe configuration changes, or any production transaction.
-Implementation depends on the decisions and approvals listed below.
+Accepted for implementation of the explicitly requested live wallet. Activation
+requires the seller's validated commercial documents and fiscal configuration,
+isolated test verification and a deliberate production configuration change.
+No automated real payment is authorized.
 
 ## Context
 
@@ -15,11 +16,48 @@ support live payments, refunds, or disputes. See
 [ADR 0027](0027-spectator-credit-wallet.md) and
 [the test-mode guide](../STRIPE_TEST_SUGGESTIONS.md).
 
-The proposed product sells packs directly to spectators, denominated in USD,
+The product sells packs directly to spectators, initially denominated in EUR,
 with taxes included where applicable. Credits are non-transferable and do not
 expire. The seller is based in Italy and would like to sell internationally.
-Prices, credits per pack, cost per suggestion, eligible markets, refund and
-dispute rules, and the legal and tax treatment of prepaid credits remain open.
+The initial offer is EUR 1 inclusive of applicable taxes for one credit; a
+suggestion costs one credit. Offers and costs are validated server configuration
+and are captured immutably per purchase. Introduction into the simulation is
+delivery, not a guarantee of obedience or a particular rendered outcome.
+Pending suggestions do not expire. Cancelled or undeliverable suggestions
+release their credits once. The seller must supply validated terms, privacy,
+support details, eligible markets and fiscal settings before activation.
+The latest readiness check found these are not yet available: the web documents
+are drafts and tax treatment is unknown. Live secrets have since been installed
+and bound to the runtime, with payment flags off and the webhook destination
+temporarily disabled. Deployment and live payment verification are still pending.
+
+## Financial policy
+
+Use direct Stripe Checkout, not Managed Payments. No automatic cash refund
+endpoint is introduced. Refunds made externally and disputes must reconcile:
+
+- Revoke `min(C, ceil(C * R / A))` credits cumulatively for successful refunds,
+  where C is purchased credits, A is the original paid amount and R is the
+  refunded amount in the same minor units. Use exact integer arithmetic.
+- Deduct available credits, then cancel necessary unintroduced suggestions
+  newest first and release their reservations. If still insufficient, record
+  a nonnegative credit deficit. Block new suggestions while in deficit.
+- Future voluntary top-ups and releases offset the deficit first. This is
+  internal accounting, not an automatic monetary charge or debt collection.
+- An open dispute does not prevent spending or top-ups, by explicit product
+  choice. A won dispute causes no reversal; a lost dispute reverses credits
+  proportionally to confirmed principal loss, never dispute fees.
+- Reconcile against authoritative Stripe objects, not event arrival order.
+  Never double-reverse refunds and dispute losses on the same purchase.
+  Later corrections use compensating entries, never delete ledger history.
+- Reconciliation must serialize per payment before fetching Stripe state and
+  fence expired processing attempts. Queue cancellations and worker commits
+  must conflict transactionally so introduced suggestions cannot be cancelled.
+
+Live accounts and payment records use separate collections, start at zero,
+and never import existing test balances. Generic client credit mutation
+endpoints are unavailable in production. Webhooks and reconciliation continue
+when new checkouts are disabled.
 
 ## Alternatives
 
@@ -43,9 +81,10 @@ does not establish that these prepaid credits qualify. Stripe may issue
 refunds in certain circumstances, so refund handling and wallet reconciliation
 must accommodate actions initiated outside the application. Managed Payments
 enables Adaptive Pricing by default; its currency and amount behavior must be
-reconciled with the wallet's immutable USD quote before adoption.
+reconciled with the wallet's immutable EUR quote before adoption. This option
+was not selected for the initial implementation.
 
-## Proposed safeguards, independent of the selected alternative
+## Implementation safeguards
 
 - Keep live payments disabled until separately approved. Retain the local
   emulator and test-mode guards; do not make them a production bypass.
@@ -63,7 +102,7 @@ reconciled with the wallet's immutable USD quote before adoption.
 - Define and implement an audited, recoverable process for refunds,
   chargebacks, disputes, and paid-but-uncredited sessions. The policy must
   explicitly address partial refunds and credits already reserved or spent;
-  no automatic credit reversal policy is assumed here.
+  the financial policy above applies to live records only.
 - Keep account authorization and moderation server-side, deny requests when
   moderation is unavailable, preserve queue and ledger atomicity, and avoid
   logging payment secrets, suggestion text, or private agent context.
@@ -75,19 +114,21 @@ reconciled with the wallet's immutable USD quote before adoption.
   idempotency, concurrency, recovery, mode isolation, and privacy. Verify
   tax behavior and registrations with a qualified advisor before launch.
 
-## Decisions required before implementation
+## Outstanding activation gates
 
-1. Select the seller model after confirming the account and prepaid-credit
-   product are eligible for the selected Stripe offering.
-2. Decide eligible launch markets, tax classification and timing, inclusive
-   pricing, packs, suggestion costs, and customer disclosures.
-3. Decide treatment of unused, reserved, and spent credits for partial and
-   full refunds, disputes, and service failure, including operator authority.
-4. Approve an implementation architecture covering webhook formats and
-   versioning, ledger and data isolation, reconciliation, and rollback.
+The direct seller model, inclusive EUR offer, credit cost and financial
+reversal policy are approved. Implementation is authorized; do not treat that
+as evidence that the payment account or fiscal setup is ready.
 
-These decisions do not themselves authorize live payments or deployment;
-those require separate explicit product approval and launch checks.
+Eligible launch markets, prepaid-credit tax classification and timing,
+registrations and the complete commercial disclosures still require review.
+The implementation supports purchase-time Stripe Tax, not redemption-time
+taxation or a merchant-of-record arrangement. Do not select a tax code or
+enable worldwide sales by assumption.
+
+Live keys, signing secret, webhook configuration, completed public documents,
+deployment verification and an owner-performed real purchase remain necessary.
+See the [live-wallet runbook](../STRIPE_LIVE_WALLET.md).
 
 ## References
 

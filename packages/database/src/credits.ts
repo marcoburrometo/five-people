@@ -25,6 +25,12 @@ export const StoredAccountSchema = z
       .int()
       .nonnegative()
       .max(Number.MAX_SAFE_INTEGER),
+    creditDeficit: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -42,7 +48,14 @@ export const StoredReservationSchema = z
 export const StoredOperationSchema = z
   .object({
     idempotencyKey: z.string(),
-    action: z.enum(['grant', 'topup', 'hold', 'release', 'capture']),
+    action: z.enum([
+      'grant',
+      'topup',
+      'hold',
+      'release',
+      'capture',
+      'adjustment',
+    ]),
     amount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     reservationId: z.string().nullable(),
     reference: z.string().min(1).max(256).optional(),
@@ -59,6 +72,7 @@ function transactionKind(
   entry: z.infer<typeof StoredLedgerEntrySchema>,
 ): WalletTransaction['kind'] {
   if (entry.action === 'grant' || entry.action === 'topup') return entry.action;
+  if (entry.action === 'adjustment') return 'payment-adjustment';
   if (entry.reference?.startsWith('suggestion:')) {
     return `suggestion-${entry.action}` as WalletTransaction['kind'];
   }
@@ -94,6 +108,9 @@ export function balanceFromStoredAccount(value: unknown): CreditBalance {
   return CreditBalanceSchema.parse({
     availableCredits: account.availableCredits,
     reservedCredits: account.reservedCredits,
+    ...(account.creditDeficit !== undefined
+      ? { creditDeficit: account.creditDeficit }
+      : {}),
     updatedAt: account.updatedAt,
   });
 }
@@ -119,14 +136,21 @@ export function toStoredOperation(
 export class FirestoreCreditLedger {
   private readonly firestore: Firestore;
   private readonly initialGrant: number;
+  readonly mode: 'test' | 'live';
 
-  constructor(firestore: Firestore, options: { initialGrant?: number } = {}) {
+  constructor(
+    firestore: Firestore,
+    options: { initialGrant?: number; mode?: 'test' | 'live' } = {},
+  ) {
     const initialGrant = options.initialGrant ?? 0;
     if (!Number.isSafeInteger(initialGrant) || initialGrant < 0) {
       throw new TypeError('Initial grant must be a nonnegative integer');
     }
     this.firestore = firestore;
     this.initialGrant = initialGrant;
+    this.mode = options.mode ?? 'test';
+    if (this.mode === 'live' && initialGrant !== 0)
+      throw new Error('Live credit accounts cannot receive an initial grant');
   }
 
   async history(userId: string, limit = 50): Promise<WalletTransaction[]> {
@@ -260,6 +284,8 @@ export class FirestoreCreditLedger {
     requestedAmount: number | undefined,
     now: Date,
   ): Promise<CreditOperationResult> {
+    if (this.mode === 'live')
+      throw new Error('Live wallet mutations require the wallet service');
     const accountRef = this.accountRef(userId);
     const operationRef = accountRef
       .collection('operations')
@@ -392,7 +418,7 @@ export class FirestoreCreditLedger {
 
   accountRef(userId: string) {
     return this.firestore
-      .collection('accounts')
+      .collection(this.mode === 'live' ? 'liveWalletAccounts' : 'accounts')
       .doc(documentId(userId, 'User ID'));
   }
 }

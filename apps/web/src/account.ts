@@ -281,9 +281,9 @@ export function initializeAccountUi() {
       rootDiagnostics.hidden = !hasControls;
       renderControl();
       if (hasControls) void loadDiagnostics(user, currentRevision);
-      balance.textContent = `${accountBalance.availableCredits} available · ${accountBalance.reservedCredits} reserved`;
+      balance.textContent = `${accountBalance.availableCredits} available · ${accountBalance.reservedCredits} reserved${accountBalance.creditDeficit ? ` · ${accountBalance.creditDeficit} credit deficit` : ''}`;
       status.textContent =
-        'Non-transferable test credits (see wallet in Suggestions)';
+        'Non-transferable credits (see wallet in Suggestions for payment mode and details)';
     } catch (error) {
       if (currentRevision !== revision) return;
       console.error('Account balance unavailable:', error);

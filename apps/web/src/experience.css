@@ -642,3 +642,12 @@ html[data-theme="dark"] .live-view {
   color: var(--cream-dim);
   max-width: 60ch;
 }
+
+.legal-page > section {
+  max-inline-size: 72ch;
+  margin: 3rem auto;
+}
+
+.legal-page > section h2 {
+  margin-block-end: 0.75rem;
+}

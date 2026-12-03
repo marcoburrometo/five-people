@@ -151,7 +151,9 @@
           <p id="root-status" role="status"></p>
         </section>
         <section id="paid-suggestions" hidden aria-labelledby="paid-suggestions-heading">
-          <h3 id="paid-suggestions-heading">Spectator wallet (test only)</h3>
+          <h3 id="paid-suggestions-heading">Spectator wallet</h3>
+          <p id="wallet-mode-notice"></p>
+          <p id="wallet-policies"></p>
           <p id="wallet-summary"></p>
           <div id="wallet-packs" role="group" aria-label="Test credit top-ups"></div>
           <p id="wallet-topup-status" role="status"></p>
@@ -161,7 +163,7 @@
             <ol id="wallet-history" aria-label="Wallet transactions"></ol>
           </details>
           <p>AI-moderated fictional text: humor, light flirting, innuendo and non-graphic conflict are welcome. No explicit sex, graphic violence, hate, targeted harassment, personal data, self-harm or real-world harm instructions. AI moderation can make mistakes.</p>
-          <p>Credits are held when a moderated suggestion is queued, spent only when it is applied to the story, and returned in full if it is discarded. Approved pending and applied text is public. Text is sent to Google for moderation and, if enabled, simulation. Use only fictional test data. Never enter real card details.</p>
+          <p>Credits are held when a moderated suggestion is queued and spent when it is introduced into the story, not when a character obeys it. Pending suggestions do not expire; cancelled or undeliverable suggestions release their credits. Refunds or lost disputes may cancel pending suggestions or create a credit deficit. Approved pending and applied text is public. Text is sent to Google for moderation and simulation. Use only fictional data.</p>
           <form id="paid-suggestion-form">
             <label for="paid-suggestion-text">One story suggestion</label>
             <textarea id="paid-suggestion-text" maxlength="500" required></textarea>
@@ -172,7 +174,7 @@
         </section>
         <section class="suggestion-queue" aria-labelledby="suggestion-queue-heading">
         <h3 id="suggestion-queue-heading">Suggestion queue</h3>
-        <p>Root and credit-funded test suggestions are applied in order, at least 30 seconds apart. Their text stays public in the episode history. Characters may react in their own way.</p>
+        <p>Administrator and credit-funded suggestions are applied in order, at least 30 seconds apart. Their text stays public in the episode history. Characters may react in their own way.</p>
         <p id="suggestions-status" role="status">Loading queue...</p>
         <ol id="suggestions-list" aria-label="Pending suggestions"></ol>
         <h3>Recent suggestion responses</h3>

@@ -75,6 +75,12 @@ export function createAccountApi(
     ) {
       return errorResponse(response, 405, 'Method not allowed');
     }
+    if (adminEnabled && pathname !== '/api/account')
+      return errorResponse(
+        response,
+        403,
+        'Direct credit mutations are unavailable',
+      );
 
     const authorization = request.headers.authorization;
     const match =

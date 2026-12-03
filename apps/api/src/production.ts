@@ -2,9 +2,14 @@ import { randomUUID } from 'node:crypto';
 import {
   FirestoreCreditLedger,
   FirestoreSimulationRepository,
+  FirestoreWallet,
   initializeFirebaseAdmin,
   initializeFirebaseAdminAuth,
 } from '@five-people/database';
+import {
+  createLiveStripeWalletProvider,
+  liveWalletSettings,
+} from './live-stripe-wallet.ts';
 import { productionConfig } from './production-config.ts';
 import { createProductionServer } from './production-server.ts';
 import { createLiveProvider } from './provider.ts';
@@ -51,6 +56,13 @@ const moderator =
       )
     : undefined;
 const firestore = initializeFirebaseAdmin(config.projectId);
+const paymentSettings = liveWalletSettings(process.env);
+const credits = new FirestoreCreditLedger(firestore, {
+  mode: paymentSettings ? 'live' : 'test',
+});
+const wallet = paymentSettings
+  ? new FirestoreWallet(firestore, credits)
+  : undefined;
 const workerId = randomUUID();
 let server: Awaited<ReturnType<typeof createProductionServer>>;
 let stopping = false;
@@ -71,7 +83,7 @@ server = await createProductionServer({
     requireViewers: true,
     singleInstanceId: workerId,
   }),
-  credits: new FirestoreCreditLedger(firestore),
+  credits,
   auth: initializeFirebaseAdminAuth(config.projectId),
   settings,
   clock,
@@ -80,6 +92,16 @@ server = await createProductionServer({
   onOwnershipLost: () => shutdown(1),
   rootDiagnostics,
   ...(moderator ? { moderate: moderator } : {}),
+  ...(wallet && paymentSettings
+    ? {
+        wallet: {
+          store: wallet,
+          provider: createLiveStripeWalletProvider(paymentSettings, wallet),
+          config: paymentSettings.config,
+          projectId: config.projectId,
+        },
+      }
+    : {}),
 });
 await server.listen(config.port, '0.0.0.0');
 process.once('SIGINT', () => shutdown(0));

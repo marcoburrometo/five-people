@@ -977,6 +977,12 @@ export class FirestoreSimulationRepository
         return false;
       }
       if (intervention) {
+        const discarded = await transaction.get(
+          queueRef
+            .collection('discarded')
+            .doc(checkpointId(intervention.sequence)),
+        );
+        if (discarded.exists) throw new Error('Intervention was cancelled');
         const queue = QueueStateSchema.parse(queueSnapshot?.data());
         const entry = QueuedInterventionSchema.parse(entrySnapshot?.data());
         if (
@@ -1424,6 +1430,28 @@ export class FirestoreSimulationRepository
     const queueRef = this.firestore
       .collection('rootInterventionQueue')
       .doc('state');
+    await this.firestore.runTransaction(async (tx) => {
+      const current = await tx.get(queueRef);
+      if (!current.exists) return;
+      const state = QueueStateSchema.parse(current.data());
+      if (state.lastEnqueued - state.lastApplied > 100)
+        throw new Error('Intervention queue exceeds its limit');
+      const refs = [];
+      for (
+        let sequence = state.lastApplied + 1;
+        sequence <= state.lastEnqueued;
+        sequence++
+      )
+        refs.push(queueRef.collection('discarded').doc(checkpointId(sequence)));
+      const cancelled = refs.length ? await tx.getAll(...refs) : [];
+      let cursor = state.lastApplied;
+      for (const entry of cancelled) {
+        if (!entry.exists) break;
+        cursor++;
+      }
+      if (cursor !== state.lastApplied)
+        tx.update(queueRef, { lastApplied: cursor });
+    });
     const snapshot = await queueRef.get();
     if (!snapshot.exists) return undefined;
     const queue = QueueStateSchema.parse(snapshot.data());
@@ -1466,11 +1494,18 @@ export class FirestoreSimulationRepository
         refs.push(queueRef.collection('entries').doc(checkpointId(sequence)));
       }
       const documents = refs.length ? await transaction.getAll(...refs) : [];
-      const entries = documents.map((document, index) => {
+      const discarded = refs.length
+        ? await transaction.getAll(
+            ...refs.map((ref) => queueRef.collection('discarded').doc(ref.id)),
+          )
+        : [];
+      const entries = documents.flatMap((document, index) => {
         const entry = QueuedInterventionSchema.parse(document.data());
         if (entry.sequence !== queue.lastApplied + index + 1)
           throw new Error('Intervention queue sequence mismatch');
-        return { sequence: entry.sequence, text: entry.text };
+        return discarded[index]?.exists
+          ? []
+          : [{ sequence: entry.sequence, text: entry.text }];
       });
       const directorRef = this.suggestionDirectorRef();
       const [pendingJobs, recentJobs] = await Promise.all([

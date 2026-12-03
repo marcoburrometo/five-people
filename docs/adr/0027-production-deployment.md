@@ -53,7 +53,10 @@ spend and content risks must be explicitly reviewed before public exposure.
   Dockerfiles; Cloud Run still runs a built container image.
 - A manually invoked deployment script may update the existing API image and
   Firebase Hosting after local checks, preserving service configuration and
-  IAM. It must not publish Firestore rules or enable payments. API and Hosting
+  IAM. It must not publish Firestore rules or enable payments. For an explicitly
+  configured live wallet it may publish the required query indexes before the
+  API, with commercial and secret-binding preflight checks; see
+  [ADR 0029](0029-production-credit-wallet.md). API and Hosting
   deployment are separate operations and may leave a partially updated release.
 - For an explicitly opted-in local web development session, a loopback-only
   Vite proxy may forward API and WebSocket requests to a configured HTTPS API,

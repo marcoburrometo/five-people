@@ -24,6 +24,12 @@ export const CreditBalanceSchema = z
       .int()
       .nonnegative()
       .max(Number.MAX_SAFE_INTEGER),
+    creditDeficit: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional(),
     updatedAt: z.string().datetime(),
   })
   .strict();

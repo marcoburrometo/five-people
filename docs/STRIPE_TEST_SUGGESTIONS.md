@@ -45,8 +45,12 @@ in the gitignored root `.env.local` (never paste credentials into chat):
 
 Choose **test** pack amounts that satisfy Stripe's currency-specific minimum.
 For zero/three-decimal currencies consult [Stripe's currency rules](https://docs.stripe.com/currencies).
-The UI displays each pack's exact minor-unit amount and currency; Stripe
+The test UI displays each pack's exact minor-unit amount and currency; Stripe
 Checkout displays the formatted total before the test card is submitted.
+
+Production uses a separate, explicitly enabled integration and isolated
+balances; see the [live-wallet runbook](STRIPE_LIVE_WALLET.md). Nothing in this
+local guide authorizes or enables real payments.
 
 Starting `pnpm live:api` with this configuration explicitly enables Gemini
 moderation requests when a spectator submits text; those requests may incur

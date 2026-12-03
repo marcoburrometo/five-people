@@ -51,6 +51,7 @@ export default defineConfig(({ command }) => ({
         live: resolve(import.meta.dirname, 'index.html'),
         replay: resolve(import.meta.dirname, 'replay/index.html'),
         about: resolve(import.meta.dirname, 'about/index.html'),
+        legal: resolve(import.meta.dirname, 'legal/index.html'),
       },
     },
   },

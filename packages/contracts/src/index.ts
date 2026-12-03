@@ -762,6 +762,12 @@ export type WalletPack = z.infer<typeof WalletPackSchema>;
 export const WalletConfigSchema = z
   .object({
     enabled: z.literal(true),
+    mode: z.enum(['test', 'live']).optional(),
+    topUpsEnabled: z.boolean().optional(),
+    suggestionsEnabled: z.boolean().optional(),
+    termsUrl: z.url().optional(),
+    privacyUrl: z.url().optional(),
+    supportUrl: z.url().optional(),
     currency: CurrencySchema,
     suggestionCost: WalletCreditsSchema,
     packs: z.array(WalletPackSchema).min(1).max(10),
@@ -778,6 +784,7 @@ export const WalletTransactionSchema = z
       'suggestion-hold',
       'suggestion-release',
       'suggestion-capture',
+      'payment-adjustment',
       'other',
     ]),
     amount: z.number().int().positive(),

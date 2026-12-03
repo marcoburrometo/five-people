@@ -98,7 +98,18 @@ const SessionSchema = z.object({
 
 export interface WalletCheckoutProvider {
   create(topUp: WalletTopUp): Promise<{ id: string; url: string }>;
-  verify(body: Buffer, signature: string): VerifiedTopUpPayment | undefined;
+  verify(
+    body: Buffer,
+    signature: string,
+  ): VerifiedTopUpPayment | FinancialWebhook | undefined;
+  reconcile?(event: FinancialWebhook): Promise<void>;
+  recover?(): Promise<void>;
+}
+
+export interface FinancialWebhook {
+  kind: 'financial';
+  eventId: string;
+  chargeId: string;
 }
 
 export function createStripeWalletProvider(
