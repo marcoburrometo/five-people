@@ -58,7 +58,7 @@ export function createSuggestionQueueView() {
             : entry.legacyEpisodeId
               ? `Earlier suggestion (${entry.legacyEpisodeId})`
               : `Initial suggestion (${entry.initialEpisodeId})`;
-        item.textContent = `${label}: ${descriptions[entry.status]}${
+        item.textContent = `${label}: ${entry.physicalResponse ? `${entry.physicalResponse.changeCount} physical consequences recorded; ` : ''}${descriptions[entry.status]}${
           entry.response
             ? ` (episode ${entry.response.episodeId}, event #${entry.response.sequence})`
             : ''

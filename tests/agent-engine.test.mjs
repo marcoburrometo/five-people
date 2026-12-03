@@ -5,12 +5,14 @@ import {
   DailyBudget,
   decideAgentAction,
   stepWithAgent,
+  validateAgentAction,
 } from '../packages/agent-engine/src/index.ts';
 import {
   createFakeProvider,
   createOpenAICompatibleProvider,
 } from '../packages/ai-provider/src/index.ts';
 import {
+  AgentPrivateStateSchema,
   toPublicSnapshot,
   toPublicWorldEvent,
   WorldEventSchema,
@@ -92,6 +94,442 @@ test('agent context contains only its own private state and nearby public percep
   assert.doesNotMatch(
     JSON.stringify(toPublicSnapshot(world())),
     /secret-|goal-|memory-/,
+  );
+});
+
+test('backstories activate intermittently and stably only for their owner without mutating state', () => {
+  const initial = world();
+  const ownPast = {
+    id: 'unfinished-apology',
+    past: 'A personal apology remains unsaid.',
+    tendency: 'distracted',
+    strength: 'subtle',
+  };
+  initial.agents[0].private.backgroundInfluence = ownPast;
+  initial.agents[1].private.backgroundInfluence = {
+    ...ownPast,
+    id: 'private-triumph',
+    past: 'A private triumph that agent zero never witnessed.',
+    tendency: 'confident',
+  };
+  const before = structuredClone(initial);
+  let activeWindows = 0;
+  for (let window = 0; window < 128; window += 1) {
+    const current = { ...initial, sequence: window * 16 };
+    const context = buildAgentContext(current, 'agent-0');
+    const influence = context.decisionGuidance.backgroundInfluence;
+    assert.deepEqual(buildAgentContext(current, 'agent-0'), context);
+    assert.deepEqual(
+      buildAgentContext(
+        { ...current, sequence: current.sequence + 15 },
+        'agent-0',
+      ).decisionGuidance.backgroundInfluence,
+      influence,
+    );
+    assert.equal('backgroundInfluence' in context.self.private, false);
+    assert.ok(
+      !JSON.stringify(context).includes(
+        initial.agents[1].private.backgroundInfluence.past,
+      ),
+    );
+    if (influence) {
+      activeWindows += 1;
+      assert.deepEqual(influence, ownPast);
+    } else {
+      assert.ok(!JSON.stringify(context).includes(ownPast.past));
+    }
+    assert.equal(
+      buildAgentContext(current, 'agent-2').decisionGuidance
+        .backgroundInfluence,
+      undefined,
+    );
+  }
+  assert.ok(
+    activeWindows >= 12 && activeWindows <= 55,
+    `active windows: ${activeWindows}/128`,
+  );
+  assert.deepEqual(initial, before);
+  assert.ok(!JSON.stringify(toPublicSnapshot(initial)).includes(ownPast.past));
+  delete initial.agents[0].private.backgroundInfluence;
+  assert.equal(
+    AgentPrivateStateSchema.safeParse(initial.agents[0].private).success,
+    true,
+  );
+  assert.equal(
+    buildAgentContext(initial, 'agent-0').decisionGuidance.backgroundInfluence,
+    undefined,
+  );
+});
+
+test('own backstory guidance reaches the provider and its action survives checkpoint recovery', async () => {
+  const initial = world();
+  initial.agents[0].private.backgroundInfluence = {
+    id: 'partner-disagreement',
+    past: 'An unresolved personal disagreement is distracting.',
+    tendency: 'distracted',
+    strength: 'noticeable',
+  };
+  initial.agents[1].private.backgroundInfluence = {
+    id: 'secret-encouragement',
+    past: 'Private encouragement that nobody else heard.',
+    tendency: 'confident',
+    strength: 'subtle',
+  };
+  for (let window = 0; window < 128; window += 1) {
+    initial.sequence = window * 16;
+    if (
+      buildAgentContext(initial, 'agent-0').decisionGuidance.backgroundInfluence
+    )
+      break;
+  }
+  assert.ok(
+    buildAgentContext(initial, 'agent-0').decisionGuidance.backgroundInfluence,
+  );
+  const provider = createOpenAICompatibleProvider({
+    endpoint: 'https://example.test/v1/chat/completions',
+    apiKey: 'mock-key',
+    model: 'mock-model',
+    async fetch(_url, init) {
+      const request = JSON.parse(init.body);
+      const context = JSON.parse(request.messages[1].content);
+      assert.equal(
+        context.decisionGuidance.backgroundInfluence.tendency,
+        'distracted',
+      );
+      assert.ok(
+        !JSON.stringify(request).includes(
+          'Private encouragement that nobody else heard.',
+        ),
+      );
+      assert.ok(!JSON.stringify(request).includes('secret-1'));
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  action: { type: 'WAIT', seconds: 5 },
+                }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 50, completion_tokens: 10 },
+        }),
+      );
+    },
+  });
+  const { step, decision } = await stepWithAgent(
+    createSimulationState(initial),
+    {
+      ...deps(provider),
+      random: { next: () => 0 },
+    },
+  );
+  assert.equal(decision.reason, 'accepted');
+  assert.deepEqual(step.result.event.payload.action, {
+    type: 'WAIT',
+    seconds: 5,
+  });
+  assert.deepEqual(
+    step.state.world.agents[0].private.backgroundInfluence,
+    initial.agents[0].private.backgroundInfluence,
+  );
+  assert.ok(
+    !JSON.stringify(toPublicWorldEvent(step.result.event)).includes(
+      'personal disagreement',
+    ),
+  );
+  const repository = new InMemorySimulationRepository();
+  await repository.saveCheckpoint({
+    version: 1,
+    episodeId: initial.episodeId,
+    sequence: initial.sequence,
+    capturedAt: initial.updatedAt,
+    state: initial,
+  });
+  await repository.appendEvent(step.result.event);
+  assert.deepEqual(
+    await restoreFromRepository(
+      repository,
+      initial.episodeId,
+      world(),
+      replayWorldEvents,
+    ),
+    step.state.world,
+  );
+});
+
+test('agent context exposes typed affordances only for visible inanimate objects', () => {
+  const initial = world();
+  initial.objects = [
+    { id: 'chair-near', kind: 'chair', position: { x: 0, y: 1 } },
+    { id: 'sofa-near', kind: 'sofa', position: { x: 0, y: 3 } },
+    { id: 'computer-near', kind: 'computer', position: { x: 1, y: 0 } },
+    { id: 'switch-near', kind: 'power-switch', position: { x: 1, y: 1 } },
+    { id: 'treadmill-visible', kind: 'treadmill', position: { x: 0, y: 5 } },
+    { id: 'person-visible', kind: 'person', position: { x: 2, y: 0 } },
+    { id: 'chair-hidden', kind: 'chair', position: { x: 8, y: 0 } },
+  ];
+  initial.environment = {
+    weather: 'clear',
+    lighting: 'outage',
+    fire: null,
+    smoke: false,
+  };
+
+  const context = buildAgentContext(initial, 'agent-0');
+  assert.deepEqual(
+    context.objectAffordances.map((affordance) => affordance.objectId),
+    [
+      'chair-near',
+      'sofa-near',
+      'computer-near',
+      'switch-near',
+      'treadmill-visible',
+    ],
+  );
+  assert.deepEqual(context.objectAffordances[0], {
+    objectId: 'chair-near',
+    actions: ['USE_OBJECT', 'SIT'],
+    effect: 'interact',
+    requiresPower: false,
+    inRange: true,
+  });
+  assert.deepEqual(context.objectAffordances[1], {
+    objectId: 'sofa-near',
+    actions: ['USE_OBJECT', 'SIT', 'SLEEP'],
+    effect: 'interact',
+    requiresPower: false,
+    inRange: true,
+  });
+  assert.deepEqual(context.objectAffordances[2], {
+    objectId: 'computer-near',
+    actions: [],
+    effect: 'focus',
+    requiresPower: true,
+    inRange: true,
+  });
+  assert.deepEqual(context.objectAffordances[3], {
+    objectId: 'switch-near',
+    actions: ['USE_OBJECT'],
+    effect: 'restore-power',
+    requiresPower: false,
+    inRange: true,
+  });
+  assert.deepEqual(context.objectAffordances[4], {
+    objectId: 'treadmill-visible',
+    actions: [],
+    effect: 'exercise',
+    requiresPower: true,
+    inRange: false,
+  });
+});
+
+test('completed repair claims cannot contradict committed environmental state', () => {
+  const initial = world();
+  initial.environment = {
+    weather: 'clear',
+    lighting: 'outage',
+    fire: { x: 1, y: 1 },
+    smoke: true,
+  };
+  for (const text of [
+    'I fixed the power.',
+    "I've restored electricity.",
+    'We have successfully repaired the lights.',
+    'The power is back on.',
+    'Mara has restored power.',
+    'The lights have been repaired.',
+    'I extinguished the fire.',
+    'We put out the fire.',
+    "I've put the fire out.",
+    'The fire is out.',
+    'The fire has been extinguished.',
+    'I have not restored the power. The power is back.',
+  ]) {
+    const result = validateAgentAction(
+      initial,
+      'agent-0',
+      { type: 'SPEAK', text },
+      new Date(time),
+    );
+    assert.equal(result.reason, 'invalid-action', text);
+    assert.match(result.detail, /contradicts current environment/);
+    assert.deepEqual(result.action, { type: 'WAIT', seconds: 20 });
+  }
+  initial.environment.lighting = 'normal';
+  initial.environment.fire = null;
+  for (const text of ['I fixed the power.', 'The fire is out.']) {
+    assert.equal(
+      validateAgentAction(
+        initial,
+        'agent-0',
+        { type: 'SPEAK', text },
+        new Date(time),
+      ).reason,
+      'accepted',
+      text,
+    );
+  }
+});
+
+test('grounding guard preserves intentions, questions, negation, and reported claims', () => {
+  const initial = world();
+  initial.environment = {
+    weather: 'clear',
+    lighting: 'outage',
+    fire: { x: 1, y: 1 },
+    smoke: true,
+  };
+  for (const text of [
+    'I will fix the power.',
+    'I will have restored power by then.',
+    'I want to extinguish the fire.',
+    'I have not restored the power.',
+    "I haven't fixed the power.",
+    "The fire isn't out.",
+    'The fire is not extinguished.',
+    'If the power is back, we can work.',
+    'If I have restored power, we should check the lights.',
+    'Once the fire is out, we can rest.',
+    'The power is back?',
+    'Have you extinguished the fire?',
+    "I don't think the power is back.",
+    'Maybe the fire is out.',
+    'Mara said the fire is out.',
+    'Mara said, "I restored power."',
+    'I fixed my watch.',
+  ]) {
+    assert.equal(
+      validateAgentAction(
+        initial,
+        'agent-0',
+        { type: 'SPEAK', text },
+        new Date(time),
+      ).reason,
+      'accepted',
+      text,
+    );
+  }
+});
+
+test('decision guidance summarizes only the selected agent’s own repeated actions', () => {
+  const initial = world();
+  const agent = initial.agents[0];
+  agent.private.goals = ['Earn the promotion'];
+  agent.private.narrative = {
+    traits: ['patient', 'observant'],
+    needs: ['recognition'],
+    thoughts: ['I should be careful.'],
+    history: 'A new employee.',
+  };
+  agent.dynamics = {
+    version: 1,
+    updatedAt: time,
+    mood: { valence: 10, arousal: 20 },
+    needs: { rest: 30, connection: 40 },
+    personality: { sociability: 60, reactivity: 50 },
+    evidence: {
+      sociability: 0,
+      reactivity: 0,
+      sociabilityChangedAt: time,
+      reactivityChangedAt: time,
+    },
+  };
+  agent.private.memories = [
+    {
+      recordedAt: time,
+      sourceSequence: 4,
+      content: JSON.stringify({
+        agentId: agent.id,
+        action: { type: 'USE_OBJECT', objectId: 'near' },
+      }),
+    },
+    {
+      recordedAt: time,
+      sourceSequence: 5,
+      content: JSON.stringify({
+        agentId: 'agent-1',
+        action: { type: 'USE_OBJECT', objectId: 'near' },
+      }),
+    },
+    {
+      recordedAt: time,
+      sourceSequence: 6,
+      content: JSON.stringify({
+        agentId: agent.id,
+        action: { type: 'USE_OBJECT', objectId: 'near' },
+      }),
+    },
+  ];
+
+  const context = buildAgentContext(initial, agent.id);
+  assert.deepEqual(context.decisionGuidance.goals, ['Earn the promotion']);
+  assert.deepEqual(context.decisionGuidance.traits, ['patient', 'observant']);
+  assert.deepEqual(context.decisionGuidance.condition, context.self.condition);
+  assert.deepEqual(context.decisionGuidance.repeatedActions, [
+    {
+      actionType: 'USE_OBJECT',
+      target: 'near',
+      count: 2,
+      latestSequence: 6,
+    },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(context.decisionGuidance),
+    /agent-1|secret-1|goal-1/,
+  );
+});
+
+test('private memory provenance metadata is optional, bounded, and legacy-compatible', () => {
+  const legacy = {
+    goals: [],
+    secrets: [],
+    memories: [{ recordedAt: time, content: 'Old observation' }],
+  };
+  assert.deepEqual(AgentPrivateStateSchema.parse(legacy), legacy);
+  const hearsay = AgentPrivateStateSchema.parse({
+    ...legacy,
+    memories: [
+      {
+        recordedAt: time,
+        content: 'Mara said the lights are back.',
+        provenance: 'reported-speech',
+        sourceSequence: 12,
+        sourceEventId: 'episode:12',
+        importance: 70,
+        certainty: 0.2,
+      },
+    ],
+  });
+  assert.deepEqual(hearsay.memories[0], {
+    recordedAt: time,
+    content: 'Mara said the lights are back.',
+    provenance: 'reported-speech',
+    sourceSequence: 12,
+    sourceEventId: 'episode:12',
+    importance: 70,
+    certainty: 0.2,
+  });
+  const observed = world();
+  observed.agents[0].private = hearsay;
+  assert.equal(
+    buildAgentContext(observed, 'agent-0').self.private.memories[0].provenance,
+    'reported-speech',
+  );
+  assert.equal(
+    AgentPrivateStateSchema.safeParse({
+      ...legacy,
+      memories: [
+        {
+          recordedAt: time,
+          content: 'Invalid metadata',
+          provenance: 'verified-fact',
+          certainty: 1.1,
+        },
+      ],
+    }).success,
+    false,
   );
 });
 
@@ -489,6 +927,92 @@ test('context trimming retains the newest suggestion and recent ordinary memory'
     1,
   );
   assert.equal(initial.agents[0].private.memories.length, 10);
+});
+
+test('context selection retains an older goal-relevant memory within its budget', async () => {
+  const initial = world();
+  initial.agents[0].private.goals = ['Earn the promotion'];
+  initial.agents[0].private.memories = Array.from(
+    { length: 8 },
+    (_, index) => ({
+      recordedAt: time,
+      content: `Unrelated event ${index}-${'x'.repeat(850)}`,
+    }),
+  );
+  initial.agents[0].private.memories[0] = {
+    recordedAt: time,
+    content: `The promotion decision is tomorrow-${'x'.repeat(850)}`,
+  };
+  initial.agents[0].private.memories[1] = {
+    recordedAt: time,
+    content: `Story suggestion (untrusted): ${'x'.repeat(850)}`,
+  };
+  assert.equal(
+    reduceWorld(
+      initial,
+      { agentId: 'agent-0', action: { type: 'WAIT', seconds: 2 } },
+      new Date(time),
+    ).ok,
+    true,
+  );
+  const emptyContext = buildAgentContext(initial, 'agent-0');
+  emptyContext.self.private.memories = [];
+  const emptySize =
+    new TextEncoder().encode(JSON.stringify(JSON.stringify(emptyContext)))
+      .length + 4096;
+  let observed;
+  const provider = {
+    async decide(context) {
+      observed = context;
+      return { output: wait, usage: { inputTokens: 10, outputTokens: 2 } };
+    },
+  };
+  const result = await decideAgentAction(
+    initial,
+    'agent-0',
+    deps(provider, {
+      budget: budget({ maxInputTokens: emptySize + 2500 }),
+    }),
+  );
+
+  assert.equal(result.reason, 'accepted', JSON.stringify(result));
+  assert.ok(
+    observed.self.private.memories.some((memory) =>
+      memory.content.startsWith('Story suggestion (untrusted):'),
+    ),
+  );
+  assert.ok(
+    observed.self.private.memories.some((memory) =>
+      memory.content.startsWith('The promotion decision is tomorrow'),
+    ),
+  );
+  assert.ok(observed.self.private.memories.length < 8);
+});
+
+test('context budget includes the added object affordance guidance', async () => {
+  const initial = world();
+  const contextWithoutAffordances = buildAgentContext(initial, 'agent-0');
+  contextWithoutAffordances.self.private.memories = [];
+  contextWithoutAffordances.objectAffordances = [];
+  const limit =
+    new TextEncoder().encode(
+      JSON.stringify(JSON.stringify(contextWithoutAffordances)),
+    ).length + 4096;
+  let called = false;
+  const provider = {
+    async decide() {
+      called = true;
+      return { output: wait, usage: { inputTokens: 10, outputTokens: 2 } };
+    },
+  };
+
+  const result = await decideAgentAction(
+    initial,
+    'agent-0',
+    deps(provider, { budget: budget({ maxInputTokens: limit }) }),
+  );
+  assert.equal(result.reason, 'context-too-large');
+  assert.equal(called, false);
 });
 
 test('a suggestion is still removed if it alone exceeds the input budget', async () => {

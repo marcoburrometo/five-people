@@ -7,7 +7,11 @@ import {
   createScriptedFakeProvider,
   type TokenUsage,
 } from '@five-people/ai-provider';
-import type { WorldEvent, WorldState } from '@five-people/contracts';
+import type {
+  SceneChange,
+  WorldEvent,
+  WorldState,
+} from '@five-people/contracts';
 import {
   InMemorySimulationRepository,
   restoreFromRepository,
@@ -19,6 +23,7 @@ import {
   officeScenario,
 } from '@five-people/scenarios';
 import {
+  applySceneChange,
   type Clock,
   createSeededRandom,
   createSimulationState,
@@ -31,6 +36,10 @@ const EPISODE_MINUTES = 60;
 const INTERVENTION_MINUTE = 30;
 const INPUT_COST_PER_TOKEN = 0.000001;
 const OUTPUT_COST_PER_TOKEN = 0.000002;
+const REQUESTED_OBJECT_IDS = [
+  'experiment-whiteboard',
+  'experiment-printer',
+] as const;
 
 export interface AudienceIntervention {
   id: string;
@@ -73,6 +82,29 @@ export interface OfficeExperimentReport {
     estimatedCost: number;
     byAgent: Record<string, TokenUsage & { requests: number }>;
   };
+  evaluation: {
+    groundedEffects: {
+      claims: number;
+      supportedClaims: number;
+      unsupportedClaims: number;
+      supportRate: number | null;
+    };
+    multiObjectCompletion: {
+      requested: number;
+      committed: number;
+      completionRate: number | null;
+    };
+    diversity: {
+      distinctActionPatterns: number;
+      actionPatternRepeatRate: number;
+      distinctDialogueLines: number;
+      dialogueRepeatRate: number;
+    };
+    replayIntegrity: {
+      replayMatchesFinalState: boolean;
+    };
+    notes: string[];
+  };
   coherence: {
     score: number;
     signals: {
@@ -91,6 +123,13 @@ export interface OfficeExperimentResult {
   report: OfficeExperimentReport;
   finalWorld: WorldState;
   replayedWorld: WorldState;
+}
+
+export interface OfficeReproducibilityResult {
+  seed: number;
+  runs: number;
+  identicalReplays: boolean;
+  identicalReports: boolean;
 }
 
 class AcceleratedClock implements Clock {
@@ -118,6 +157,8 @@ function dialogueFor(
   minute: number,
   activeBeat: DirectorBeat | AudienceIntervention | undefined,
   turn: number,
+  visibleObjectKinds: ReadonlySet<string>,
+  powerRestorationConfirmed: boolean,
 ): string {
   if (activeBeat?.minute === minute) {
     const directorLines: Record<string, string> = {
@@ -131,6 +172,23 @@ function dialogueFor(
     }
     const line = directorLines[activeBeat.id];
     if (line) return line;
+  }
+
+  if (
+    minute > INTERVENTION_MINUTE + 1 &&
+    powerRestorationConfirmed &&
+    visibleObjectKinds.has('whiteboard') &&
+    visibleObjectKinds.has('printer')
+  ) {
+    return 'The power is restored after the outage; the whiteboard is here and the printer has arrived.';
+  }
+
+  if (
+    minute > INTERVENTION_MINUTE &&
+    visibleObjectKinds.has('whiteboard') &&
+    visibleObjectKinds.has('printer')
+  ) {
+    return 'The whiteboard is here, and the printer has arrived; I should check the requisition.';
   }
 
   if (minute > INTERVENTION_MINUTE) {
@@ -199,6 +257,10 @@ function makeReport(
   events: readonly WorldEvent[],
   narrativeEvents: OfficeReplay['narrativeEvents'],
   usageRecords: readonly UsageRecord[],
+  initialWorld: WorldState,
+  requestedSceneChanges: number,
+  requestedObjectIds: readonly string[],
+  replayMatchesFinalState: boolean,
 ): OfficeExperimentReport {
   const castIds = new Set(officeScenario.cast.map(({ id }) => id));
   const countsByAgent = new Map<string, number>();
@@ -206,25 +268,109 @@ function makeReport(
   const directorAcknowledgments = new Set<string>();
   let interventionReferences = 0;
   let priorTime = Date.parse(START_TIME);
-  let eventSequence = events.length === EPISODE_MINUTES;
+  let eventSequence = events.length === EPISODE_MINUTES + requestedSceneChanges;
+  const requestedObjects = new Set(requestedObjectIds);
+  const committedObjectIds = new Set<string>();
+  let groundedEffectClaims = 0;
+  let supportedEffectClaims = 0;
+  let lightingChangeCommitted = false;
+  let fireEffectCommitted = false;
+  let fireActive = Boolean(initialWorld.environment?.fire);
+  let lightingOutage = initialWorld.environment?.lighting === 'outage';
+  const objectKinds = new Set<string>(
+    initialWorld.objects.map(({ kind }) => kind),
+  );
+  const actionPatterns = new Set<string>();
+  const dialogueLines = new Set<string>();
+  let actionCount = 0;
+  let dialogueCount = 0;
 
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index];
     if (
       !event ||
-      event.type !== 'action.applied' ||
       event.sequence !== index + 1 ||
-      !castIds.has(event.payload.agentId) ||
       Date.parse(event.occurredAt) < priorTime
     ) {
       eventSequence = false;
       continue;
     }
     priorTime = Date.parse(event.occurredAt);
+    if (event.type === 'world.context_changed') {
+      const change = event.payload.change;
+      if (change.type === 'add-object') {
+        if (requestedObjects.has(change.object.id)) {
+          committedObjectIds.add(change.object.id);
+        }
+        objectKinds.add(change.object.kind);
+      } else if (change.type === 'remove-object') {
+        const removedObject = initialWorld.objects.find(
+          ({ id }) => id === change.objectId,
+        );
+        if (removedObject) objectKinds.delete(removedObject.kind);
+      } else if (change.type === 'lighting') {
+        lightingChangeCommitted = true;
+        lightingOutage = change.lighting === 'outage';
+      } else if (change.type === 'fire') {
+        fireEffectCommitted = true;
+        fireActive = change.position !== null;
+      }
+      continue;
+    }
+    if (
+      event.type !== 'action.applied' ||
+      !castIds.has(event.payload.agentId)
+    ) {
+      eventSequence = false;
+      continue;
+    }
     const agentId = event.payload.agentId;
     countsByAgent.set(agentId, (countsByAgent.get(agentId) ?? 0) + 1);
+    actionCount += 1;
+    actionPatterns.add(
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries(event.payload.action).filter(
+            ([key]) => key !== 'text',
+          ),
+        ),
+      ),
+    );
     const text =
       event.payload.action.type === 'SPEAK' ? event.payload.action.text : '';
+    if (text) {
+      dialogueCount += 1;
+      dialogueLines.add(text.trim().toLocaleLowerCase());
+      const lower = text.toLocaleLowerCase();
+      const claims: Array<() => boolean> = [];
+      if (
+        /\b(power|outage|electricity)\b/.test(lower) &&
+        /\b(back|restored|fixed|repaired|working again)\b/.test(lower)
+      ) {
+        claims.push(() => lightingChangeCommitted && !lightingOutage);
+      }
+      if (
+        /\b(fire|flames)\b/.test(lower) &&
+        /\b(out|extinguished|cleared|gone)\b/.test(lower)
+      ) {
+        claims.push(() => fireEffectCommitted && !fireActive);
+      }
+      if (
+        /\b(whiteboard|printer)\b/.test(lower) &&
+        /\b(appeared|arrived|added|created|is here|are here)\b/.test(lower)
+      ) {
+        const mentionedKinds = ['whiteboard', 'printer'].filter((kind) =>
+          lower.includes(kind),
+        );
+        claims.push(() =>
+          mentionedKinds.every((kind) => objectKinds.has(kind as never)),
+        );
+      }
+      for (const isSupported of claims) {
+        groundedEffectClaims += 1;
+        if (isSupported()) supportedEffectClaims += 1;
+      }
+    }
     const profile = officeScenario.cast.find(
       (character) => character.id === agentId,
     );
@@ -326,6 +472,42 @@ function makeReport(
         outputTokens * OUTPUT_COST_PER_TOKEN,
       byAgent,
     },
+    evaluation: {
+      groundedEffects: {
+        claims: groundedEffectClaims,
+        supportedClaims: supportedEffectClaims,
+        unsupportedClaims: groundedEffectClaims - supportedEffectClaims,
+        supportRate:
+          groundedEffectClaims === 0
+            ? null
+            : supportedEffectClaims / groundedEffectClaims,
+      },
+      multiObjectCompletion: {
+        requested: requestedObjects.size,
+        committed: committedObjectIds.size,
+        completionRate:
+          requestedObjects.size === 0
+            ? null
+            : committedObjectIds.size / requestedObjects.size,
+      },
+      diversity: {
+        distinctActionPatterns: actionPatterns.size,
+        actionPatternRepeatRate:
+          actionCount === 0 ? 0 : 1 - actionPatterns.size / actionCount,
+        distinctDialogueLines: dialogueLines.size,
+        dialogueRepeatRate:
+          dialogueCount === 0 ? 0 : 1 - dialogueLines.size / dialogueCount,
+      },
+      replayIntegrity: {
+        replayMatchesFinalState,
+      },
+      notes: [
+        'Effect claims are a bounded keyword heuristic checked against earlier committed scene changes; a null rate means the run made no detectable claims.',
+        'Compound completion counts requested add-object scene changes committed through applySceneChange and verified by repository replay.',
+        'Dialogue and action diversity use exact normalized lines and action payload patterns, not a judgment of narrative quality.',
+        'Route reports expose only route names and categorical reasons, never decision-context text.',
+      ],
+    },
     coherence: {
       score,
       signals: {
@@ -355,9 +537,11 @@ export async function runOfficeExperiment(
   let currentMinute = 0;
   let activeBeat: DirectorBeat | AudienceIntervention | undefined;
   const narrativeEvents: OfficeReplay['narrativeEvents'] = [];
+  const experimentEvents: WorldEvent[] = [];
   const usageRecords: UsageRecord[] = [];
   const agentTurns = new Map<string, number>();
-  const provider = createScriptedFakeProvider((context) => {
+  let lightingRestoredCommitted = false;
+  const fakeProvider = createScriptedFakeProvider((context) => {
     const character = officeScenario.cast.find(
       ({ id }) => id === context.self.id,
     );
@@ -365,13 +549,27 @@ export async function runOfficeExperiment(
       throw new Error(`Unknown office character ${context.self.id}`);
     const turn = agentTurns.get(character.id) ?? 0;
     agentTurns.set(character.id, turn + 1);
-    const text = dialogueFor(character, currentMinute, activeBeat, turn);
+    const text = dialogueFor(
+      character,
+      currentMinute,
+      activeBeat,
+      turn,
+      new Set(context.objects.map(({ kind }) => kind)),
+      lightingRestoredCommitted && context.environment?.lighting === 'normal',
+    );
+    const action =
+      turn % 4 !== 3 ||
+      activeBeat?.minute === currentMinute ||
+      currentMinute === INTERVENTION_MINUTE
+        ? { type: 'SPEAK', text }
+        : { type: 'WAIT', seconds: 20 };
+    const output = { action };
     const usage = {
       inputTokens: 120 + context.sequence,
-      outputTokens: Math.max(1, Math.ceil(text.length / 4)),
+      outputTokens: Math.max(1, Math.ceil(JSON.stringify(output).length / 4)),
     };
     usageRecords.push({ agentId: character.id, ...usage });
-    return { output: { action: { type: 'SPEAK', text } }, usage };
+    return { output, usage };
   });
   const budget = new DailyBudget({
     dailyLimit: 1,
@@ -397,7 +595,7 @@ export async function runOfficeExperiment(
             minute,
             title: 'An anonymous memo arrives',
             prompt:
-              'An anonymous memo claims the launch date was changed without approval.',
+              'An anonymous memo claims the launch date was changed without approval; the power briefly fails, and a whiteboard and printer arrive.',
           }
         : undefined;
     if (directorBeat) {
@@ -407,12 +605,62 @@ export async function runOfficeExperiment(
     if (intervention) {
       activeBeat = intervention;
       narrativeEvents.push({ ...intervention, kind: 'audience' });
+      const requestedChanges: SceneChange[] = [
+        {
+          type: 'add-object',
+          object: {
+            id: REQUESTED_OBJECT_IDS[0],
+            kind: 'whiteboard',
+            position: { x: 14, y: 2 },
+          },
+        },
+        {
+          type: 'add-object',
+          object: {
+            id: REQUESTED_OBJECT_IDS[1],
+            kind: 'printer',
+            position: { x: 15, y: 2 },
+          },
+        },
+        { type: 'lighting', lighting: 'outage' },
+      ];
+      for (const change of requestedChanges) {
+        const applied = applySceneChange(
+          state.world,
+          change,
+          clock.now(),
+          `${episodeId}-scene-${state.world.sequence + 1}`,
+        );
+        state = { ...state, world: applied.state };
+        experimentEvents.push(applied.event);
+        if (!(await repository.appendEvent(applied.event))) {
+          throw new Error(
+            `Office scene event ${applied.event.eventId} was not appended`,
+          );
+        }
+      }
+    }
+    if (minute === INTERVENTION_MINUTE + 1) {
+      const restored = applySceneChange(
+        state.world,
+        { type: 'lighting', lighting: 'normal' },
+        clock.now(),
+        `${episodeId}-scene-${state.world.sequence + 1}`,
+      );
+      state = { ...state, world: restored.state };
+      experimentEvents.push(restored.event);
+      lightingRestoredCommitted = true;
+      if (!(await repository.appendEvent(restored.event))) {
+        throw new Error(
+          `Office scene event ${restored.event.eventId} was not appended`,
+        );
+      }
     }
 
     const { step, decision } = await stepWithAgent(state, {
       clock,
       random,
-      provider,
+      provider: fakeProvider,
       budget,
       timeoutMs: 100,
       cooldownMs: 60_000,
@@ -427,6 +675,7 @@ export async function runOfficeExperiment(
         `Office event ${step.result.event.eventId} was not appended`,
       );
     }
+    experimentEvents.push(step.result.event);
     state = step.state;
     if (minute % 15 === 0 && minute < EPISODE_MINUTES) {
       await repository.saveCheckpoint({
@@ -456,13 +705,49 @@ export async function runOfficeExperiment(
     durationMinutes: EPISODE_MINUTES,
     initialWorld,
     narrativeEvents,
-    events: state.events,
+    events: experimentEvents,
   };
   return {
     replay,
-    report: makeReport(seed, replay.events, narrativeEvents, usageRecords),
+    report: makeReport(
+      seed,
+      replay.events,
+      narrativeEvents,
+      usageRecords,
+      initialWorld,
+      4,
+      REQUESTED_OBJECT_IDS,
+      isDeepStrictEqual(replayedWorld, state.world),
+    ),
     finalWorld: state.world,
     replayedWorld,
+  };
+}
+
+export async function evaluateOfficeReproducibility(
+  seed: number,
+  runs = 2,
+): Promise<OfficeReproducibilityResult> {
+  if (!Number.isSafeInteger(runs) || runs < 2) {
+    throw new RangeError(
+      'Reproducibility evaluation requires at least two runs',
+    );
+  }
+  const results: OfficeExperimentResult[] = [];
+  for (let run = 0; run < runs; run += 1) {
+    results.push(await runOfficeExperiment(seed));
+  }
+  const baseline = results[0];
+  if (!baseline) throw new Error('Reproducibility baseline is missing');
+  return {
+    seed,
+    runs,
+    identicalReplays: results.every((result) =>
+      isDeepStrictEqual(result.replay, baseline.replay),
+    ),
+    identicalReports: results.every((result) =>
+      isDeepStrictEqual(result.report, baseline.report),
+    ),
   };
 }
 

@@ -25,6 +25,27 @@ change authoritative positions. `RoomScene.playReplay` renders recorded public
 events through the same path as live updates without loading the simulation or
 AI provider.
 
+Compound scene plans are validated against the current world and recorded in a
+single `world.context_changed` event with an optional ordered `changes` list.
+The existing primary `change` remains for historical compatibility. All
+consumers apply the whole list; the event, checkpoint and suggestion outcome
+share one Firestore transaction. Mixed social requests persist the physical
+event reference before independently awaiting a character response.
+
+Useful object interactions record their environment and condition results in
+`action.applied`. The browser never derives fire suppression or power repairs
+from dialogue or object kinds. Required effects bypass spontaneous-novelty
+sampling; speech-origin director proposals can only add optional props.
+See [ADR 0032](adr/0032-grounded-agent-decisions.md).
+
+Office initialization persists sparse, seeded personal-history threads in
+owner-only private state. Decision contexts activate them intermittently with a
+deterministic event-window key; the provider receives only its own active
+influence, never another character's thread. They guide choices without
+changing state outside the normal action pipeline, and are absent from public
+profiles and rendering. Existing checkpointed episodes are unchanged.
+See [ADR 0031](adr/0031-episodic-backstory-influences.md).
+
 The dedicated current-episode replay projects the initial checkpoint to public
 state and reads the existing public event stream up to a fixed cursor. Seeking
 reconstructs the scene from that checkpoint; it never exposes private state or

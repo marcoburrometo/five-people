@@ -20,7 +20,7 @@ import {
 import { createOfficeWorld, officeScenario } from '@five-people/scenarios';
 import {
   applyRootIntervention,
-  applySceneChange,
+  applySceneChanges,
   type Clock,
   type RandomSource,
   ROOT_SUGGESTION_PREFIX,
@@ -174,7 +174,7 @@ export class LiveRoom {
             sequence: 1,
             occurredAt: episode.startsAt,
             type: 'root.intervention' as const,
-            payload: { text: request.text },
+            payload: { text: request.text, memoryVersion: 1 as const },
           };
     const state = event ? applyRootIntervention(initial, event) : initial;
     return this.repository.restartLiveEpisode(
@@ -442,7 +442,7 @@ export class LiveRoom {
             sequence: world.sequence + 1,
             occurredAt: current.toISOString(),
             type: 'root.intervention' as const,
-            payload: { text: intervention.text },
+            payload: { text: intervention.text, memoryVersion: 1 as const },
           };
           const state = applyRootIntervention(world, event);
           await this.repository.commitEvent(
@@ -509,7 +509,12 @@ export class LiveRoom {
       )
         return;
       const perceivedWorld = socialJob
-        ? this.withSuggestion(world, selectedId, socialJob.text)
+        ? this.withSuggestion(
+            world,
+            selectedId,
+            socialJob.text,
+            socialJob.sequence,
+          )
         : world;
       let decision = await decideAgentAction(perceivedWorld, selectedId, {
         clock: this.clock,
@@ -648,7 +653,12 @@ export class LiveRoom {
           }
           decision = validateAgentAction(
             socialJob
-              ? this.withSuggestion(current, selectedId, socialJob.text)
+              ? this.withSuggestion(
+                  current,
+                  selectedId,
+                  socialJob.text,
+                  socialJob.sequence,
+                )
               : current,
             selectedId,
             decision.action,
@@ -883,11 +893,20 @@ export class LiveRoom {
       },
     );
     const assessment =
-      result.outcome === 'change' && prepared.job.durable
+      (result.outcome === 'change' ||
+        result.outcome === 'change-multiple' ||
+        result.outcome === 'change-and-social') &&
+      prepared.job.durable
         ? await this.suggestionAssessor?.(
             prepared.job,
             prepared.snapshot,
-            { type: 'scene', change: result.change },
+            result.outcome === 'change'
+              ? { type: 'scene', change: result.change }
+              : {
+                  type: 'scenes',
+                  changes: result.changes,
+                  social: result.outcome === 'change-and-social',
+                },
             (inputTokens, outputTokens) =>
               this.recordAssessmentUsage(inputTokens, outputTokens),
           )
@@ -926,108 +945,6 @@ export class LiveRoom {
         );
         return;
       }
-      if (result.outcome === 'change-and-social') {
-        const current = await restoreFromRepository<WorldState, WorldEvent>(
-          this.repository,
-          prepared.episode.id,
-          createOfficeWorld(prepared.episode.id, prepared.episode.startsAt),
-          replayWorldEvents,
-        );
-        let state = current;
-        for (const [index, change] of result.changes.entries()) {
-          let changed: ReturnType<typeof applySceneChange>;
-          try {
-            changed = applySceneChange(
-              state,
-              change,
-              now,
-              prepared.job.durable
-                ? `director-suggestion-${prepared.job.sequence}-${index + 1}`
-                : `director-${prepared.job.sequence}-${index + 1}`,
-            );
-          } catch {
-            await this.repository.finishDirectorJob(
-              prepared.episode.id,
-              prepared.job,
-              lease.fencingToken,
-              now.getTime(),
-              'invalid-action',
-            );
-            return;
-          }
-          await this.repository.commitEvent(
-            changed.event,
-            changed.state,
-            toPublicSnapshot(changed.state),
-            lease.fencingToken,
-            {},
-            now.getTime(),
-            undefined,
-            index === result.changes.length - 1
-              ? { job: prepared.job, compoundSocial: true }
-              : undefined,
-          );
-          state = changed.state;
-        }
-        this.rootDiagnostics?.record({
-          kind: 'director-finished',
-          reason: 'accepted',
-          episodeId: prepared.episode.id,
-          worldSequence: state.sequence,
-        });
-        return;
-      }
-      if (result.outcome === 'change-multiple') {
-        const current = await restoreFromRepository<WorldState, WorldEvent>(
-          this.repository,
-          prepared.episode.id,
-          createOfficeWorld(prepared.episode.id, prepared.episode.startsAt),
-          replayWorldEvents,
-        );
-        let state = current;
-        for (const [index, change] of result.changes.entries()) {
-          let changed: ReturnType<typeof applySceneChange>;
-          try {
-            changed = applySceneChange(
-              state,
-              change,
-              now,
-              prepared.job.durable
-                ? `director-suggestion-${prepared.job.sequence}-${index + 1}`
-                : `director-${prepared.job.sequence}-${index + 1}`,
-            );
-          } catch {
-            await this.repository.finishDirectorJob(
-              prepared.episode.id,
-              prepared.job,
-              lease.fencingToken,
-              now.getTime(),
-              'invalid-action',
-            );
-            return;
-          }
-          await this.repository.commitEvent(
-            changed.event,
-            changed.state,
-            toPublicSnapshot(changed.state),
-            lease.fencingToken,
-            {},
-            now.getTime(),
-            undefined,
-            index === result.changes.length - 1
-              ? { job: prepared.job }
-              : undefined,
-          );
-          state = changed.state;
-        }
-        this.rootDiagnostics?.record({
-          kind: 'director-finished',
-          reason: 'accepted',
-          episodeId: prepared.episode.id,
-          worldSequence: state.sequence,
-        });
-        return;
-      }
       let outcome:
         | 'none'
         | 'unsupported'
@@ -1037,7 +954,11 @@ export class LiveRoom {
         | 'invalid-output'
         | 'invalid-usage'
         | 'invalid-action';
-      if (result.outcome === 'change') {
+      if (
+        result.outcome === 'change' ||
+        result.outcome === 'change-multiple' ||
+        result.outcome === 'change-and-social'
+      ) {
         if (prepared.job.durable && assessment !== 'related') {
           await this.repository.finishDirectorJob(
             prepared.episode.id,
@@ -1062,7 +983,7 @@ export class LiveRoom {
           createOfficeWorld(prepared.episode.id, prepared.episode.startsAt),
           replayWorldEvents,
         );
-        let changed: ReturnType<typeof applySceneChange>;
+        let changed: ReturnType<typeof applySceneChanges>;
         try {
           if (
             JSON.stringify({
@@ -1075,21 +996,29 @@ export class LiveRoom {
             })
           )
             throw new Error('Director context changed');
-          const change =
-            result.change.type === 'add-object'
+          const proposed =
+            result.outcome === 'change' ? [result.change] : result.changes;
+          const objectIds = new Map<string, string>();
+          const changes = proposed.map((change, index) => {
+            if (change.type === 'add-object') {
+              if (objectIds.has(change.object.id))
+                throw new Error('Director plan has duplicate object IDs');
+              const id = prepared.job.durable
+                ? `context-suggestion-${prepared.job.sequence}${index ? `-${index + 1}` : ''}`
+                : `context-object-${prepared.job.sequence}${index ? `-${index + 1}` : ''}`;
+              objectIds.set(change.object.id, id);
+              return { ...change, object: { ...change.object, id } };
+            }
+            return change.type === 'remove-object'
               ? {
-                  ...result.change,
-                  object: {
-                    ...result.change.object,
-                    id: prepared.job.durable
-                      ? `context-suggestion-${prepared.job.sequence}`
-                      : `context-object-${prepared.job.sequence}`,
-                  },
+                  ...change,
+                  objectId: objectIds.get(change.objectId) ?? change.objectId,
                 }
-              : result.change;
-          changed = applySceneChange(
+              : change;
+          });
+          changed = applySceneChanges(
             current,
-            change,
+            changes,
             now,
             prepared.job.durable
               ? `director-suggestion-${prepared.job.sequence}`
@@ -1135,7 +1064,12 @@ export class LiveRoom {
           {},
           now.getTime(),
           undefined,
-          { job: prepared.job },
+          {
+            job: prepared.job,
+            ...(result.outcome === 'change-and-social'
+              ? { compoundSocial: true }
+              : {}),
+          },
         );
         this.rootDiagnostics?.record({
           kind: 'director-finished',
@@ -1177,7 +1111,12 @@ export class LiveRoom {
     });
   }
 
-  private withSuggestion(world: WorldState, agentId: string, text: string) {
+  private withSuggestion(
+    world: WorldState,
+    agentId: string,
+    text: string,
+    sequence: number,
+  ) {
     const perceived = structuredClone(world);
     const agent = perceived.agents.find((item) => item.id === agentId);
     if (!agent) throw new Error('Suggestion recipient is missing');
@@ -1186,6 +1125,11 @@ export class LiveRoom {
       {
         recordedAt: world.updatedAt,
         content: `${ROOT_SUGGESTION_PREFIX}${text}`,
+        provenance: 'root-suggestion' as const,
+        sourceSequence: world.sequence,
+        sourceEventId: `active-suggestion-${sequence}`,
+        importance: 100,
+        certainty: 0,
       },
     ].slice(-100);
     return perceived;

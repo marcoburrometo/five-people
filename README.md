@@ -110,6 +110,27 @@ The initial MVP focuses on the office, family home and party, using adult fictio
 
 Each agent maintains its own identity, personality, private goals, secrets, memories, relationships, emotions and physical needs. It observes the world through its own perspective, makes autonomous decisions and reacts to others. Private information must not be automatically shared across agents.
 
+Decisions are grounded in confirmed world state, not characters' claims.
+Useful objects expose their supported interactions: a power switch restores
+electricity, an extinguisher clears reachable fire, and refreshments, music,
+exercise, work and relaxation affect bounded character conditions. Powered
+appliances cannot be used during an outage. New office episodes include a
+power switch, extinguisher, coffee machine, radio and sofa; existing episodes
+are not rewritten and can receive missing objects through suggestions.
+Compound physical suggestions commit together or remain unapplied; social
+follow-through stays pending separately, with physical progress visible in
+the queue. See [ADR 0032](docs/adr/0032-grounded-agent-decisions.md).
+Private memories retain evidence provenance; relevant memories and advice
+derived from the character's own goals, personality and repeated behavior guide
+decisions without sharing private state. Offline experiments report grounding,
+completion and repetition alongside replay integrity and synthetic token cost.
+New office episodes occasionally give a private personal-history thread to zero,
+one or two characters, never the entire cast. Positive and negative experiences
+can intermittently influence attention, work habits, trust or sociability,
+without forcing failure or requiring characters to explain their past aloud.
+Assignments vary reproducibly by episode; existing episodes are not rewritten.
+See [ADR 0031](docs/adr/0031-episodic-backstory-influences.md).
+
 Example cast for an office episode:
 
 | Character | Personality | Private goal or secret |

@@ -15,7 +15,10 @@ import {
   localEmulatorHost,
 } from '../apps/api/src/root-api.ts';
 import { createRootDiagnostics } from '../apps/api/src/root-diagnostics.ts';
-import { createSuggestionAssessor } from '../apps/api/src/suggestion-assessment.ts';
+import {
+  createFakeSuggestionAssessor,
+  createSuggestionAssessor,
+} from '../apps/api/src/suggestion-assessment.ts';
 import {
   buildAgentContext,
   DailyBudget,
@@ -33,6 +36,7 @@ import {
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 import {
   applyRootIntervention,
+  reduceWorld,
   replayWorldEvents,
 } from '../packages/world-engine/src/index.ts';
 
@@ -218,20 +222,61 @@ test('fake director adds and removes recognizable scene entities from suggestion
   assert.equal(spontaneousBird.change.object.kind, 'bird');
 });
 
-test('fake director restores lighting for root and speech restoration cues', async () => {
+test('only root scene requests restore lighting; spoken claims are not world effects', async () => {
   const fake = createFakeDirector();
   const snapshot = toPublicSnapshot(
     createOfficeWorld('director-test', '2035-05-01T00:00:00.000Z'),
   );
-  for (const [source, text] of [
-    ['root', 'The power is restored'],
-    ['speech', 'Mara fixed the outage'],
-  ]) {
-    assert.deepEqual(await fake({ sequence: 1, source, text }, snapshot), {
+  assert.deepEqual(
+    await fake(
+      { sequence: 1, source: 'root', text: 'The power is restored' },
+      snapshot,
+    ),
+    {
       outcome: 'change',
       change: { type: 'lighting', lighting: 'normal' },
-    });
+    },
+  );
+  for (const text of [
+    'Mara fixed the outage',
+    'If power is restored we can work',
+    'The fire is extinguished',
+  ]) {
+    assert.deepEqual(
+      await fake({ sequence: 2, source: 'speech', text }, snapshot),
+      { outcome: 'none' },
+    );
   }
+});
+
+test('offline live agents repair an outage through a real visible power-switch interaction', async () => {
+  const world = createOfficeWorld('repair', '2035-05-01T00:00:00.000Z');
+  world.environment = {
+    weather: 'clear',
+    lighting: 'outage',
+    fire: null,
+    smoke: false,
+  };
+  const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+  const decision = await settings.provider.decide(
+    buildAgentContext(world, 'noah-patel'),
+    {
+      signal: new AbortController().signal,
+      maxOutputTokens: 200,
+    },
+  );
+  assert.deepEqual(decision.output.action, {
+    type: 'USE_OBJECT',
+    objectId: 'office-power',
+  });
+  const result = reduceWorld(
+    world,
+    { agentId: 'noah-patel', action: decision.output.action },
+    new Date(world.updatedAt),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.state.environment.lighting, 'normal');
+  assert.equal(result.event.payload.environment.lighting, 'normal');
 });
 
 test('fake director returns every supported consequence for compound suggestions', async () => {
@@ -260,6 +305,188 @@ test('fake director returns every supported consequence for compound suggestions
     ),
   );
 });
+
+test('compound planning reserves distinct object positions, retains one-change social work and never truncates', async () => {
+  const director = createFakeDirector();
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('plans', '2035-05-01T00:00:00.000Z'),
+  );
+  const mixed = await director(
+    { sequence: 1, source: 'root', text: 'power outage and Inez panics' },
+    snapshot,
+  );
+  assert.equal(mixed.outcome, 'change-and-social');
+  assert.equal(mixed.changes.length, 1);
+  const objects = await director(
+    {
+      sequence: 2,
+      source: 'root',
+      text: 'a dog appears and a cat appears and a rabbit appears',
+    },
+    snapshot,
+  );
+  assert.equal(objects.outcome, 'change-multiple');
+  assert.equal(
+    new Set(objects.changes.map((change) => change.object.id)).size,
+    3,
+  );
+  assert.equal(
+    new Set(
+      objects.changes.map((change) => JSON.stringify(change.object.position)),
+    ).size,
+    3,
+  );
+  for (const text of [
+    'a dog appears and a dragon arrives',
+    'a dog appears and a cat appears and a rabbit appears and a bird appears and a bicycle appears and a lamp appears',
+  ]) {
+    assert.deepEqual(
+      await director({ sequence: 3, source: 'root', text }, snapshot),
+      { outcome: 'unsupported' },
+    );
+  }
+  const assessor = createFakeSuggestionAssessor();
+  const job = {
+    sequence: 4,
+    source: 'root',
+    text: 'a dog appears and a cat appears and a rabbit appears',
+  };
+  assert.equal(
+    await assessor(job, snapshot, {
+      type: 'scenes',
+      changes: objects.changes,
+      social: false,
+    }),
+    'related',
+  );
+  assert.equal(
+    await assessor(job, snapshot, {
+      type: 'scenes',
+      changes: objects.changes.slice(0, 1),
+      social: false,
+    }),
+    'unrelated',
+  );
+  const social = {
+    sequence: 5,
+    source: 'root',
+    text: 'power outage and Inez panics',
+    phase: 'social',
+  };
+  assert.equal(
+    await assessor(social, snapshot, {
+      type: 'speech',
+      agentId: 'inez-ortega',
+      text: 'I heard the suggestion.',
+    }),
+    'unrelated',
+  );
+  assert.equal(
+    await assessor(social, snapshot, {
+      type: 'speech',
+      agentId: 'mara-chen',
+      text: 'I am terrified!',
+    }),
+    'unrelated',
+  );
+  assert.equal(
+    await assessor(social, snapshot, {
+      type: 'speech',
+      agentId: 'inez-ortega',
+      text: 'I am terrified!',
+    }),
+    'related',
+  );
+});
+
+test(
+  'compound suggestions atomically record physical consequences and recover pending social work',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-compound-${Date.now()}` },
+      randomUUID(),
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const room = new LiveRoom(
+      repository,
+      clock,
+      createFakeProvider({ action: { type: 'WAIT', seconds: 1 } }),
+      'compound-worker',
+      { ...settings, rootInterventions: true },
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'power outage and Inez panics and a dog appears and a cat appears',
+      });
+      await room.tick();
+      await room.stop();
+      const { episode, snapshot } = await room.snapshot();
+      assert.equal(snapshot.environment.lighting, 'outage');
+      assert.equal(
+        snapshot.objects.filter((object) =>
+          ['dog', 'cat'].includes(object.kind),
+        ).length,
+        2,
+      );
+      const events = await repository.readEventsAfter(episode.id, 0);
+      const physical = events.filter(
+        (event) => event.type === 'world.context_changed',
+      );
+      assert.equal(physical.length, 1);
+      assert.equal(physical[0].payload.changes.length, 3);
+      const pending = await repository.nextDirectorJob(
+        episode.id,
+        'social',
+        clock.now().getTime(),
+      );
+      assert.equal(pending.phase, 'social');
+      assert.equal(pending.physicalConsequence.eventId, physical[0].eventId);
+      const queue = await repository.publicSuggestionQueue();
+      assert.equal(queue.followThrough[0].status, 'awaiting-response');
+      assert.equal(queue.followThrough[0].physicalResponse.changeCount, 3);
+      const recovered = new LiveRoom(
+        repository,
+        clock,
+        createFakeProvider({
+          action: { type: 'SPEAK', text: 'I am terrified; I am panicking!' },
+        }),
+        'compound-recovered',
+        { ...settings, rootInterventions: true },
+      );
+      try {
+        await recovered.tick();
+        await recovered.stop();
+        const after = await repository.publicSuggestionQueue();
+        assert.equal(after.followThrough[0].status, 'responded');
+        assert.equal(
+          (await repository.readEventsAfter(episode.id, 0)).filter(
+            (event) => event.type === 'world.context_changed',
+          ).length,
+          1,
+        );
+      } finally {
+        await recovered.stop();
+      }
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
 
 test('director accepts recognizable entities but rejects generic objects', async () => {
   let kind = 'dog';

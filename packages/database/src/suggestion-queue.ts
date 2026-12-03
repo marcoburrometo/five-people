@@ -1,4 +1,7 @@
-import { RootInterventionRequestSchema } from '@five-people/contracts';
+import {
+  RootInterventionRequestSchema,
+  StoredSuggestionTextSchema,
+} from '@five-people/contracts';
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import { z } from 'zod';
 
@@ -12,6 +15,7 @@ export const QueueStateSchema = z
   .refine((state) => state.lastApplied <= state.lastEnqueued);
 
 export const QueuedInterventionSchema = RootInterventionRequestSchema.extend({
+  text: StoredSuggestionTextSchema,
   sequence: z.number().int().positive(),
   userId: z.string().min(1).max(128),
 }).strict();
@@ -39,6 +43,7 @@ export function writeSuggestionQueueEntry(
   request: z.infer<typeof RootInterventionRequestSchema>,
   operationId = request.idempotencyKey,
 ) {
+  RootInterventionRequestSchema.parse(request);
   if (queue.lastEnqueued - queue.lastApplied >= 100)
     throw new InterventionQueueError('full');
   const entry = QueuedInterventionSchema.parse({

@@ -10,6 +10,7 @@ import {
   type RootEpisodeRestartRequest,
   RootEpisodeRestartRequestSchema,
   RootInterventionRequestSchema,
+  StoredSuggestionTextSchema,
   toPublicSnapshot,
   toPublicWorldEvent,
   type WorldEvent,
@@ -45,7 +46,7 @@ const DirectorJobSchema = z
   .object({
     sequence: z.number().int().positive(),
     source: z.enum(['root', 'speech']),
-    text: z.string().min(1).max(120),
+    text: z.string().min(1).max(500),
     durable: z.literal(true).optional(),
     legacy: z.literal(true).optional(),
     state: z.enum(['pending', 'done']).optional(),
@@ -53,6 +54,15 @@ const DirectorJobSchema = z
     originEventId: z.string().min(1).max(128).optional(),
     queueSequence: z.number().int().positive().optional(),
     phase: z.literal('social').optional(),
+    physicalConsequence: z
+      .object({
+        episodeId: z.string().min(1).max(128),
+        eventId: z.string().min(1).max(128),
+        eventSequence: z.number().int().positive(),
+        changeCount: z.number().int().min(1).max(5),
+      })
+      .strict()
+      .optional(),
     retryAfter: z.number().int().nonnegative().optional(),
     retryReason: z
       .enum([
@@ -109,6 +119,7 @@ function simulationControlState(
     : SimulationControlStateSchema.parse(value);
 }
 const RestartOperationSchema = RootEpisodeRestartRequestSchema.extend({
+  text: StoredSuggestionTextSchema.optional(),
   userId: z.string().min(1).max(128),
   episodeId: z.string().min(1).max(128),
 }).strict();
@@ -867,6 +878,8 @@ export class FirestoreSimulationRepository
     const leaseRef = episode.collection('leases').doc('simulation');
     const recordsMemories =
       validEvent.type === 'root.intervention' ||
+      (validEvent.type === 'world.context_changed' &&
+        validEvent.payload.memoryVersion === 1) ||
       (validEvent.type === 'action.applied' &&
         validEvent.payload.recordMemories === true);
     const updates = { ...privateAgentStates };
@@ -1023,9 +1036,26 @@ export class FirestoreSimulationRepository
           if (director.compoundSocial) {
             if (!job.durable || job.phase || job.source !== 'root')
               throw new Error('Invalid compound social suggestion job');
-            transaction.update(
+            const {
+              retryAfter: _retryAfter,
+              retryReason: _retryReason,
+              ...pendingJob
+            } = job;
+            transaction.set(
               directorRef.collection('jobs').doc(checkpointId(job.sequence)),
-              { phase: 'social' },
+              {
+                ...pendingJob,
+                phase: 'social',
+                physicalConsequence: {
+                  episodeId: validEvent.episodeId,
+                  eventId: validEvent.eventId,
+                  eventSequence: validEvent.sequence,
+                  changeCount:
+                    validEvent.type === 'world.context_changed'
+                      ? (validEvent.payload.changes?.length ?? 1)
+                      : 1,
+                },
+              },
             );
           } else {
             transaction.set(directorRef, {
@@ -1549,12 +1579,25 @@ export class FirestoreSimulationRepository
           )
         : [];
       const followThrough = jobs.map((job, index) => {
-        const identity =
+        const origin =
           job.queueSequence !== undefined
             ? { sequence: job.queueSequence, text: job.text }
             : job.legacy
               ? { legacyEpisodeId: job.originEpisodeId }
               : { initialEpisodeId: job.originEpisodeId };
+        const identity = {
+          ...origin,
+          ...(job.physicalConsequence
+            ? {
+                physicalResponse: {
+                  episodeId: job.physicalConsequence.episodeId,
+                  eventId: job.physicalConsequence.eventId,
+                  sequence: job.physicalConsequence.eventSequence,
+                  changeCount: job.physicalConsequence.changeCount,
+                },
+              }
+            : {}),
+        };
         if (job.queueSequence === undefined && !job.originEpisodeId)
           throw new Error('Missing suggestion origin');
         const document = outcomes[index];
@@ -1620,7 +1663,7 @@ export class FirestoreSimulationRepository
     ]);
     const contributor = z.object({ userId: z.string().min(1).max(128) });
     const restart = contributor.extend({
-      text: RootInterventionRequestSchema.shape.text.optional(),
+      text: StoredSuggestionTextSchema.optional(),
     });
     const users = new Set(
       operations.docs.map(

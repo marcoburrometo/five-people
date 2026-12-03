@@ -176,6 +176,9 @@ importers:
       '@five-people/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@five-people/world-engine':
+        specifier: workspace:*
+        version: link:../world-engine
 
   packages/ui: {}
 

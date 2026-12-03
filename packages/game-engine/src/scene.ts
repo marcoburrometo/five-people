@@ -178,13 +178,18 @@ export class RoomScene extends Phaser.Scene {
     }
     switch (event.type) {
       case 'action.applied':
+        if (event.payload.environment) {
+          this.environment = structuredClone(event.payload.environment);
+          this.drawEnvironment();
+        }
         await this.applyAction(event, instant);
         break;
       case 'agent.action_hidden':
       case 'root.intervention':
         break;
       case 'world.context_changed':
-        this.applySceneChange(event.payload.change);
+        for (const change of event.payload.changes ?? [event.payload.change])
+          this.applySceneChange(change);
         break;
       case 'agent.status_changed':
         this.setAgentStatus(event.payload.agentId, event.payload.status);
@@ -586,6 +591,12 @@ export class RoomScene extends Phaser.Scene {
         draw(ROOM_COLORS.ink, -13, -10, 26, 20);
         draw(0x86b6c7, -11, -8, 22, 16);
         draw(0xe5ece8, -3, -13, 6, 12);
+        break;
+      case 'power-switch':
+        draw(ROOM_COLORS.ink, -10, -13, 20, 26);
+        draw(0x929d9f, -8, -11, 16, 22);
+        draw(0xe4c56a, -2, -7, 4, 14);
+        draw(0x496a58, 2, -7, 4, 4);
         break;
       case 'extinguisher':
         draw(ROOM_COLORS.ink, -7, -13, 14, 26);

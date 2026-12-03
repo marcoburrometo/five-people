@@ -9,6 +9,7 @@ import {
 } from '../packages/contracts/src/index.ts';
 import {
   applySceneChange,
+  applySceneChanges,
   createSeededRandom,
   createSimulationState,
   reduceWorld,
@@ -39,6 +40,278 @@ function makeWorld() {
     ],
   };
 }
+
+test('compound scene plans commit one replayable event or leave every consequence unapplied', () => {
+  const initial = makeWorld();
+  const before = structuredClone(initial);
+  const changes = [
+    { type: 'lighting', lighting: 'outage' },
+    {
+      type: 'add-object',
+      object: { id: 'dog', kind: 'dog', position: { x: 7, y: 5 } },
+    },
+    {
+      type: 'add-object',
+      object: { id: 'cat', kind: 'cat', position: { x: 8, y: 5 } },
+    },
+  ];
+  const result = applySceneChanges(
+    initial,
+    changes,
+    new Date(timestamp),
+    'compound',
+  );
+  assert.equal(result.event.sequence, 1);
+  assert.equal(result.state.sequence, 1);
+  assert.equal(result.state.environment.lighting, 'outage');
+  assert.deepEqual(
+    result.state.objects.slice(-2).map((object) => object.kind),
+    ['dog', 'cat'],
+  );
+  const event = WorldEventSchema.parse(result.event);
+  assert.equal(toPublicWorldEvent(event).payload.changes.length, 3);
+  const observation = result.state.agents[0].private.memories.at(-1);
+  assert.equal(observation.provenance, 'authoritative-event');
+  assert.equal(observation.sourceSequence, result.event.sequence);
+  assert.equal(observation.sourceEventId, result.event.eventId);
+  assert.equal(observation.certainty, 1);
+  const historical = structuredClone(event);
+  delete historical.payload.memoryVersion;
+  assert.equal(
+    replayWorldEvents(initial, [historical]).agents[0].private.memories.length,
+    0,
+  );
+  assert.deepEqual(replayWorldEvents(initial, [event]), result.state);
+  assert.deepEqual(initial, before);
+  const unseen = applySceneChanges(
+    initial,
+    [
+      {
+        type: 'add-object',
+        object: { id: 'far-dog', kind: 'dog', position: { x: 9, y: 7 } },
+      },
+      { type: 'remove-object', objectId: 'far-dog' },
+    ],
+    new Date(timestamp),
+    'unseen',
+  );
+  assert.ok(
+    unseen.state.agents.every((agent) => agent.private.memories.length === 0),
+  );
+  assert.deepEqual(replayWorldEvents(initial, [unseen.event]), unseen.state);
+  assert.throws(
+    () =>
+      applySceneChanges(
+        initial,
+        [
+          changes[0],
+          changes[1],
+          {
+            ...changes[2],
+            object: {
+              ...changes[2].object,
+              position: changes[1].object.position,
+            },
+          },
+        ],
+        new Date(timestamp),
+        'collision',
+      ),
+    /unavailable/,
+  );
+  assert.deepEqual(initial, before);
+});
+
+test('new observations distinguish reported speech from committed outcomes and preserve legacy replay', () => {
+  const initial = makeWorld();
+  const spoken = reduceWorld(
+    initial,
+    {
+      agentId: 'agent-1',
+      action: { type: 'SPEAK', text: 'I heard there is a secret tunnel.' },
+    },
+    new Date(timestamp),
+    'claim',
+    true,
+  );
+  assert.equal(spoken.ok, true);
+  const heard = spoken.state.agents[1].private.memories.at(-1);
+  assert.equal(heard.provenance, 'reported-speech');
+  assert.equal(heard.certainty, undefined);
+  assert.equal(heard.sourceEventId, 'claim');
+  assert.deepEqual(replayWorldEvents(initial, [spoken.event]), spoken.state);
+  const historical = structuredClone(spoken.event);
+  delete historical.payload.memoryVersion;
+  const replayed = replayWorldEvents(initial, [historical]);
+  assert.deepEqual(Object.keys(replayed.agents[1].private.memories[0]).sort(), [
+    'content',
+    'recordedAt',
+  ]);
+  const outage = structuredClone(initial);
+  outage.environment = {
+    weather: 'clear',
+    lighting: 'outage',
+    fire: null,
+    smoke: false,
+  };
+  outage.objects.push({
+    id: 'breaker',
+    kind: 'power-switch',
+    position: { x: 0, y: 1 },
+  });
+  const repaired = reduceWorld(
+    outage,
+    { agentId: 'agent-1', action: { type: 'USE_OBJECT', objectId: 'breaker' } },
+    new Date(timestamp),
+    'repair',
+    true,
+  );
+  const confirmed = repaired.state.agents[1].private.memories.at(-1);
+  assert.equal(confirmed.provenance, 'authoritative-event');
+  assert.equal(confirmed.certainty, 1);
+  assert.equal(JSON.parse(confirmed.content).environment.lighting, 'normal');
+  assert.deepEqual(replayWorldEvents(outage, [repaired.event]), repaired.state);
+  assert.equal(
+    JSON.stringify(toPublicWorldEvent(repaired.event)).includes('provenance'),
+    false,
+  );
+});
+
+test('power repair and fire suppression are committed object effects, not spoken claims', () => {
+  const initial = makeWorld();
+  initial.environment = {
+    weather: 'storm',
+    lighting: 'outage',
+    fire: { x: 0, y: 2 },
+    smoke: true,
+  };
+  initial.objects.push(
+    { id: 'breaker', kind: 'power-switch', position: { x: 0, y: 1 } },
+    { id: 'extinguisher', kind: 'extinguisher', position: { x: 1, y: 2 } },
+    { id: 'radio', kind: 'radio', position: { x: 2, y: 2 } },
+  );
+  const speak = reduceWorld(
+    initial,
+    {
+      agentId: 'agent-1',
+      action: { type: 'SPEAK', text: 'I fixed the power!' },
+    },
+    new Date(timestamp),
+  );
+  assert.equal(speak.state.environment.lighting, 'outage');
+  const unavailable = reduceWorld(
+    initial,
+    { agentId: 'agent-2', action: { type: 'USE_OBJECT', objectId: 'radio' } },
+    new Date(timestamp),
+  );
+  assert.equal(unavailable.ok, false);
+  assert.match(unavailable.reason, /requires power/);
+  const repair = reduceWorld(
+    initial,
+    { agentId: 'agent-1', action: { type: 'USE_OBJECT', objectId: 'breaker' } },
+    new Date(timestamp),
+    'repair',
+  );
+  assert.equal(repair.ok, true);
+  assert.equal(repair.state.environment.lighting, 'normal');
+  assert.equal(repair.event.payload.objectEffect, 'restore-power');
+  assert.equal(
+    toPublicWorldEvent(repair.event).payload.environment.lighting,
+    'normal',
+  );
+  const suppress = reduceWorld(
+    repair.state,
+    {
+      agentId: 'agent-1',
+      action: { type: 'USE_OBJECT', objectId: 'extinguisher' },
+    },
+    new Date(timestamp),
+    'suppress',
+  );
+  assert.equal(suppress.ok, true);
+  assert.equal(suppress.event.payload.environment.fire, null);
+  assert.equal(suppress.state.environment.smoke, false);
+  assert.deepEqual(
+    replayWorldEvents(initial, [repair.event, suppress.event]),
+    suppress.state,
+  );
+  const distant = structuredClone(initial);
+  distant.environment.fire = { x: 9, y: 7 };
+  const noReach = reduceWorld(
+    distant,
+    {
+      agentId: 'agent-1',
+      action: { type: 'USE_OBJECT', objectId: 'extinguisher' },
+    },
+    new Date(timestamp),
+  );
+  assert.deepEqual(noReach.state.environment.fire, distant.environment.fire);
+  assert.equal(noReach.event.payload.environment, undefined);
+  const legacyRadio = {
+    version: 1,
+    episodeId: initial.episodeId,
+    eventId: 'legacy-radio',
+    sequence: 1,
+    occurredAt: timestamp,
+    type: 'action.applied',
+    payload: {
+      agentId: 'agent-2',
+      action: { type: 'USE_OBJECT', objectId: 'radio' },
+    },
+  };
+  assert.equal(
+    replayWorldEvents(initial, [legacyRadio]).environment.lighting,
+    'outage',
+  );
+  const legacyExtinguisher = {
+    ...legacyRadio,
+    eventId: 'legacy-extinguisher',
+    payload: {
+      agentId: 'agent-1',
+      action: { type: 'USE_OBJECT', objectId: 'extinguisher' },
+    },
+  };
+  assert.equal(
+    replayWorldEvents(initial, [legacyExtinguisher]).environment.fire,
+    null,
+  );
+});
+
+test('useful object effects change bounded needs and replay recorded outcomes while legacy uses stay unchanged', () => {
+  const initial = makeWorld();
+  initial.objects.push(
+    { id: 'coffee', kind: 'coffee-machine', position: { x: 0, y: 2 } },
+    { id: 'guitar', kind: 'guitar', position: { x: 1, y: 2 } },
+    { id: 'weights', kind: 'weights', position: { x: 2, y: 1 } },
+  );
+  let state = initial;
+  const events = [];
+  for (const [objectId, effect] of [
+    ['coffee', 'refresh'],
+    ['guitar', 'entertain'],
+    ['weights', 'exercise'],
+  ]) {
+    const result = reduceWorld(
+      state,
+      { agentId: 'agent-1', action: { type: 'USE_OBJECT', objectId } },
+      new Date(timestamp),
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.event.payload.objectEffect, effect);
+    WorldEventSchema.parse(result.event);
+    state = result.state;
+    events.push(result.event);
+  }
+  assert.equal(state.agents[0].dynamics.needs.rest, 19);
+  assert.equal(state.agents[0].dynamics.needs.connection, 30);
+  assert.equal(state.agents[0].dynamics.mood.valence, 18);
+  assert.deepEqual(replayWorldEvents(initial, events), state);
+  const historical = structuredClone(events[0]);
+  delete historical.payload.objectEffect;
+  delete historical.payload.characterUpdates;
+  const legacy = replayWorldEvents(initial, [historical]);
+  assert.equal(legacy.agents[0].dynamics, undefined);
+});
 
 test('scene changes persist, project safely and replay without provider calls', () => {
   const initial = makeWorld();
