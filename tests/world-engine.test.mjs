@@ -156,6 +156,79 @@ test('scene animals and visitors survive replay and cannot be treated as objects
   );
 });
 
+test('an extinguisher clears nearby fire when used', () => {
+  let world = makeWorld();
+  world = applySceneChange(
+    world,
+    { type: 'fire', position: { x: 0, y: 1 }, smoke: true },
+    new Date(timestamp),
+    'fire-for-extinguisher',
+  ).state;
+  world = applySceneChange(
+    world,
+    {
+      type: 'add-object',
+      object: {
+        id: 'extinguisher-1',
+        kind: 'extinguisher',
+        position: { x: 0, y: 2 },
+      },
+    },
+    new Date(timestamp),
+    'add-extinguisher',
+  ).state;
+  const result = reduceWorld(
+    world,
+    {
+      agentId: 'agent-1',
+      action: { type: 'USE_OBJECT', objectId: 'extinguisher-1' },
+    },
+    new Date(timestamp),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.state.environment?.fire, null);
+  assert.equal(result.state.environment?.smoke, false);
+});
+
+test('expanded furniture supports sitting and couches support sleeping', () => {
+  let world = makeWorld();
+  for (const [kind, id, position] of [
+    ['sofa', 'sofa-1', { x: 0, y: 1 }],
+    ['armchair', 'armchair-1', { x: 4, y: 3 }],
+  ]) {
+    const result = applySceneChange(
+      world,
+      { type: 'add-object', object: { id, kind, position } },
+      new Date(timestamp),
+      `sit-${id}`,
+    );
+    world = result.state;
+  }
+  assert.equal(
+    validateContractAction(
+      { agentId: 'agent-1', action: { type: 'SIT', objectId: 'sofa-1' } },
+      world,
+    ).success,
+    true,
+  );
+  assert.equal(
+    reduceWorld(
+      world,
+      { agentId: 'agent-1', action: { type: 'SIT', objectId: 'sofa-1' } },
+      new Date(timestamp),
+    ).ok,
+    true,
+  );
+  assert.equal(
+    reduceWorld(
+      world,
+      { agentId: 'agent-1', action: { type: 'SLEEP' } },
+      new Date(timestamp),
+    ).ok,
+    true,
+  );
+});
+
 test('scene extras stop at 24 additions and removal releases a slot', () => {
   let world = makeWorld();
   for (let index = 0; index < 24; index += 1) {

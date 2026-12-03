@@ -451,6 +451,155 @@ export class RoomScene extends Phaser.Scene {
         draw(0x8e789f, -14, -6, 28, 12);
         draw(0xd8c78b, -10, -2, 20, 4);
         break;
+      case 'armchair':
+      case 'sofa':
+      case 'couch':
+      case 'ottoman':
+        draw(ROOM_COLORS.ink, -15, -8, 30, 18);
+        draw(0x7a8491, -13, -6, 26, 14);
+        draw(ROOM_COLORS.furniture, -11, 6, 22, 4);
+        draw(ROOM_COLORS.wood, -13, 9, 3, 5);
+        draw(ROOM_COLORS.wood, 10, 9, 3, 5);
+        break;
+      case 'stool':
+      case 'bench':
+        draw(ROOM_COLORS.ink, -13, -5, 26, 10);
+        draw(ROOM_COLORS.wood, -11, -4, 22, 7);
+        draw(ROOM_COLORS.furniture, -8, 3, 3, 8);
+        draw(ROOM_COLORS.furniture, 5, 3, 3, 8);
+        break;
+      case 'swing':
+        draw(ROOM_COLORS.ink, -13, -15, 26, 3);
+        draw(ROOM_COLORS.wood, -9, -11, 18, 4);
+        draw(ROOM_COLORS.furniture, -7, -7, 3, 13);
+        draw(ROOM_COLORS.furniture, 4, -7, 3, 13);
+        break;
+      case 'cushion':
+        draw(ROOM_COLORS.ink, -11, -7, 22, 14);
+        draw(0xb98970, -9, -5, 18, 10);
+        draw(0xe2b996, -5, -3, 10, 6);
+        break;
+      case 'tv':
+      case 'arcade-machine':
+        draw(ROOM_COLORS.ink, -13, -13, 26, 23);
+        draw(0x738fa0, -10, -10, 20, 14);
+        draw(0xe4c56a, -2, 6, 4, 3);
+        draw(ROOM_COLORS.furniture, -8, 10, 16, 3);
+        break;
+      case 'radio':
+      case 'speaker':
+      case 'clock':
+        draw(ROOM_COLORS.ink, -10, -10, 20, 20);
+        draw(0x738fa0, -8, -8, 16, 16);
+        draw(0xe4c56a, -2, -2, 4, 4);
+        break;
+      case 'fan':
+      case 'air-conditioner':
+        draw(ROOM_COLORS.ink, -12, -11, 24, 22);
+        draw(0x89a9b4, -10, -9, 20, 18);
+        draw(ROOM_COLORS.ink, -2, -2, 4, 4);
+        break;
+      case 'window':
+        draw(ROOM_COLORS.ink, -13, -14, 26, 28);
+        draw(0x86b6c7, -10, -11, 20, 22);
+        draw(ROOM_COLORS.ink, -1, -11, 2, 22);
+        draw(ROOM_COLORS.ink, -10, 0, 20, 2);
+        break;
+      case 'refrigerator':
+      case 'washing-machine':
+      case 'dryer':
+      case 'vending-machine':
+      case 'locker':
+        draw(ROOM_COLORS.ink, -12, -15, 24, 30);
+        draw(0x98a3a6, -10, -13, 20, 26);
+        draw(ROOM_COLORS.ink, -7, -10, 3, 3);
+        draw(ROOM_COLORS.ink, 5, -10, 3, 3);
+        break;
+      case 'oven':
+      case 'stove':
+      case 'microwave':
+      case 'coffee-machine':
+      case 'kettle':
+      case 'toaster':
+        draw(ROOM_COLORS.ink, -12, -10, 24, 20);
+        draw(0x73828a, -10, -8, 20, 16);
+        draw(0xe4c56a, -7, -5, 5, 3);
+        draw(0xe4c56a, 2, -5, 5, 3);
+        break;
+      case 'sink':
+        draw(ROOM_COLORS.ink, -13, -9, 26, 18);
+        draw(0x9eb6b8, -11, -7, 22, 10);
+        draw(ROOM_COLORS.ink, -2, -12, 4, 7);
+        break;
+      case 'toilet':
+      case 'shower':
+      case 'bathtub':
+        draw(ROOM_COLORS.ink, -14, -10, 28, 20);
+        draw(0xe5ece8, -12, -8, 24, 16);
+        draw(0x86b6c7, -9, -5, 18, 9);
+        break;
+      case 'treadmill':
+        draw(ROOM_COLORS.ink, -15, -10, 30, 20);
+        draw(0x737d84, -13, -8, 26, 12);
+        draw(ROOM_COLORS.furniture, -11, 4, 22, 4);
+        draw(ROOM_COLORS.ink, -12, -15, 3, 20);
+        break;
+      case 'weights':
+      case 'punching-bag':
+      case 'yoga-mat':
+      case 'dartboard':
+        draw(ROOM_COLORS.ink, -14, -12, 28, 24);
+        draw(0x8a9197, -12, -10, 24, 20);
+        draw(0xe4c56a, -5, -5, 10, 10);
+        break;
+      case 'piano':
+      case 'guitar':
+      case 'drums':
+        draw(ROOM_COLORS.ink, -15, -10, 30, 20);
+        draw(ROOM_COLORS.wood, -13, -8, 26, 16);
+        draw(0xe4c56a, -8, -5, 16, 4);
+        break;
+      case 'bookshelf':
+        draw(ROOM_COLORS.ink, -13, -14, 26, 28);
+        draw(0x9c704b, -11, -12, 22, 24);
+        draw(ROOM_COLORS.ink, -11, -4, 22, 3);
+        draw(0x6f8f9f, -8, -10, 5, 5);
+        draw(0xb8a76e, 2, 0, 7, 4);
+        break;
+      case 'whiteboard':
+        draw(ROOM_COLORS.ink, -16, -12, 32, 24);
+        draw(0xe5ece8, -14, -10, 28, 20);
+        draw(ROOM_COLORS.ink, -10, -6, 14, 2);
+        break;
+      case 'printer':
+        draw(ROOM_COLORS.ink, -12, -11, 24, 22);
+        draw(0x929d9f, -10, -9, 20, 15);
+        draw(0xe4e1d3, -7, 7, 14, 5);
+        break;
+      case 'fireplace':
+        draw(ROOM_COLORS.ink, -15, -15, 30, 30);
+        draw(0x9b744e, -13, -13, 26, 26);
+        draw(ROOM_COLORS.ink, -8, -2, 16, 15);
+        draw(0xe28b55, -5, 2, 10, 10);
+        break;
+      case 'fountain':
+        draw(ROOM_COLORS.ink, -13, -10, 26, 20);
+        draw(0x86b6c7, -11, -8, 22, 16);
+        draw(0xe5ece8, -3, -13, 6, 12);
+        break;
+      case 'extinguisher':
+        draw(ROOM_COLORS.ink, -7, -13, 14, 26);
+        draw(0xc74f43, -5, -10, 10, 20);
+        draw(ROOM_COLORS.ink, -3, -15, 6, 4);
+        draw(ROOM_COLORS.ink, 4, -13, 7, 3);
+        draw(0xe4e1d3, -3, -5, 6, 5);
+        break;
+      case 'trash-can':
+      case 'umbrella':
+        draw(ROOM_COLORS.ink, -9, -13, 18, 26);
+        draw(0x6f7a80, -7, -10, 14, 22);
+        draw(0xe4c56a, -2, -11, 4, 4);
+        break;
       case 'other':
         draw(ROOM_COLORS.ink, -11, -9, 22, 19);
         draw(0x87908a, -9, -7, 18, 14);

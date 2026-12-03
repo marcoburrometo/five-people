@@ -171,6 +171,11 @@ test('fake director adds and removes recognizable scene entities from suggestion
     ['Una pianta alta arriva', 'tall-plant'],
     ['A shelf appears', 'shelf'],
     ['A rug appears', 'rug'],
+    ['Aggiungi un divano', 'sofa'],
+    ['A treadmill appears', 'treadmill'],
+    ['A coffee machine appears', 'coffee-machine'],
+    ['Un pianoforte arriva', 'piano'],
+    ['A fire extinguisher appears', 'extinguisher'],
     ['Aggiungi una scatola', 'box'],
   ]) {
     const result = await fake({ sequence: 1, source: 'root', text }, snapshot);

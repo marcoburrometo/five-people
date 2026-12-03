@@ -163,7 +163,11 @@ diagnostics. The director does not interpret arbitrary text as executable
 commands, and an uncertain model can still misunderstand a situation.
 Suggestions can also introduce recognizable dogs, cats, passive visitors, and
 common props such as boxes, books, computers, cups, lamps and balls. These
-figures occupy the scene but are not autonomous characters: the cast remains
+figures now include a broad usable catalog of seating, beds, appliances,
+electronics, exercise equipment, instruments, workspace props and decorations.
+Characters can use inanimate objects within range and can sit on supported
+seated furniture; beds, sofas and couches also support sleeping.
+These figures and props occupy the scene but are not autonomous characters: the cast remains
 five agents. The suggestion queue lists the supported scene catalog, with a
 link from the root suggestion form. The catalog is finite; unsupported suggestions cannot be
 rendered faithfully. Existing generic objects cannot be safely identified

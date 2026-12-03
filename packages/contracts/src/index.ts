@@ -267,11 +267,59 @@ export const AgentStateSchema = z
 
 export const MapObjectKindSchema = z.enum([
   'chair',
+  'armchair',
+  'sofa',
+  'couch',
+  'stool',
+  'bench',
+  'swing',
+  'ottoman',
+  'cushion',
   'table',
   'door',
   'bed',
   'desk',
   'phone',
+  'computer',
+  'tv',
+  'radio',
+  'speaker',
+  'clock',
+  'fan',
+  'air-conditioner',
+  'window',
+  'refrigerator',
+  'oven',
+  'stove',
+  'microwave',
+  'coffee-machine',
+  'kettle',
+  'toaster',
+  'sink',
+  'toilet',
+  'shower',
+  'bathtub',
+  'washing-machine',
+  'dryer',
+  'vending-machine',
+  'arcade-machine',
+  'treadmill',
+  'weights',
+  'yoga-mat',
+  'punching-bag',
+  'piano',
+  'guitar',
+  'drums',
+  'dartboard',
+  'bookshelf',
+  'whiteboard',
+  'printer',
+  'locker',
+  'fireplace',
+  'extinguisher',
+  'fountain',
+  'trash-can',
+  'umbrella',
   'plant',
   'dog',
   'cat',
@@ -282,7 +330,6 @@ export const MapObjectKindSchema = z.enum([
   'worker',
   'box',
   'book',
-  'computer',
   'cup',
   'lamp',
   'ball',
@@ -309,6 +356,28 @@ export function isSceneCharacterKind(
     kind === 'child' ||
     kind === 'worker'
   );
+}
+
+export function isSittableObjectKind(
+  kind: z.infer<typeof MapObjectKindSchema>,
+): boolean {
+  return (
+    kind === 'chair' ||
+    kind === 'armchair' ||
+    kind === 'sofa' ||
+    kind === 'couch' ||
+    kind === 'stool' ||
+    kind === 'bench' ||
+    kind === 'swing' ||
+    kind === 'ottoman' ||
+    kind === 'bed'
+  );
+}
+
+export function isSleepableObjectKind(
+  kind: z.infer<typeof MapObjectKindSchema>,
+): boolean {
+  return kind === 'bed' || kind === 'couch' || kind === 'sofa';
 }
 
 export const MapObjectSchema = z
@@ -702,13 +771,12 @@ export function createActionCommandSchema(world: WorldState) {
       action.type === 'SIT' &&
       !world.objects.some(
         (object) =>
-          object.id === action.objectId &&
-          (object.kind === 'chair' || object.kind === 'bed'),
+          object.id === action.objectId && isSittableObjectKind(object.kind),
       )
     ) {
       context.addIssue({
         code: 'custom',
-        message: 'SIT requires a chair or bed target',
+        message: 'SIT requires a seated object target',
         path: ['action', 'objectId'],
       });
     }
