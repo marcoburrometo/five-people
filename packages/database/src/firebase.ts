@@ -45,7 +45,7 @@ const DirectorJobSchema = z
   .object({
     sequence: z.number().int().positive(),
     source: z.enum(['root', 'speech']),
-    text: z.string().min(1).max(500),
+    text: z.string().min(1).max(120),
     durable: z.literal(true).optional(),
     legacy: z.literal(true).optional(),
     state: z.enum(['pending', 'done']).optional(),
@@ -153,6 +153,7 @@ export interface FencedSimulationRepository
     privateAgentStates?: Readonly<Record<string, unknown>>,
     now?: number,
     intervention?: QueuedIntervention,
+    director?: { job?: DirectorJob; signal?: string; compoundSocial?: boolean },
   ): Promise<boolean>;
   saveCheckpoint(
     checkpoint: SimulationCheckpoint<WorldState>,
@@ -809,7 +810,11 @@ export class FirestoreSimulationRepository
     privateAgentStates: Readonly<Record<string, unknown>> = {},
     now = Date.now(),
     intervention?: QueuedIntervention,
-    director?: { job?: DirectorJob; signal?: string },
+    director?: {
+      job?: DirectorJob;
+      signal?: string;
+      compoundSocial?: boolean;
+    },
   ): Promise<boolean> {
     const validEvent = WorldEventSchema.parse(event);
     const validState = WorldStateSchema.parse(state);
@@ -1015,25 +1020,36 @@ export class FirestoreSimulationRepository
               : validEvent.type !== 'world.context_changed')
           )
             throw new Error('Director job changed');
-          transaction.set(directorRef, {
-            ...queue,
-            lastApplied: job.durable ? queue.lastApplied + 1 : job.sequence,
-          });
-          if (job.durable)
+          if (director.compoundSocial) {
+            if (!job.durable || job.phase || job.source !== 'root')
+              throw new Error('Invalid compound social suggestion job');
             transaction.update(
               directorRef.collection('jobs').doc(checkpointId(job.sequence)),
-              { state: 'done' },
+              { phase: 'social' },
             );
-          transaction.create(
-            directorRef.collection('outcomes').doc(checkpointId(job.sequence)),
-            {
-              outcome: 'applied',
-              at: now,
-              episodeId: validEvent.episodeId,
-              eventId: validEvent.eventId,
-              eventSequence: validEvent.sequence,
-            },
-          );
+          } else {
+            transaction.set(directorRef, {
+              ...queue,
+              lastApplied: job.durable ? queue.lastApplied + 1 : job.sequence,
+            });
+            if (job.durable)
+              transaction.update(
+                directorRef.collection('jobs').doc(checkpointId(job.sequence)),
+                { state: 'done' },
+              );
+            transaction.create(
+              directorRef
+                .collection('outcomes')
+                .doc(checkpointId(job.sequence)),
+              {
+                outcome: 'applied',
+                at: now,
+                episodeId: validEvent.episodeId,
+                eventId: validEvent.eventId,
+                eventSequence: validEvent.sequence,
+              },
+            );
+          }
           if (finishAndSignal && director.signal) {
             if (
               validEvent.type !== 'action.applied' ||

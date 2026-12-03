@@ -203,7 +203,7 @@ export function initializeWalletSuggestions(
       request ?? { idempotencyKey: crypto.randomUUID(), text: text.value },
     );
     if (!command.success) {
-      status.textContent = 'Enter 1–500 characters on a single line.';
+      status.textContent = 'Enter 1–120 characters on a single line.';
       return;
     }
     request = command.data;

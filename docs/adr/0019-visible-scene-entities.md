@@ -63,3 +63,12 @@ explicit or clearly grounded `sceneSignal` into one supported catalog change,
 but it never adds arbitrary generated types or names. Fake providers remain
 deterministic; replay does not call a provider and never invents a new scene
 change. Gemini remains subject to budget, timeout, grounding and validation.
+
+## Compound suggestions and input limit
+
+Suggestions are limited to 120 characters. A compound suggestion may request
+up to five grounded physical consequences; the worker validates and applies
+each consequence rather than choosing only the first match. If the same
+suggestion names a character reaction, the physical changes commit first and
+the original text becomes a separate awaited social follow-through for that
+character. Unsupported consequences are reported instead of silently invented.

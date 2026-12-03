@@ -926,6 +926,108 @@ export class LiveRoom {
         );
         return;
       }
+      if (result.outcome === 'change-and-social') {
+        const current = await restoreFromRepository<WorldState, WorldEvent>(
+          this.repository,
+          prepared.episode.id,
+          createOfficeWorld(prepared.episode.id, prepared.episode.startsAt),
+          replayWorldEvents,
+        );
+        let state = current;
+        for (const [index, change] of result.changes.entries()) {
+          let changed: ReturnType<typeof applySceneChange>;
+          try {
+            changed = applySceneChange(
+              state,
+              change,
+              now,
+              prepared.job.durable
+                ? `director-suggestion-${prepared.job.sequence}-${index + 1}`
+                : `director-${prepared.job.sequence}-${index + 1}`,
+            );
+          } catch {
+            await this.repository.finishDirectorJob(
+              prepared.episode.id,
+              prepared.job,
+              lease.fencingToken,
+              now.getTime(),
+              'invalid-action',
+            );
+            return;
+          }
+          await this.repository.commitEvent(
+            changed.event,
+            changed.state,
+            toPublicSnapshot(changed.state),
+            lease.fencingToken,
+            {},
+            now.getTime(),
+            undefined,
+            index === result.changes.length - 1
+              ? { job: prepared.job, compoundSocial: true }
+              : undefined,
+          );
+          state = changed.state;
+        }
+        this.rootDiagnostics?.record({
+          kind: 'director-finished',
+          reason: 'accepted',
+          episodeId: prepared.episode.id,
+          worldSequence: state.sequence,
+        });
+        return;
+      }
+      if (result.outcome === 'change-multiple') {
+        const current = await restoreFromRepository<WorldState, WorldEvent>(
+          this.repository,
+          prepared.episode.id,
+          createOfficeWorld(prepared.episode.id, prepared.episode.startsAt),
+          replayWorldEvents,
+        );
+        let state = current;
+        for (const [index, change] of result.changes.entries()) {
+          let changed: ReturnType<typeof applySceneChange>;
+          try {
+            changed = applySceneChange(
+              state,
+              change,
+              now,
+              prepared.job.durable
+                ? `director-suggestion-${prepared.job.sequence}-${index + 1}`
+                : `director-${prepared.job.sequence}-${index + 1}`,
+            );
+          } catch {
+            await this.repository.finishDirectorJob(
+              prepared.episode.id,
+              prepared.job,
+              lease.fencingToken,
+              now.getTime(),
+              'invalid-action',
+            );
+            return;
+          }
+          await this.repository.commitEvent(
+            changed.event,
+            changed.state,
+            toPublicSnapshot(changed.state),
+            lease.fencingToken,
+            {},
+            now.getTime(),
+            undefined,
+            index === result.changes.length - 1
+              ? { job: prepared.job }
+              : undefined,
+          );
+          state = changed.state;
+        }
+        this.rootDiagnostics?.record({
+          kind: 'director-finished',
+          reason: 'accepted',
+          episodeId: prepared.episode.id,
+          worldSequence: state.sequence,
+        });
+        return;
+      }
       let outcome:
         | 'none'
         | 'unsupported'

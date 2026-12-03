@@ -71,7 +71,9 @@ reinterpreted. The catalog includes birds, rabbits, passive children/workers,
 bicycles, cacti, plant variants, decorative furniture, appliances, electronics,
 exercise equipment and instruments. Inanimate objects support USE_OBJECT within
 three tiles; seating objects support SIT and beds/sofas/couches support SLEEP.
-Each episode allows
+Suggestions are limited to 120 characters. Compound suggestions may commit up
+to five grounded scene changes; character reactions remain separate bounded
+social follow-through jobs. Each episode allows
 at most 24 intervention-created extra objects. Rare scene signals may trigger
 one supported extra change, with seeded deterministic replay and no model calls
 during rendering or replay. See [ADR 0019](adr/0019-visible-scene-entities.md).
