@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkApi, deploy } from '../scripts/deploy.mjs';
+import { publicLegalMarkup } from '../scripts/public-legal.mjs';
 
 const publicEnv = {
   NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'five-people-ai',
   NEXT_PUBLIC_FIREBASE_API_KEY: 'public-key',
   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
   NEXT_PUBLIC_FIREBASE_APP_ID: 'public-app-id',
+  PUBLIC_LEGAL_OPERATOR_NAME: 'Example operator',
+  PUBLIC_LEGAL_CONTACT_EMAIL: 'support@example.com',
 };
 
 function service() {
@@ -112,8 +115,42 @@ test('deploy verifies, builds, deploys API and checks it before Hosting', async 
   assert.equal(webBuild.options.env.VITE_LIVE_DEV_PROXY, undefined);
   assert.equal(webBuild.options.env.VITE_PRIVATE, undefined);
   assert.equal(webBuild.options.env.GEMINI_API_KEY, undefined);
+  assert.equal(
+    webBuild.options.env.PUBLIC_LEGAL_OPERATOR_NAME,
+    'Example operator',
+  );
+  assert.equal(
+    webBuild.options.env.PUBLIC_LEGAL_CONTACT_EMAIL,
+    'support@example.com',
+  );
   assert.ok(calls[hosting].args.includes('--only'));
   assert.ok(!calls[cloudRun].args.some((arg) => arg.includes('env-vars')));
+});
+
+test('deploy rejects absent or invalid public contacts before invoking commands', async () => {
+  for (const contact of [
+    { PUBLIC_LEGAL_OPERATOR_NAME: '' },
+    { PUBLIC_LEGAL_CONTACT_EMAIL: undefined },
+    { PUBLIC_LEGAL_CONTACT_EMAIL: 'invalid' },
+    { PUBLIC_LEGAL_CONTACT_EMAIL: 'support@example.com\n' },
+    {
+      PUBLIC_LEGAL_CONTACT_EMAIL: 'support@example.com\nBcc: other@example.com',
+    },
+  ]) {
+    const { calls, options } = harness({ env: { ...publicEnv, ...contact } });
+    await assert.rejects(deploy(options), /PUBLIC_LEGAL_/);
+    assert.equal(calls.length, 0);
+  }
+});
+
+test('public contact markup escapes operator text and encodes mailto recipients', () => {
+  const html = publicLegalMarkup({
+    PUBLIC_LEGAL_OPERATOR_NAME: '<Operator & "Co">',
+    PUBLIC_LEGAL_CONTACT_EMAIL: 'support?bcc=other@example.com',
+  });
+  assert.ok(html.includes('&lt;Operator &amp; &quot;Co&quot;&gt;'));
+  assert.ok(html.includes('href="mailto:support%3Fbcc%3Dother%40example.com"'));
+  assert.ok(!html.includes('<Operator'));
 });
 
 test('deploy stops before mutation for wrong project or unsafe Cloud Run settings', async () => {

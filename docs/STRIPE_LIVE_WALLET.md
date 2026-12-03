@@ -1,15 +1,50 @@
 # Production spectator wallet
 
-The integration is implemented behind explicit server-only configuration.
-**It is not activated or deployed by this change.** The commercial pages at
-`/legal/` are visibly incomplete drafts, not approved terms or a completed
-privacy notice. Fiscal classification and eligible markets have not been
-confirmed. Both live secrets are now installed in Secret Manager and bound to
+**Live credit purchases and spectator suggestions are enabled.** Go-live
+configuration was verified on Cloud Run revision `five-people-api-00015-zkh`:
+public wallet configuration returns live mode, both purchase/submission flags
+on, one credit for EUR 1 inclusive of applicable taxes, and one credit per
+suggestion. Room health returns `200`; unauthenticated purchase/submission
+requests return `401`. No error entries were observed in the initial revision
+log check.
+
+The public `/legal/` page now contains the configured operator contact and
+the published terms/privacy/support anchors. The owner approved the service
+descriptions and opening sales while explicitly deferring additional legal
+identification details. The page retains disclosure gaps rather than claiming
+a complete legal or privacy notice.
+The owner reports configured Stripe Tax, an active Italian
+registration, purchase-time taxation and validated product tax code
+`txcd_10103001`. The code and matching Gemini moderation model are configured
+in Cloud Run. Tax calculation has not been independently verified: CLI
+documentation/catalog access was denied. Coverage for other markets remains
+unconfirmed. Both live secrets are installed in Secret Manager and bound to
 Cloud Run with secret-scoped runtime access: `stripe-live-secret-key:1` and
-`stripe-live-webhook-secret:1`. All three live payment flags remain `false`;
-the live webhook destination is created but temporarily disabled. This
-configuration update does not deploy the new wallet code or verify Stripe API
-permissions, signing-secret correctness or payment processing.
+`stripe-live-webhook-secret:1`. All three live payment flags and the
+owner-attested commercial-readiness flag are `true`. The owner confirmed
+enabling the live webhook destination and saving the terms URL in Stripe's
+public business details. The unsigned-webhook probe was rejected with `400`.
+Successful signed Stripe delivery and a genuine purchase, once-only credit,
+reservation and capture are still pending operator verification. No real
+payment was made by the agent. Technical activation does not establish
+complete legal disclosures, Stripe API permissions, signing-secret correctness
+or actual tax calculation.
+
+### Public operator contact
+
+Set `PUBLIC_LEGAL_OPERATOR_NAME` and `PUBLIC_LEGAL_CONTACT_EMAIL` in the
+gitignored root `.env.local`. Both values are deliberately public: the latter
+is used for support, complaints and privacy requests. Never put passwords,
+credentials or private contact information in these variables.
+`pnpm deploy` validates them before running commands and explicitly passes
+only these public contact fields to the web build, alongside its existing
+public Firebase configuration. Vite HTML-escapes the values into `/legal/`,
+so the contact works without JavaScript or the wallet API.
+Ordinary development/CI builds without these values show a visible missing
+contact warning; partial or invalid configuration is an error.
+Do not hardcode personal details in versioned sources or commit `.env.local`.
+The presence of a name and contact does not fill the remaining legal/privacy
+disclosures or establish regulatory compliance.
 
 See [ADR 0029](adr/0029-production-credit-wallet.md) for the approved product
 policy and the [local test guide](STRIPE_TEST_SUGGESTIONS.md) for sandbox use.

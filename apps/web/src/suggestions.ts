@@ -74,7 +74,7 @@ export function initializeWalletSuggestions() {
       if (currentRevision !== revision) return;
       available = wallet.balance.availableCredits;
       deficit = wallet.balance.creditDeficit ?? 0;
-      summary.textContent = `Balance: ${available} available · ${wallet.balance.reservedCredits} held. One suggestion costs ${cost} credits. Credits are non-transferable and do not expire.${deficit > 0 ? ` Payment adjustment: ${deficit} credits in deficit. New suggestions are blocked; voluntary top-ups and released credits cover this first. No automatic charge is made.` : ''}${!suggestionsEnabled ? ' New suggestions are temporarily disabled.' : ''}`;
+      summary.textContent = `Available: ${available} credit${available === 1 ? '' : 's'}. Held: ${wallet.balance.reservedCredits} credit${wallet.balance.reservedCredits === 1 ? '' : 's'}. Each suggestion costs ${cost} credit${cost === 1 ? '' : 's'}. Credits are non-transferable and don't expire.${deficit > 0 ? ` Balance adjustment: ${deficit} credit${deficit === 1 ? '' : 's'} outstanding. New suggestions are paused; top-ups and released credits cover this first. No automatic charge is made.` : ''}${!suggestionsEnabled ? ' New suggestions are temporarily paused.' : ''}`;
       history.replaceChildren(
         ...wallet.transactions.map((entry) => {
           const item = document.createElement('li');
@@ -89,7 +89,8 @@ export function initializeWalletSuggestions() {
       updateSubmit();
     } catch {
       if (currentRevision !== revision) return;
-      summary.textContent = 'Wallet unavailable. Retry shortly.';
+      summary.textContent =
+        "Couldn't load your balance. Check your connection or reload the page to try again.";
       available = 0;
       updateSubmit();
     }
@@ -129,9 +130,9 @@ export function initializeWalletSuggestions() {
       sessionStorage.setItem(key('suggestion'), view.id);
       window.dispatchEvent(new Event('suggestion-queued'));
       status.textContent = {
-        queued: `Queued as #${view.sequence}; ${view.cost} credits are held until it is applied.`,
-        applied: `Suggestion introduced; ${view.cost} credits spent.`,
-        released: `This suggestion was cancelled before introduction; ${view.cost} credits were released, covering any payment adjustment first.`,
+        queued: `Suggestion #${view.sequence} is in the public queue. ${view.cost} credit${view.cost === 1 ? '' : 's'} are held until it enters the story.`,
+        applied: `Your suggestion has entered the story. ${view.cost} credit${view.cost === 1 ? '' : 's'} spent.`,
+        released: `Your suggestion was cancelled before entering the story. ${view.cost} credit${view.cost === 1 ? '' : 's'} released; this may first cover a balance adjustment.`,
       }[view.status];
       await refreshWallet(currentRevision);
       if (view.status === 'queued')
@@ -156,7 +157,7 @@ export function initializeWalletSuggestions() {
     );
     if (!command.success) {
       status.textContent =
-        'Enter 1-500 characters without line breaks or control characters.';
+        'Enter 1–500 characters on a single line.';
       return;
     }
     request = command.data;
@@ -164,7 +165,7 @@ export function initializeWalletSuggestions() {
     updateSubmit();
     text.disabled = true;
     status.textContent =
-      'Moderating your suggestion before reserving credits...';
+      'Checking your suggestion. Credits are held only if it passes moderation and enters the queue.';
     void (async () => {
       try {
         sessionStorage.setItem(key('request'), JSON.stringify(command.data));
@@ -179,13 +180,15 @@ export function initializeWalletSuggestions() {
           text.disabled = false;
           status.textContent =
             response.status === 402
-              ? 'Insufficient available credits or a payment deficit. Check your balance; nothing was held.'
-              : "This suggestion didn't pass moderation, so no credits were held. Edit the text and try again.";
+              ? deficit > 0
+                ? 'New suggestions are paused while your balance is adjusted. No credits were held.'
+                : 'Not enough available credits. Add credits to your wallet, then try again. No credits were held.'
+              : "This suggestion didn't pass moderation. No credits were held. Edit it and try again.";
           return;
         }
         if (response.status === 503) {
           status.textContent =
-            'The suggestion could not be queued (moderation, queue or wallet unavailable). No credits were spent; retry this same request.';
+            'We couldn’t add your suggestion right now. No credits were spent; retry this same request.';
           return;
         }
         if (!response.ok) throw new Error('Suggestion unavailable');
@@ -195,7 +198,7 @@ export function initializeWalletSuggestions() {
       } catch {
         if (currentRevision !== revision) return;
         status.textContent =
-          'Could not submit. Retry this same request; its text is locked to prevent duplicate charges.';
+          "We couldn't confirm the result. Retry this same request; its text is locked to prevent a duplicate submission.";
       } finally {
         if (currentRevision === revision) {
           busy = false;
@@ -252,11 +255,11 @@ export function initializeWalletSuggestions() {
       live = config.mode === 'live';
       suggestionsEnabled = config.suggestionsEnabled !== false;
       heading.textContent = live
-        ? 'Spectator wallet'
-        : 'Spectator wallet (test only)';
+        ? 'Your credit wallet'
+        : 'Your test wallet';
       notice.textContent = live
-        ? 'Real payments are processed by Stripe. Prices include applicable taxes. Buying credits does not guarantee a particular story outcome. Please read the terms, privacy notice and support information before paying.'
-        : 'Stripe test mode only. Use fictional test data and never enter real card details.';
+        ? 'Payments are processed by Stripe. Prices include applicable taxes. Credits do not guarantee a particular story outcome.'
+        : 'Stripe test mode only. Use fictional test data; never enter real card details.';
       checkout.textContent = live
         ? 'Open Stripe Checkout'
         : 'Open Stripe test Checkout';
@@ -278,6 +281,7 @@ export function initializeWalletSuggestions() {
         link.textContent = label;
         policies.append(link, document.createTextNode(' '));
       }
+      policies.hidden = policies.childElementCount === 0;
       if (config.topUpsEnabled === false)
         topUpStatus.textContent =
           'New top-ups are temporarily disabled. Existing payments continue to settle.';
@@ -285,13 +289,11 @@ export function initializeWalletSuggestions() {
         ...config.packs.map((pack) => {
           const button = document.createElement('button');
           button.type = 'button';
-          const price = live
-            ? new Intl.NumberFormat(undefined, {
-                style: 'currency',
-                currency: config.currency,
-              }).format(pack.amount / 100)
-            : `${pack.amount} minor units ${config.currency.toUpperCase()}`;
-          button.textContent = `Buy ${pack.credits} credits - ${price}${live ? '' : ' (TEST)'}`;
+          const price = new Intl.NumberFormat(undefined, {
+            style: 'currency',
+            currency: config.currency,
+          }).format(pack.amount / 100);
+          button.textContent = `Buy ${pack.credits} credit${pack.credits === 1 ? '' : 's'} · ${price}${live ? '' : ' (test mode)'}`;
           button.disabled = config.topUpsEnabled === false;
           button.addEventListener('click', () => {
             button.disabled = true;

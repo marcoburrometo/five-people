@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>Five People - Terms, privacy and support (draft)</title>
+    <title>Five People - Terms, privacy and support</title>
     <script src="/theme-bootstrap.js"></script>
   </head>
   <body class="live-view">
@@ -26,27 +26,27 @@
       </header>
       <section aria-labelledby="legal-heading">
         <h2 id="legal-heading">Terms, privacy and support</h2>
-        <p><strong>Draft - not approved for live sales.</strong> This page describes the implemented service, not a complete legal notice. Seller identification, contact details, consumer rights, data-protection information and tax treatment still require completion and professional review. Do not enable real payments on the basis of this draft.</p>
+        <p>This page describes the service, purchase conditions and data processing. Contact the <a href="#support">service operator</a> for payment, privacy and complaint requests. Additional legal disclosures identified below have not yet been published; these service descriptions are not a complete legal or privacy notice.</p>
       </section>
       <section id="terms" aria-labelledby="terms-heading">
-        <h2 id="terms-heading">Draft terms of service</h2>
+        <h2 id="terms-heading">Service terms</h2>
         <p>Five People is an AI-generated fictional show. Spectators watch a shared simulation, not real people. AI output and moderation can make mistakes. Suggestions must contain fictional data only and must comply with the content rules displayed beside the submission form.</p>
         <p>Where enabled, signed-in spectators can purchase non-transferable credits through Stripe Checkout. The offer shown before Checkout specifies the number of credits and the total price, including applicable taxes. Credits do not expire and cannot be transferred between accounts. Administrator controls are separate from spectator purchases.</p>
         <p>A suggestion reserves the displayed credit cost only after moderation and successful admission to the queue. Credits are spent when the suggestion is introduced into the simulation. Characters need not obey it, respond as expected or produce a particular visual result. Waiting suggestions do not expire and can remain pending while the show is paused or unavailable. Cancellation before introduction or inability to deliver releases the reserved credits.</p>
         <p>Cash refunds are not automatically issued through the app. External refunds and lost payment disputes adjust the corresponding purchased credits, rounding cumulative partial reversals up to a whole credit and never reversing more than the original purchase. Available credits are deducted first; if needed, waiting suggestions are cancelled newest first. Credits already spent can leave a deficit that blocks new suggestions. Future voluntary purchases and released credits cover that deficit first; the app does not automatically charge a payment method. A later financial correction may restore credits, but does not restore cancelled suggestions. An open dispute alone does not freeze spending.</p>
-        <p><strong>Required before publication:</strong> identify the seller and legal address, business and tax identifiers where required, eligible customers and countries, service and termination conditions, complaint handling, applicable consumer withdrawal and refund rights, any required express consents for service delivery, governing law and mandatory consumer protections, effective date and changes process. This draft does not replace or waive statutory rights.</p>
+        <p><strong>Additional information not yet published:</strong> legal address and applicable business and tax identifiers, eligible customers and countries, detailed termination conditions, applicable consumer withdrawal and refund rights, any required express consents for service delivery, governing law, effective date and changes process. These terms do not replace or waive statutory rights.</p>
       </section>
       <section id="privacy" aria-labelledby="privacy-heading">
-        <h2 id="privacy-heading">Draft privacy notice</h2>
+        <h2 id="privacy-heading">Privacy information</h2>
         <p>Firebase Authentication handles spectator accounts and authentication. The server stores account identifiers, credit balances, payment references, wallet transactions and submitted suggestions in Firestore. Stripe hosts Checkout and processes card and payment information; card details are not entered into Five People's own form.</p>
         <p>Suggestion text is sent to Google's Gemini service for moderation and for simulation processing when configured. Approved queued and applied suggestions are public, including in the episode history. Never include your own or anyone else's personal information in a suggestion. The public show does not expose private agent memories, prompts or credentials.</p>
         <p>The website remembers your theme choice locally and uses browser session storage to resume wallet requests. Authentication also uses browser storage. The server processes authentication tokens, requests and operational logs to run and protect the service.</p>
-        <p><strong>Required before publication:</strong> identify the data controller and contact, purposes and appropriate legal bases, actual retention periods or criteria, all recipients and international-transfer safeguards, the applicable Google/Firebase and Stripe processing arrangements, browser-storage disclosures and any required consent, data-subject rights and how to exercise them, supervisory-authority complaint information, and an effective date. Verify the actual production configuration and contracts; this description is not a completed GDPR notice.</p>
+        <p>For privacy requests, use the <a href="#support">operator contact below</a>. <strong>Additional information not yet published:</strong> full controller identification, legal bases, retention periods or criteria, all recipients and international-transfer safeguards, the applicable Google/Firebase and Stripe processing arrangements, any required browser-storage consent, detailed data-subject rights, supervisory-authority complaint information and an effective date. This service description is not a completed GDPR notice.</p>
       </section>
       <section id="support" aria-labelledby="support-heading">
-        <h2 id="support-heading">Draft support information</h2>
+        <h2 id="support-heading">Support and privacy requests</h2>
         <p>A return from Checkout is not proof of payment. Credits appear after server-side payment verification. If confirmation is delayed, check Wallet history before paying again. Keep your top-up reference and Stripe receipt for support; never send card details, passwords or authentication tokens.</p>
-        <p><strong>Support contact not configured.</strong> The seller must publish a working support contact and a procedure for payment issues, refund requests, privacy requests and complaints before accepting real payments.</p>
+        <!-- public-legal-contact -->
       </section>
     </main>
     <script type="module" src="/src/about.ts"></script>

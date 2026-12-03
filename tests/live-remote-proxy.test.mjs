@@ -1,13 +1,52 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createServer as createHttpServer, request } from 'node:http';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { remoteProxy } from '../apps/web/vite.config.mjs';
 
 const require = createRequire(
   new URL('../apps/web/package.json', import.meta.url),
 );
 const { createServer } = await import(require.resolve('vite'));
+
+test('legal contact is rendered into HTML and missing configuration stays visible', async (t) => {
+  const keys = ['PUBLIC_LEGAL_OPERATOR_NAME', 'PUBLIC_LEGAL_CONTACT_EMAIL'];
+  const previous = keys.map((key) => process.env[key]);
+  t.after(() => {
+    keys.forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    });
+  });
+  process.env.PUBLIC_LEGAL_OPERATOR_NAME = 'Operator & Co';
+  process.env.PUBLIC_LEGAL_CONTACT_EMAIL = 'support@example.com';
+  const root = fileURLToPath(new URL('../apps/web/', import.meta.url));
+  const vite = await createServer({
+    root,
+    server: { middlewareMode: true },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const template = await readFile(
+    new URL('../apps/web/legal/index.html', import.meta.url),
+    'utf8',
+  );
+  const html = await vite.transformIndexHtml('/legal/index.html', template);
+  assert.ok(html.includes('Operator &amp; Co'));
+  assert.ok(html.includes('href="mailto:support%40example.com"'));
+  assert.ok(!html.includes('<!-- public-legal-contact -->'));
+  keys.forEach((key) => {
+    delete process.env[key];
+  });
+  const unconfigured = await vite.transformIndexHtml(
+    '/legal/index.html',
+    template,
+  );
+  assert.ok(unconfigured.includes('role="alert"'));
+  assert.ok(unconfigured.includes('contact information is not configured'));
+});
 
 function send(port, headers = {}) {
   return new Promise((resolve, reject) => {

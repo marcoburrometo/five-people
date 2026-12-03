@@ -26,10 +26,17 @@ delivery, not a guarantee of obedience or a particular rendered outcome.
 Pending suggestions do not expire. Cancelled or undeliverable suggestions
 release their credits once. The seller must supply validated terms, privacy,
 support details, eligible markets and fiscal settings before activation.
-The latest readiness check found these are not yet available: the web documents
-are drafts and tax treatment is unknown. Live secrets have since been installed
-and bound to the runtime, with payment flags off and the webhook destination
-temporarily disabled. Deployment and live payment verification are still pending.
+The owner has approved the service descriptions and requested activation, while
+deferring additional legal identification details. Missing disclosures must
+remain explicit; this approval does not establish a complete legal or privacy
+notice. Public operator/contact values are supplied through ignored local build
+configuration, escaped into the static legal page, and never hardcoded in
+versioned sources. The seller has confirmed purchase-time taxation
+and selected a validated product tax code; actual Stripe tax calculation remains
+unverified. The API is deployed and live secrets are bound to the runtime. Following
+explicit owner approval, the production purchase and suggestion flags are
+enabled; the owner confirmed webhook activation and the Stripe terms URL.
+See the runbook for outstanding activation checks.
 
 ## Financial policy
 
@@ -120,14 +127,19 @@ The direct seller model, inclusive EUR offer, credit cost and financial
 reversal policy are approved. Implementation is authorized; do not treat that
 as evidence that the payment account or fiscal setup is ready.
 
-Eligible launch markets, prepaid-credit tax classification and timing,
-registrations and the complete commercial disclosures still require review.
+The owner has confirmed the purchase-time classification and an active Italian
+registration. Actual tax calculation, coverage for intended launch markets and
+the complete commercial disclosures still require verification.
 The implementation supports purchase-time Stripe Tax, not redemption-time
 taxation or a merchant-of-record arrangement. Do not select a tax code or
 enable worldwide sales by assumption.
 
-Live keys, signing secret, webhook configuration, completed public documents,
-deployment verification and an owner-performed real purchase remain necessary.
+Live secret bindings, deployment, public operator contact and policy URL
+configuration are complete. Production purchase/submission flags were opened
+after owner-confirmed webhook activation and Stripe terms configuration.
+Remaining legal/privacy disclosures, actual tax behavior, successful signed
+Stripe delivery and the first genuine purchase/reservation/capture are not
+established by these configuration checks and remain outstanding.
 See the [live-wallet runbook](../STRIPE_LIVE_WALLET.md).
 
 ## References

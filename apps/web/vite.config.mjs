@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
+import { publicLegalMarkup } from '../../scripts/public-legal.mjs';
 
 const apiPort = Number(process.env.LIVE_API_PORT ?? '3001');
 if (!Number.isSafeInteger(apiPort) || apiPort < 1 || apiPort > 65535) {
@@ -45,6 +46,21 @@ export function remoteProxy(apiOrigin, webOrigin) {
 }
 
 export default defineConfig(({ command }) => ({
+  plugins: [
+    {
+      name: 'public-legal-contact',
+      transformIndexHtml(html, context) {
+        if (!context.filename.endsWith('/legal/index.html')) return html;
+        const configured =
+          process.env.PUBLIC_LEGAL_OPERATOR_NAME !== undefined ||
+          process.env.PUBLIC_LEGAL_CONTACT_EMAIL !== undefined;
+        const contact = configured
+          ? publicLegalMarkup(process.env)
+          : '<p role="alert"><strong>Operator contact information is not configured.</strong> The operator must publish a support and privacy contact before opening purchases.</p>';
+        return html.replace('<!-- public-legal-contact -->', contact);
+      },
+    },
+  ],
   build: {
     rollupOptions: {
       input: {

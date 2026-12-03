@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { publicLegalContact } from './public-legal.mjs';
 
 const project = 'five-people-ai';
 const region = 'europe-west1';
@@ -133,6 +134,7 @@ export async function deploy({
     throw new Error(
       'Firebase web project does not match the deployment project',
     );
+  const contact = publicLegalContact(env);
   const webEnv = Object.fromEntries(
     Object.entries(childEnv).filter(([name]) => !name.startsWith('VITE_')),
   );
@@ -146,6 +148,8 @@ export async function deploy({
       'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
     ),
     VITE_LIVE_FIREBASE_APP_ID: required(env, 'NEXT_PUBLIC_FIREBASE_APP_ID'),
+    PUBLIC_LEGAL_OPERATOR_NAME: contact.operatorName,
+    PUBLIC_LEGAL_CONTACT_EMAIL: contact.contactEmail,
   });
 
   log('Checking the existing Cloud Run service...');

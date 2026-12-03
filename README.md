@@ -39,8 +39,10 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - Anonymous visitors can watch and see the local suggestion queue.
 - Verified operators can submit AI-moderated suggestions. Authenticated
   spectators can optionally fund suggestions with a Stripe credit wallet:
-  local test mode remains available; live mode is implemented but disabled
-  pending commercial/fiscal setup and real verification. There are no auctions.
+  local test mode remains available; the deployed live wallet now accepts
+  purchases and suggestions after explicit owner approval. First real-payment
+  verification and complete legal disclosures remain outstanding; see the
+  [wallet runbook](docs/STRIPE_LIVE_WALLET.md). There are no auctions.
 - A verified local root can pause and resume the simulation without resetting
   the story or losing queued suggestions. In-flight model calls may finish and
   incur costs, but their results cannot commit after a pause.
@@ -611,11 +613,14 @@ also apply; use a managed secret for the Gemini key, not browser configuration.
 Stripe is disabled by default. The separately configured
 [production wallet](docs/STRIPE_LIVE_WALLET.md) isolates real balances and handles
 signed payments, external refunds, lost disputes and periodic recovery.
-It is **not live yet**: commercial documents are drafts, tax treatment is
-unconfirmed, and deployment/payment verification are pending. Live secrets are
-installed and bound to Cloud Run, but all live payment flags remain off and the
-webhook destination is temporarily disabled. Do not treat
-implementation approval as a completed go-live check. A verified, non-revoked
+Live purchases and suggestions are **enabled** after explicit owner approval.
+Operator contacts and policy links are published; additional legal/privacy
+disclosures remain explicitly incomplete. The owner has confirmed the
+purchase-time tax classification, live webhook activation and the Stripe
+terms URL. Live secrets are installed and bound to Cloud Run. Actual tax
+calculation, a first genuine payment and successful signed Stripe delivery
+have not yet been independently verified; see the runbook for these limits.
+A verified, non-revoked
 Firebase token with the boolean `admin` custom claim enables pause/resume,
 moderated suggestions, episode restart and process-local diagnostics in the
 account panel. The separate local-only `root` claim does not grant production
@@ -653,6 +658,10 @@ sales. It never deploys Firestore rules. It requires the public
 `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_API_KEY`,
 `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, and `NEXT_PUBLIC_FIREBASE_APP_ID`
 settings in `.env.local` or the environment. The Firebase project must match.
+Also configure `PUBLIC_LEGAL_OPERATOR_NAME` and `PUBLIC_LEGAL_CONTACT_EMAIL`
+there: these are deliberately public and inserted into the static legal page.
+Keep real contact values out of versioned sources; the deploy preflight rejects
+missing or invalid contact configuration before invoking any commands.
 
 The Cloud Run environment, Secret Manager bindings, IAM and Firestore rules
 are **not** changed by this command. In particular, changing Gemini or budget
