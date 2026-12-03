@@ -13,6 +13,8 @@ import {
 import type { Firestore } from 'firebase-admin/firestore';
 import { z } from 'zod';
 
+export const INITIAL_SPECTATOR_CREDITS = 2;
+
 export const StoredAccountSchema = z
   .object({
     availableCredits: z
@@ -149,8 +151,12 @@ export class FirestoreCreditLedger {
     this.firestore = firestore;
     this.initialGrant = initialGrant;
     this.mode = options.mode ?? 'test';
-    if (this.mode === 'live' && initialGrant !== 0)
-      throw new Error('Live credit accounts cannot receive an initial grant');
+    if (
+      this.mode === 'live' &&
+      initialGrant !== 0 &&
+      initialGrant !== INITIAL_SPECTATOR_CREDITS
+    )
+      throw new Error('Invalid initial grant for live credit accounts');
   }
 
   async history(userId: string, limit = 50): Promise<WalletTransaction[]> {

@@ -217,6 +217,7 @@ export {
   CreditLedgerError,
   type CreditLedgerErrorCode,
   FirestoreCreditLedger,
+  INITIAL_SPECTATOR_CREDITS,
 } from './credits.ts';
 export {
   type DirectorJob,

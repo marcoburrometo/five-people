@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAccountApi } from '../apps/api/src/account-api.ts';
-import { initializeFirebaseAdminAuth } from '../packages/database/src/index.ts';
+import {
+  FirestoreCreditLedger,
+  INITIAL_SPECTATOR_CREDITS,
+  initializeFirebaseAdmin,
+  initializeFirebaseAdminAuth,
+} from '../packages/database/src/index.ts';
 
 function makeHandler() {
   const calls = [];
@@ -209,6 +214,60 @@ test('release and capture routes dispatch reservation IDs from their paths', asy
     ],
   ]);
 });
+
+test(
+  'registering a Firebase spectator gives two credits once on account reads',
+  {
+    skip:
+      !process.env.FIREBASE_AUTH_EMULATOR_HOST ||
+      !process.env.FIRESTORE_EMULATOR_HOST,
+  },
+  async () => {
+    const projectId = process.env.FIREBASE_PROJECT_ID || 'demo-five-people';
+    const authUrl = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`;
+    const signUp = await fetch(
+      `${authUrl}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: `grant-${crypto.randomUUID()}@example.test`,
+          password: 'valid-test-password',
+          returnSecureToken: true,
+        }),
+      },
+    );
+    assert.equal(signUp.ok, true);
+    const identity = await signUp.json();
+    const ledger = new FirestoreCreditLedger(
+      initializeFirebaseAdmin(projectId),
+      {
+        mode: 'live',
+        initialGrant: INITIAL_SPECTATOR_CREDITS,
+      },
+    );
+    const handler = createAccountApi(
+      initializeFirebaseAdminAuth(projectId),
+      ledger,
+    );
+    const readAccount = () =>
+      dispatch(handler, {
+        method: 'GET',
+        originalUrl: '/api/account',
+        headers: { authorization: `Bearer ${identity.idToken}` },
+      });
+    const reads = await Promise.all([
+      readAccount(),
+      readAccount(),
+      readAccount(),
+    ]);
+    assert.deepEqual(
+      reads.map((result) => result.body.balance.availableCredits),
+      [2, 2, 2],
+    );
+    assert.equal((await ledger.history(identity.localId)).length, 1);
+  },
+);
 
 test(
   'account API accepts real Firebase Auth emulator ID tokens',

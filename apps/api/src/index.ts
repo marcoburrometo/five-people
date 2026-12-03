@@ -3,6 +3,7 @@ import {
   FirestoreCreditLedger,
   FirestoreSimulationRepository,
   FirestoreWallet,
+  INITIAL_SPECTATOR_CREDITS,
   initializeFirebaseAdmin,
   initializeFirebaseAdminAuth,
 } from '@five-people/database';
@@ -71,7 +72,9 @@ const localRootSettings = {
 assertLocalRootEnvironment(localRootSettings);
 const settings = createLiveProvider(process.env, fetch, undefined, clock);
 const firestore = initializeFirebaseAdmin(projectId);
-const credits = new FirestoreCreditLedger(firestore);
+const credits = new FirestoreCreditLedger(firestore, {
+  initialGrant: INITIAL_SPECTATOR_CREDITS,
+});
 const repository = new FirestoreSimulationRepository(firestore, {
   enforceCurrentEpisode: true,
   requireViewers: true,

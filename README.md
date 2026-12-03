@@ -52,6 +52,11 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   episode through the latest committed public event when opened; reload for a
   newer view. Playback uses event order rather than original wall-clock gaps.
 - Anonymous visitors can watch and see the local suggestion queue.
+- New credit accounts receive two free credits on their first authenticated
+  account read. Existing credit accounts are unchanged; an existing Firebase
+  user without a credit account also receives the grant on first use. Credits
+  are subject to the configured suggestion cost and moderation.
+  See [ADR 0030](docs/adr/0030-registration-credit-grant.md).
 - Verified operators can submit AI-moderated suggestions. Authenticated
   spectators can optionally fund suggestions with a Stripe credit wallet:
   local test mode remains available; the deployed live wallet now accepts

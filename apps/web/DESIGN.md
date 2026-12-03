@@ -46,6 +46,9 @@ The episode bar links to replay, while scene context,
 cast and account controls follow the show. Cast cards lead to
 public character details. The account and root controls retain their existing
 behavior and factual privacy and test-mode copy.
+Guests see the two-free-credit offer beside the suggestion action, in the
+suggestion drawer and next to account registration. The toolbar offer links
+directly to registration and disappears after sign-in.
 
 Connection and simulation statuses must reflect their real state; loading,
 empty and error messages remain visible. A skip link, focus indicators,

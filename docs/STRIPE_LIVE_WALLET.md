@@ -88,8 +88,11 @@ Automated tests use fake Stripe clients, including the live-shaped fixtures.
   offer. Existing `one` IDs and purchased quotes remain valid.
 - Hosted Checkout, inclusive EUR quotes, signed raw-body webhooks, immutable
   user/offer/amount/currency binding and once-only fulfillment.
-- Zero initial live balance and separate `liveWallet*` collections. Existing
+- Two free credits for newly created credit accounts and separate `liveWallet*`
+  collections. Existing live credit accounts are unchanged; existing Firebase
+  users without a live credit account receive the grant on first use. Existing
   `accounts` and test payment records are never migrated implicitly.
+  See [ADR 0030](adr/0030-registration-credit-grant.md).
 - Authenticated spectator suggestions: moderation before reservation, spend
   on introduction, release if cancelled or undeliverable. No expiry of waiting
   suggestions, no promise of a character response or a visual outcome.

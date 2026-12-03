@@ -26,6 +26,7 @@ function requiredElement<T extends HTMLElement>(id: string): T {
 export function initializeAccountUi() {
   const form = requiredElement<HTMLFormElement>('account-form');
   const guestPanel = requiredElement<HTMLElement>('account-guest');
+  const signupOffer = requiredElement<HTMLElement>('signup-offer');
   const suggestionAccountPrompt = requiredElement<HTMLElement>(
     'suggestions-account-prompt',
   );
@@ -328,6 +329,7 @@ export function initializeAccountUi() {
 
   onAuthStateChanged(auth, (user) => {
     revision += 1;
+    signupOffer.hidden = Boolean(user);
     suggestionAccountPrompt.hidden = Boolean(user);
     void setPaidSuggestionAccount();
     stopDiagnostics();

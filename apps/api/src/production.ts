@@ -3,6 +3,7 @@ import {
   FirestoreCreditLedger,
   FirestoreSimulationRepository,
   FirestoreWallet,
+  INITIAL_SPECTATOR_CREDITS,
   initializeFirebaseAdmin,
   initializeFirebaseAdminAuth,
 } from '@five-people/database';
@@ -59,6 +60,7 @@ const firestore = initializeFirebaseAdmin(config.projectId);
 const paymentSettings = liveWalletSettings(process.env);
 const credits = new FirestoreCreditLedger(firestore, {
   mode: paymentSettings ? 'live' : 'test',
+  initialGrant: INITIAL_SPECTATOR_CREDITS,
 });
 const wallet = paymentSettings
   ? new FirestoreWallet(firestore, credits)

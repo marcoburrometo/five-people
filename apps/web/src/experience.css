@@ -246,6 +246,17 @@ html[data-theme="dark"] .live-view {
   font-size: 0.75rem;
 }
 
+.live-page .show-actions .signup-offer:not([hidden]) {
+  margin-top: 0.75rem;
+  color: var(--cream);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.signup-offer a {
+  font-weight: 700;
+}
+
 .wallet-shortcut {
   display: flex;
   flex-wrap: wrap;
