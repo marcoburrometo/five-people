@@ -67,7 +67,7 @@ class Element {
 
 function setup(t, overrides = {}) {
   const previous = new Map(
-    ['document', 'fetch', 'sessionStorage', 'location'].map((key) => [
+    ['document', 'fetch', 'sessionStorage', 'location', 'window'].map((key) => [
       key,
       globalThis[key],
     ]),
@@ -93,6 +93,7 @@ function setup(t, overrides = {}) {
     href: 'http://localhost/',
     assign: (url) => navigations.push(url),
   };
+  globalThis.window = { dispatchEvent: () => true };
   const config = {
     enabled: true,
     mode: 'live',
@@ -112,8 +113,17 @@ function setup(t, overrides = {}) {
     reservedCredits: 2,
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
+  const suggestion = {
+    id: 'b'.repeat(64),
+    status: 'queued',
+    cost: 1,
+    sequence: 7,
+    balance: { ...balance },
+  };
   const changes = [];
   const purchases = [];
+  const suggestions = [];
+  const suggestionFeedback = [];
   let walletFails = false;
   let completeCheckout;
   const json = (data, status = 200) =>
@@ -145,10 +155,17 @@ function setup(t, overrides = {}) {
       });
     }
     if (path === `/api/wallet/topups/${topUp.id}`) return json(topUp);
+    if (path === '/api/wallet/suggestions') {
+      suggestions.push(JSON.parse(init.body));
+      return json(suggestion, overrides.suggestionStatusCode ?? 200);
+    }
+    if (path === `/api/wallet/suggestions/${suggestion.id}`)
+      return json(suggestion, overrides.suggestionPollStatusCode ?? 200);
     throw new Error(`Unexpected wallet UI request: ${path}`);
   };
-  const setAccount = initializeWalletSuggestions((value) =>
-    changes.push(value),
+  const setAccount = initializeWalletSuggestions(
+    (value) => changes.push(value),
+    (id, status, message) => suggestionFeedback.push({ id, status, message }),
   );
   const user = {
     uid: 'fixture-spectator',
@@ -167,6 +184,8 @@ function setup(t, overrides = {}) {
     balance,
     changes,
     purchases,
+    suggestions,
+    suggestionFeedback,
     navigations,
     storage,
     setAccount,
@@ -181,6 +200,50 @@ function setup(t, overrides = {}) {
     },
   };
 }
+
+test('paid suggestions confirm the public queue before notifying the live view', async (t) => {
+  const ui = setup(t);
+  await ui.setAccount(ui.user);
+  ui.node('paid-suggestion-text').value = 'An unexpected parcel arrives.';
+  ui.node('paid-suggestion-form').listeners.get('submit')({
+    preventDefault() {},
+  });
+  await setImmediate();
+  await setImmediate();
+  await setImmediate();
+  assert.equal(ui.suggestions.length, 1);
+  assert.equal(ui.suggestions[0].text, 'An unexpected parcel arrives.');
+  assert.deepEqual(ui.suggestionFeedback, [
+    {
+      id: 'b'.repeat(64),
+      status: 'queued',
+      message:
+        'Suggestion #7 is in the public queue. 1 credit is held until it enters the story.',
+    },
+  ]);
+  assert.match(
+    ui.node('paid-suggestion-status').textContent,
+    /Suggestion #7 is in the public queue/,
+  );
+});
+
+test('moderation rejection remains a retryable drawer error without live success feedback', async (t) => {
+  const ui = setup(t, { suggestionStatusCode: 422 });
+  await ui.setAccount(ui.user);
+  ui.node('paid-suggestion-text').value = 'An unexpected parcel arrives.';
+  ui.node('paid-suggestion-form').listeners.get('submit')({
+    preventDefault() {},
+  });
+  await setImmediate();
+  await setImmediate();
+  assert.deepEqual(ui.suggestionFeedback, []);
+  assert.match(
+    ui.node('paid-suggestion-status').textContent,
+    /didn't pass moderation/,
+  );
+  assert.equal(ui.node('paid-suggestion-text').disabled, false);
+  assert.equal(ui.node('paid-suggestion-submit').disabled, false);
+});
 
 test('pack selection opens Stripe directly without granting credits, then restores the draft and refreshes on paid return', async (t) => {
   const ui = setup(t);

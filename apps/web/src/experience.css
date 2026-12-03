@@ -710,6 +710,39 @@ html[data-theme="dark"] .live-view {
   border-color: #5142ac;
 }
 
+.live-page .suggestions #paid-suggestion-submit {
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.85rem 1rem;
+  border-color: #d7ed88;
+  background: #d7ed88;
+  color: #242135;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.live-page .suggestions #paid-suggestion-submit:hover:not(:disabled) {
+  border-color: #e4f6a8;
+  background: #e4f6a8;
+  color: #242135;
+}
+
+.live-page #suggestion-feedback:not([hidden]) {
+  position: fixed;
+  inset: auto 1rem calc(1rem + env(safe-area-inset-bottom)) auto;
+  z-index: 20;
+  width: min(30rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid #242135;
+  background: #d7ed88;
+  color: #242135;
+  box-shadow: 0 0.75rem 2rem rgb(20 18 35 / 24%);
+  font-weight: 600;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
 .live-page .suggestions {
   background: var(--ink-1);
   color: var(--cream);

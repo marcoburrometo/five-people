@@ -37,6 +37,9 @@ Checkout link or popup is required. An unsent draft survives that round trip.
 Cost and balance-adjustment messages remain beside submission. Each drawer's
 close control remains visible while scrolling, and only one drawer is open at
 a time. Checkout returns open the wallet, not the suggestion composer.
+The paid submit button is a full-width lime action in the suggestion drawer.
+After queue confirmation, the drawer closes and a live status message confirms
+the result without interrupting the story.
 The episode bar links to replay, while scene context,
 cast and account controls follow the show. Cast cards lead to
 public character details. The account and root controls retain their existing

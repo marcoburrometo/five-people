@@ -4,6 +4,7 @@ import {
   SuggestionCheckoutRequestSchema,
   SuggestionPurchaseIdSchema,
   WalletConfigSchema,
+  type WalletSuggestionView,
   WalletSuggestionViewSchema,
   WalletTopUpViewSchema,
   WalletViewSchema,
@@ -19,6 +20,11 @@ function element<T extends HTMLElement>(id: string): T {
 
 export function initializeWalletSuggestions(
   onBalanceChange: (balance: CreditBalance | undefined) => void,
+  onSuggestionStatus: (
+    id: string,
+    status: WalletSuggestionView['status'],
+    message: string,
+  ) => void,
 ) {
   const panel = element<HTMLElement>('paid-suggestions');
   const walletPanel = element<HTMLElement>('wallet-panel');
@@ -50,6 +56,9 @@ export function initializeWalletSuggestions(
   let suggestionId: string | undefined;
   let topUpTimer: ReturnType<typeof setTimeout> | undefined;
   let suggestionTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSuggestionFeedback:
+    | Pick<WalletSuggestionView, 'id' | 'status'>
+    | undefined;
   let busy = false;
   let cost = 0;
   let available = 0;
@@ -173,11 +182,20 @@ export function initializeWalletSuggestions(
       suggestionId = view.id;
       sessionStorage.setItem(key('suggestion'), view.id);
       window.dispatchEvent(new Event('suggestion-queued'));
-      status.textContent = {
-        queued: `Suggestion #${view.sequence} is in the public queue. ${view.cost} credit${view.cost === 1 ? '' : 's'} are held until it enters the story.`,
-        applied: `Your suggestion has entered the story. ${view.cost} credit${view.cost === 1 ? '' : 's'} spent.`,
-        released: `Your suggestion was cancelled before entering the story. ${view.cost} credit${view.cost === 1 ? '' : 's'} released; this may first cover a balance adjustment.`,
+      const message = {
+        queued: `Suggestion #${view.sequence} is in the public queue. ${view.cost} credit${view.cost === 1 ? ' is' : 's are'} held until it enters the story.`,
+        applied: `Your suggestion has entered the story. ${view.cost} credit${view.cost === 1 ? ' was' : 's were'} spent.`,
+        released: `Your suggestion was cancelled before entering the story. ${view.cost} credit${view.cost === 1 ? ' was' : 's were'} released; this may first cover a balance adjustment.`,
       }[view.status];
+      if (
+        !lastSuggestionFeedback ||
+        lastSuggestionFeedback.id !== view.id ||
+        lastSuggestionFeedback.status !== view.status
+      ) {
+        lastSuggestionFeedback = { id: view.id, status: view.status };
+        onSuggestionStatus(view.id, view.status, message);
+      }
+      status.textContent = message;
       await refreshWallet(currentRevision);
       if (view.status === 'queued')
         suggestionTimer = setTimeout(
@@ -261,6 +279,7 @@ export function initializeWalletSuggestions(
     sessionStorage.removeItem(key('draft'));
     request = undefined;
     suggestionId = undefined;
+    lastSuggestionFeedback = undefined;
     form.reset();
     text.disabled = false;
     status.textContent = '';
@@ -275,6 +294,7 @@ export function initializeWalletSuggestions(
     user = account;
     request = undefined;
     suggestionId = undefined;
+    lastSuggestionFeedback = undefined;
     busy = false;
     available = 0;
     deficit = 0;
