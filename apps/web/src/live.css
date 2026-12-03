@@ -314,6 +314,21 @@ input[type="range"] {
   }
 }
 
+@keyframes signal-lock {
+  0% {
+    transform: scale(0.72);
+    box-shadow: 0 0 0 0 currentColor;
+  }
+  55% {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 5px transparent;
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
 #episode {
   font-family: var(--font-mono);
   font-size: 0.72rem;
@@ -1096,6 +1111,14 @@ html.suggestions-open {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .live-page #status[data-state]::before {
+    animation: none;
+  }
+
+  .live-page #status[data-state="live"]::before {
+    animation: signal-lock 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
   button:not(.nav-button):not(:disabled) {
     transition:
       background-color 120ms var(--ease-out),
