@@ -163,6 +163,8 @@ export function applySceneChange(
       environment.weather = parsed.weather;
       break;
     case 'add-object':
+      if ((world.environment?.extraObjectIds?.length ?? 0) >= 24)
+        throw new Error('Scene extra limit reached');
       if (
         !isInsideMap(parsed.object.position, world) ||
         world.objects.some(
@@ -181,6 +183,10 @@ export function applySceneChange(
       )
         throw new Error('Object position or ID is unavailable');
       objects = [...world.objects, parsed.object];
+      environment.extraObjectIds = [
+        ...(world.environment?.extraObjectIds ?? []),
+        parsed.object.id,
+      ];
       break;
     case 'remove-object':
       if (!world.objects.some((object) => object.id === parsed.objectId))
@@ -199,6 +205,9 @@ export function applySceneChange(
       )
         throw new Error('Object is in use');
       objects = world.objects.filter((object) => object.id !== parsed.objectId);
+      environment.extraObjectIds = (
+        world.environment?.extraObjectIds ?? []
+      ).filter((objectId) => objectId !== parsed.objectId);
       break;
   }
   const at = occurredAt.toISOString();

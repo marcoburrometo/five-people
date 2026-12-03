@@ -156,6 +156,47 @@ test('scene animals and visitors survive replay and cannot be treated as objects
   );
 });
 
+test('scene extras stop at 24 additions and removal releases a slot', () => {
+  let world = makeWorld();
+  for (let index = 0; index < 24; index += 1) {
+    const result = applySceneChange(
+      world,
+      {
+        type: 'add-object',
+        object: {
+          id: `extra-${index}`,
+          kind: index % 2 === 0 ? 'bird' : 'bicycle',
+          position: { x: index % 10, y: 4 + Math.floor(index / 10) },
+        },
+      },
+      new Date(timestamp),
+      `extra-add-${index}`,
+    );
+    world = result.state;
+  }
+  assert.equal(world.environment.extraObjectIds.length, 24);
+  assert.throws(
+    () =>
+      applySceneChange(
+        world,
+        {
+          type: 'add-object',
+          object: { id: 'extra-24', kind: 'rabbit', position: { x: 9, y: 6 } },
+        },
+        new Date(timestamp),
+        'extra-limit',
+      ),
+    /extra limit/,
+  );
+  const removed = applySceneChange(
+    world,
+    { type: 'remove-object', objectId: 'extra-23' },
+    new Date(timestamp),
+    'extra-remove',
+  );
+  assert.equal(removed.state.environment.extraObjectIds.length, 23);
+});
+
 class TestClock {
   current;
 

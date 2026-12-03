@@ -276,19 +276,39 @@ export const MapObjectKindSchema = z.enum([
   'dog',
   'cat',
   'person',
+  'bird',
+  'rabbit',
+  'child',
+  'worker',
   'box',
   'book',
   'computer',
   'cup',
   'lamp',
   'ball',
+  'bicycle',
+  'cactus',
+  'small-plant',
+  'tall-plant',
+  'flower-pot',
+  'shelf',
+  'cabinet',
+  'rug',
   'other',
 ]);
 
 export function isSceneCharacterKind(
   kind: z.infer<typeof MapObjectKindSchema>,
 ): boolean {
-  return kind === 'dog' || kind === 'cat' || kind === 'person';
+  return (
+    kind === 'dog' ||
+    kind === 'cat' ||
+    kind === 'person' ||
+    kind === 'bird' ||
+    kind === 'rabbit' ||
+    kind === 'child' ||
+    kind === 'worker'
+  );
 }
 
 export const MapObjectSchema = z
@@ -305,6 +325,7 @@ export const EnvironmentSchema = z
     lighting: z.enum(['normal', 'outage']),
     fire: PositionSchema.nullable(),
     smoke: z.boolean(),
+    extraObjectIds: z.array(ObjectIdSchema).max(24).optional(),
   })
   .strict();
 

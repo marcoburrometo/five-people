@@ -174,6 +174,10 @@ export class LiveSceneContext {
       ['dog', 'Dog', 'Dogs'],
       ['cat', 'Cat', 'Cats'],
       ['person', 'Visitor', 'Visitors'],
+      ['bird', 'Bird', 'Birds'],
+      ['rabbit', 'Rabbit', 'Rabbits'],
+      ['child', 'Child', 'Children'],
+      ['worker', 'Worker', 'Workers'],
     ] as const) {
       const count = [...this.objects.values()].filter(
         (object) => object.kind === kind,
@@ -230,6 +234,20 @@ export function describePublicEvent(
           if (change.object.kind === 'cat') return 'A cat entered the room.';
           if (change.object.kind === 'person')
             return 'A visitor entered the room.';
+          if (change.object.kind === 'bird')
+            return 'A bird appeared in the room.';
+          if (change.object.kind === 'rabbit')
+            return 'A rabbit appeared in the room.';
+          if (change.object.kind === 'child')
+            return 'A child appeared in the room.';
+          if (change.object.kind === 'worker')
+            return 'A worker appeared in the room.';
+          if (change.object.kind === 'bicycle')
+            return 'A bicycle appeared in the room.';
+          if (change.object.kind === 'cactus')
+            return 'A cactus appeared in the room.';
+          if (change.object.kind === 'rug')
+            return 'A rug appeared in the room.';
           return `Object added: ${change.object.kind}.`;
         case 'remove-object':
           return `Object removed: ${change.objectId}.`;

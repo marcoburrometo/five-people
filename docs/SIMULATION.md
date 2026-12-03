@@ -67,7 +67,11 @@ bounded scene objects, not autonomous agents. They are restored from snapshots
 and events and can be removed by a later scene change. The five-agent roster
 does not change; living scene figures cannot be used as inanimate objects or
 entered by agents. Existing generic objects are not automatically
-reinterpreted. See [ADR 0019](adr/0019-visible-scene-entities.md).
+reinterpreted. The catalog includes birds, rabbits, passive children/workers,
+bicycles, cacti, plant variants and decorative furniture. Each episode allows
+at most 24 intervention-created extra objects. Rare scene signals may trigger
+one supported extra change, with seeded deterministic replay and no model calls
+during rendering or replay. See [ADR 0019](adr/0019-visible-scene-entities.md).
 
 The `@five-people/world-engine` package provides a pure `reduceWorld` transition
 for validated actions, including map bounds, occupied positions and nearby object
