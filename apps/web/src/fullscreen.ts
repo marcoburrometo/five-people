@@ -21,6 +21,7 @@ export function initializeFullscreen() {
     const expanded = page.dataset.roomFocus !== 'true';
     page.dataset.roomFocus = String(expanded);
     focusButton.setAttribute('aria-pressed', String(expanded));
+    if (!expanded && focusButton.getClientRects().length === 0) button.focus();
   });
   button.addEventListener('click', async () => {
     status.textContent = '';

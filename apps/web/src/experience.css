@@ -716,6 +716,10 @@ html[data-theme="dark"] .live-view {
 }
 
 @media (max-width: 900px) {
+  .live-page #room-focus[aria-pressed="false"] {
+    display: none;
+  }
+
   .live-page .room-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:

@@ -30,8 +30,8 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   wide screens, with the story recap below the history. The suggestion shortcut
   and live statistics sit above the feed on wide screens and above the scene on
   narrow screens; the introduction follows the scene. A full-screen control
-  expands the live page where the browser supports it; Expand room gives the
-  scene the full width and places history below. The public suggestion
+  expands the live page where the browser supports it; on wide screens,
+  Expand room gives the scene the full width and places history below. The public suggestion
   queue has pending counts, explicit positions and recent response details. A shortcut
   beside the suggestion CTA links to it. The Suggestions drawer opens directly
   on the eligible submission input. **Add credits** opens an independent wallet

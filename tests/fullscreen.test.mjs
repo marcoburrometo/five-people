@@ -10,6 +10,9 @@ test('full screen enters, exits, and reflects browser-initiated changes', async 
     addEventListener(type, handler) {
       listeners[type] = handler;
     },
+    focus() {
+      this.focused = true;
+    },
   };
   const status = { textContent: '' };
   const focusButton = {
@@ -19,6 +22,9 @@ test('full screen enters, exits, and reflects browser-initiated changes', async 
     },
     setAttribute(name, value) {
       this[name] = value;
+    },
+    getClientRects() {
+      return this.hiddenByLayout ? [] : [{}];
     },
   };
   const page = {
@@ -57,8 +63,10 @@ test('full screen enters, exits, and reflects browser-initiated changes', async 
     listeners.focusClick();
     assert.equal(page.dataset.roomFocus, 'true');
     assert.equal(focusButton['aria-pressed'], 'true');
+    focusButton.hiddenByLayout = true;
     listeners.focusClick();
     assert.equal(page.dataset.roomFocus, 'false');
+    assert.equal(button.focused, true);
     listeners.focusClick();
     await listeners.click();
     assert.equal(document.fullscreenElement, null);

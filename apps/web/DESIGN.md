@@ -23,7 +23,7 @@ concise UTC times, retains full timestamps on each event and follows new
 events when the viewer is at the end; a floating control returns to live after
 scrolling back. Where supported, the full-screen control expands the live
 page while keeping the feed and participation available; Escape exits it.
-In full screen, Expand room gives the scene the full width and moves history
+On wide screens, Expand room gives the scene the full width and moves history
 below it without interrupting the feed.
 The participation area links directly
 to the queue with its current count; unavailable is never shown as
