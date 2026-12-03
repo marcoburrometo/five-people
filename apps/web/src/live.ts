@@ -29,6 +29,7 @@ import {
 import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { formatWorkerUptime } from './stats.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
+import { createSuggestionQueueView } from './suggestion-queue.js';
 import { initializeTheme } from './theme.js';
 import './live.css';
 import './experience.css';
@@ -79,19 +80,7 @@ async function refreshStats() {
 void refreshStats();
 setInterval(() => void refreshStats(), 5000);
 setInterval(renderUptime, 1000);
-const suggestionList =
-  document.querySelector<HTMLOListElement>('#suggestions-list');
-const suggestionStatus = document.querySelector<HTMLElement>(
-  '#suggestions-status',
-);
-const followThroughList = document.querySelector<HTMLUListElement>(
-  '#suggestion-follow-through',
-);
-if (!suggestionList || !suggestionStatus || !followThroughList)
-  throw new Error('Suggestion queue elements are missing');
-const queueList = suggestionList;
-const queueStatus = suggestionStatus;
-const responseList = followThroughList;
+const suggestionQueue = createSuggestionQueueView();
 let queueLoading = false;
 async function refreshSuggestions() {
   if (queueLoading) return;
@@ -102,60 +91,10 @@ async function refreshSuggestions() {
     });
     if (!response.ok) throw new Error(`Queue HTTP ${response.status}`);
     const queue = PublicSuggestionQueueSchema.parse(await response.json());
-    const fragment = document.createDocumentFragment();
-    for (const [index, entry] of queue.entries.entries()) {
-      const item = document.createElement('li');
-      const position = document.createElement('strong');
-      position.textContent =
-        index === 0 ? `Next · #${entry.sequence}` : `#${entry.sequence}`;
-      const text = document.createElement('span');
-      text.textContent = entry.text;
-      item.append(position, text);
-      fragment.append(item);
-    }
-    queueList.replaceChildren(fragment);
-    const responses = document.createDocumentFragment();
-    for (const entry of queue.followThrough ?? []) {
-      const item = document.createElement('li');
-      const descriptions = {
-        processing: 'Interpreting the suggestion',
-        'awaiting-response': 'Waiting for an independent character response',
-        retrying:
-          entry.reason === 'unrelated'
-            ? 'Waiting for a relevant response'
-            : 'Processing failed; will retry',
-        responded: 'Relevant response recorded',
-        unsupported: 'Could not interpret or support this suggestion',
-      };
-      const label =
-        entry.sequence !== undefined
-          ? `#${entry.sequence} ${entry.text}`
-          : entry.legacyEpisodeId
-            ? `Earlier suggestion (${entry.legacyEpisodeId})`
-            : `Initial suggestion (${entry.initialEpisodeId})`;
-      item.textContent = `${label}: ${descriptions[entry.status]}${
-        entry.response
-          ? ` (episode ${entry.response.episodeId}, event #${entry.response.sequence})`
-          : ''
-      }`;
-      responses.append(item);
-    }
-    responseList.replaceChildren(responses);
-    if (queue.entries.length === 0) {
-      queueStatus.textContent = 'No suggestions waiting.';
-    } else if (
-      queue.nextEligibleAt &&
-      Date.parse(queue.nextEligibleAt) > Date.now()
-    ) {
-      queueStatus.textContent = `${queue.entries.length} waiting · next eligible after ${new Date(queue.nextEligibleAt).toLocaleTimeString()}`;
-    } else {
-      queueStatus.textContent = `${queue.entries.length} waiting · next eligible now`;
-    }
+    suggestionQueue.render(queue);
   } catch (error) {
     console.error('Suggestion queue unavailable:', error);
-    queueList.replaceChildren();
-    responseList.replaceChildren();
-    queueStatus.textContent = 'Queue unavailable; retrying...';
+    suggestionQueue.unavailable();
   } finally {
     queueLoading = false;
   }

@@ -24,8 +24,14 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   Cast buttons also provide keyboard access to full character details.
 - A live event feed and episode timeline help viewers catch up.
 - The live room puts the scene and episode history first, with the story recap
-  below the history. The Suggestions drawer contains the public queue and
-  eligible submission forms; account and simulation controls remain below the
+  below the history. The public suggestion queue follows the scene, with
+  pending counts, explicit positions and recent response details. A shortcut
+  beside the suggestion CTA links to it. The Suggestions drawer opens directly
+  on the eligible submission input. **Add credits** opens an independent wallet
+  drawer with balances, purchase options and transaction history. Selecting a
+  pack goes directly to Stripe Checkout in the same tab, preserving any
+  unsubmitted suggestion draft for the return.
+  Account and simulation controls remain below the
   cast. On narrow screens the
   episode feed follows the scene, before the additional scene context.
   Connection failures are shown in the scene while the client retries. Newly
@@ -40,8 +46,9 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - Verified operators can submit AI-moderated suggestions. Authenticated
   spectators can optionally fund suggestions with a Stripe credit wallet:
   local test mode remains available; the deployed live wallet now accepts
-  purchases and suggestions after explicit owner approval. First real-payment
-  verification and complete legal disclosures remain outstanding; see the
+  purchases and suggestions after explicit owner approval. The operator
+  confirmed the real-payment and suggestion flow; complete legal disclosures
+  and independent tax verification remain outstanding. See the
   [wallet runbook](docs/STRIPE_LIVE_WALLET.md). There are no auctions.
 - A verified local root can pause and resume the simulation without resetting
   the story or losing queued suggestions. In-flight model calls may finish and
@@ -217,11 +224,12 @@ These are scenario calculations, not current provider quotes. Actual costs depen
 ## Commercial model
 
 The opt-in local Stripe sandbox wallet sells explicitly configured test credit
-packs. The separately configured production wallet initially offers EUR 1,
-including applicable taxes, per credit and one credit per suggestion.
-Implementation is approved, but live sales remain disabled pending completed
-commercial documents, fiscal setup, credentials, deployment and real
-verification. See the [production runbook](docs/STRIPE_LIVE_WALLET.md).
+packs. The separately configured production wallet offers EUR 2, including
+applicable taxes, for one credit; packs of 2, 5 and 10 cost EUR 4, 9 and 16.
+One suggestion costs one credit.
+Live sales are enabled following owner approval; actual tax calculation and
+remaining legal/privacy disclosures still require verification. See the
+[production runbook](docs/STRIPE_LIVE_WALLET.md).
 
 ## Related projects and research
 
@@ -617,9 +625,13 @@ Live purchases and suggestions are **enabled** after explicit owner approval.
 Operator contacts and policy links are published; additional legal/privacy
 disclosures remain explicitly incomplete. The owner has confirmed the
 purchase-time tax classification, live webhook activation and the Stripe
-terms URL. Live secrets are installed and bound to Cloud Run. Actual tax
-calculation, a first genuine payment and successful signed Stripe delivery
-have not yet been independently verified; see the runbook for these limits.
+terms URL. Live secrets are installed and bound to Cloud Run. The operator
+confirmed real Checkout, credit receipt, signed webhook HTTP 200 and the
+suggestion flow. Actual tax calculation has not been independently verified;
+see the runbook for these limits. The updated web UI adds a prominent
+available-credit balance and **Add credits** action; publish it with
+`pnpm deploy`. Offers of 1, 2, 5 and 10 credits cost EUR 2, 4, 9 and 16,
+respectively, configured server-side and never priced by the browser.
 A verified, non-revoked
 Firebase token with the boolean `admin` custom claim enables pause/resume,
 moderated suggestions, episode restart and process-local diagnostics in the

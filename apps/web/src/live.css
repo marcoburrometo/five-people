@@ -794,13 +794,23 @@ html.suggestions-open {
 }
 
 .suggestions-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  padding: 0.75rem 0;
+  background: var(--ink-1);
 }
 
-.suggestions-intro {
+#paid-suggestion-form,
+#root-form {
+  scroll-margin-top: 6rem;
+}
+
+.suggestions-content > .suggestions-intro {
   margin: 1.25rem 0 0.75rem;
   color: var(--cream);
   font-size: 1.05rem;
@@ -825,8 +835,8 @@ html.suggestions-open {
   margin-bottom: 0.5rem;
 }
 
-.wallet-notice {
-  margin-bottom: 0.5rem !important;
+.suggestions-content > .wallet-notice {
+  margin-bottom: 0.5rem;
 }
 
 .wallet-policies {
@@ -843,11 +853,43 @@ html.suggestions-open {
   border: 1px solid var(--line);
 }
 
-.wallet-balance h4,
-.wallet-topups h4,
-#paid-suggestion-form h4 {
+.wallet-balance h3,
+.wallet-topups h3 {
   margin: 0 0 0.4rem;
   font-size: 1rem;
+}
+
+#paid-suggestion-form h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.25rem;
+}
+
+.wallet-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.wallet-totals dt {
+  color: var(--cream-dim);
+  font-size: 0.875rem;
+}
+
+.wallet-totals dd {
+  margin: 0.25rem 0 0;
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.wallet-totals div + div dd {
+  color: var(--cream-dim);
+  font-size: 1.25rem;
 }
 
 #wallet-summary {
@@ -860,9 +902,24 @@ html.suggestions-open {
 }
 
 #wallet-packs {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.65rem;
+}
+
+.wallet-pack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  padding: 0.9rem;
+  text-align: left;
+}
+
+.wallet-pack-price {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 400;
 }
 
 #wallet-topup-status,
@@ -871,11 +928,8 @@ html.suggestions-open {
   color: var(--cream-dim);
 }
 
-.wallet-checkout {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  margin-top: 0.5rem;
+.wallet-policies[hidden] {
+  display: none;
 }
 
 .wallet-details,
@@ -908,7 +962,7 @@ html.suggestions-open {
 }
 
 #paid-suggestion-form {
-  margin-top: 1.5rem;
+  margin-top: 0;
 }
 
 .suggestion-queue {

@@ -24,7 +24,6 @@ function requiredElement<T extends HTMLElement>(id: string): T {
 }
 
 export function initializeAccountUi() {
-  const setPaidSuggestionAccount = initializeWalletSuggestions();
   const form = requiredElement<HTMLFormElement>('account-form');
   const guestPanel = requiredElement<HTMLElement>('account-guest');
   const suggestionAccountPrompt = requiredElement<HTMLElement>(
@@ -34,6 +33,12 @@ export function initializeAccountUi() {
   const status = requiredElement<HTMLElement>('account-status');
   const identity = requiredElement<HTMLElement>('account-identity');
   const balance = requiredElement<HTMLElement>('credit-balance');
+  const renderBalance = (value: CreditBalance | undefined) => {
+    balance.textContent = value
+      ? `${value.availableCredits} available · ${value.reservedCredits} reserved${value.creditDeficit ? ` · ${value.creditDeficit} credit deficit` : ''}`
+      : 'Credit balance unavailable.';
+  };
+  const setPaidSuggestionAccount = initializeWalletSuggestions(renderBalance);
   const signOutButton = requiredElement<HTMLButtonElement>('sign-out');
   const rootControls = requiredElement<HTMLElement>('root-controls');
   const rootSuggestion = requiredElement<HTMLElement>('root-suggestion');
@@ -281,7 +286,7 @@ export function initializeAccountUi() {
       rootDiagnostics.hidden = !hasControls;
       renderControl();
       if (hasControls) void loadDiagnostics(user, currentRevision);
-      balance.textContent = `${accountBalance.availableCredits} available · ${accountBalance.reservedCredits} reserved${accountBalance.creditDeficit ? ` · ${accountBalance.creditDeficit} credit deficit` : ''}`;
+      renderBalance(accountBalance);
       status.textContent =
         'Non-transferable credits (see wallet in Suggestions for payment mode and details)';
     } catch (error) {

@@ -35,7 +35,12 @@
         </div>
         <div class="show-actions">
           <button id="suggestions-open" class="participate-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Make a suggestion <span aria-hidden="true">↗</span></button>
+          <div id="wallet-shortcut" class="wallet-shortcut" hidden>
+            <p aria-live="polite" aria-atomic="true"><strong id="wallet-shortcut-count">—</strong> <span id="wallet-shortcut-label">credits available</span></p>
+            <button id="wallet-add" class="primary" type="button" aria-haspopup="dialog" aria-controls="wallet-drawer" disabled>Add credits</button>
+          </div>
           <p>Characters decide what happens next.</p>
+          <a id="queue-shortcut" class="queue-shortcut" href="#suggestion-queue">View queue · loading...</a>
         </div>
       </section>
       <div class="room-layout">
@@ -107,6 +112,20 @@
           </div>
         </section>
       </div>
+      <section id="suggestion-queue" class="suggestion-queue public-queue" aria-labelledby="suggestion-queue-heading" tabindex="-1">
+        <div class="queue-heading">
+          <h2 id="suggestion-queue-heading">Coming up in the room</h2>
+          <p id="queue-count" aria-live="polite" aria-atomic="true">Loading queue...</p>
+        </div>
+        <p>Approved suggestions enter the story in this order, at least 30 seconds apart. Characters decide how to respond; no specific outcome is guaranteed.</p>
+        <p id="suggestions-status" role="status">Loading queue...</p>
+        <ol id="suggestions-list" aria-label="Pending suggestions in queue order" tabindex="0"></ol>
+        <details class="queue-responses">
+          <summary>What happened to recent suggestions?</summary>
+          <p>Applied suggestions remain public in the episode history. AI checks for a relevant story response and can make mistakes. Updates may be delayed while the room waits for an active viewer or processing capacity.</p>
+          <ul id="suggestion-follow-through" aria-label="Recent suggestion response status"></ul>
+        </details>
+      </section>
       <aside class="room-stats" aria-label="Live room statistics">
         <dl>
           <div>
@@ -142,7 +161,7 @@
         <p class="suggestions-intro">Suggest a small event for the room. If approved, it joins the public queue; the characters decide how to respond.</p>
         <p id="suggestions-account-prompt">Sign in to send a suggestion. <a id="suggestions-account-link" href="#account-heading">Go to your account</a>.</p>
         <section id="root-suggestion" hidden aria-label="Administrator story suggestion">
-          <form id="root-form">
+          <form id="root-form" tabindex="-1">
             <label for="root-text">Your story suggestion</label>
             <textarea id="root-text" name="text" maxlength="500" required aria-describedby="root-suggestion-hint" placeholder="e.g. Start a quiet rain shower in the courtyard"></textarea>
             <p id="root-suggestion-hint" class="suggestion-input-hint">Suggest an action or event, not dialogue. You can name a place or character, such as “the group gathers in the kitchen.”</p>
@@ -156,23 +175,18 @@
           <p id="root-status" role="status"></p>
         </section>
         <section id="paid-suggestions" hidden aria-labelledby="paid-suggestions-heading">
-          <h3 id="paid-suggestions-heading">Your credit wallet</h3>
-          <p id="wallet-mode-notice" class="wallet-notice"></p>
-          <nav id="wallet-policies" class="wallet-policies" aria-label="Wallet policies" hidden></nav>
-          <section class="wallet-balance" aria-labelledby="wallet-balance-heading">
-            <h4 id="wallet-balance-heading">Your balance</h4>
+          <form id="paid-suggestion-form" tabindex="-1">
+            <h3 id="paid-suggestions-heading">Suggest a story event</h3>
+            <p id="suggestion-mode-notice" class="wallet-notice"></p>
+            <label for="paid-suggestion-text">What should happen?</label>
+            <textarea id="paid-suggestion-text" maxlength="500" required aria-describedby="paid-suggestion-hint" placeholder="e.g. Surprise the group with an unexpected parcel"></textarea>
+            <p id="paid-suggestion-hint" class="suggestion-input-hint">Describe one fictional action, place or small event. Characters may respond in their own way.</p>
             <p id="wallet-summary" role="status"></p>
-          </section>
-          <section class="wallet-topups" aria-labelledby="wallet-topups-heading">
-            <h4 id="wallet-topups-heading">Add credits</h4>
-            <div id="wallet-packs" role="group" aria-label="Credit top-ups"></div>
-            <p id="wallet-topup-status" role="status"></p>
-            <a id="wallet-checkout" class="wallet-checkout" hidden rel="noreferrer">Open Stripe Checkout</a>
-          </section>
-          <details class="wallet-details">
-            <summary>Transaction history</summary>
-            <ol id="wallet-history" aria-label="Wallet transactions"></ol>
-          </details>
+            <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Submit suggestion</button>
+            <button id="suggestion-wallet-open" type="button" aria-haspopup="dialog" aria-controls="wallet-drawer" disabled>Add credits</button>
+          </form>
+          <p id="paid-suggestion-status" role="status"></p>
+          <button id="paid-suggestion-new" type="button" disabled>Write another</button>
           <details class="wallet-details">
             <summary>Content, privacy and credit rules</summary>
             <p>Humor, light flirting, innuendo and non-graphic fictional conflict are welcome. We don't allow explicit sex, graphic violence, hate, targeted harassment, personal data, self-harm or instructions for real-world harm. AI moderation can make mistakes.</p>
@@ -180,24 +194,7 @@
             <p>Refunds or lost disputes may cancel pending suggestions or leave a credit deficit. New suggestions are blocked while a deficit remains; future top-ups and released credits cover it first. No automatic charge is made.</p>
             <p>Approved pending suggestions and applied text are public. Text is sent to Google for moderation and simulation. Use fictional details only.</p>
           </details>
-          <form id="paid-suggestion-form">
-            <h4>Suggest a story event</h4>
-            <label for="paid-suggestion-text">What should happen?</label>
-            <textarea id="paid-suggestion-text" maxlength="500" required aria-describedby="paid-suggestion-hint" placeholder="e.g. Surprise the group with an unexpected parcel"></textarea>
-            <p id="paid-suggestion-hint" class="suggestion-input-hint">Describe one fictional action, place or small event. Characters may respond in their own way.</p>
-            <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Submit suggestion</button>
-          </form>
-          <p id="paid-suggestion-status" role="status"></p>
-          <button id="paid-suggestion-new" type="button" disabled>Write another</button>
         </section>
-        <section class="suggestion-queue" aria-labelledby="suggestion-queue-heading">
-        <h3 id="suggestion-queue-heading">Public suggestion queue</h3>
-        <p>Approved suggestions are introduced in order, at least 30 seconds apart. Their text remains public in the episode history. Characters may respond—or not; no specific outcome is guaranteed.</p>
-        <p id="suggestions-status" role="status">Loading queue...</p>
-        <ol id="suggestions-list" aria-label="Pending suggestions"></ol>
-        <h3>What happened next</h3>
-        <p>AI checks for a relevant story response and can make mistakes. Updates may be delayed while the room waits for an active viewer or processing capacity.</p>
-        <ul id="suggestion-follow-through" aria-label="Recent suggestion response status"></ul>
         <details id="supported-scene" class="scene-catalog">
           <summary id="supported-scene-heading">See which scene changes are supported</summary>
           <dl>
@@ -220,7 +217,42 @@
           </dl>
           <p>Animals and visitors are passive, not autonomous agents. A suggestion can cause at most one supported scene change; other developments may not appear visually.</p>
         </details>
-        </section>
+        </div>
+      </dialog>
+      <dialog id="wallet-drawer" class="suggestions wallet-drawer" aria-labelledby="wallet-heading">
+        <div class="suggestions-content">
+          <div class="suggestions-header">
+            <h2 id="wallet-heading">Your credit wallet</h2>
+            <button id="wallet-close" type="button" autofocus>Close</button>
+          </div>
+          <p id="wallet-account-prompt">Sign in to view your wallet. <a id="wallet-account-link" href="#account-heading">Go to your account</a>.</p>
+          <section id="wallet-panel" hidden aria-labelledby="wallet-heading">
+            <p id="wallet-mode-notice" class="wallet-notice"></p>
+            <nav id="wallet-policies" class="wallet-policies" aria-label="Wallet policies" hidden></nav>
+            <section class="wallet-balance" aria-labelledby="wallet-balance-heading">
+              <h3 id="wallet-balance-heading">Your balance</h3>
+              <dl class="wallet-totals">
+                <div>
+                  <dt>Available credits</dt>
+                  <dd id="wallet-available" aria-live="polite">—</dd>
+                </div>
+                <div>
+                  <dt>Reserved for suggestions</dt>
+                  <dd id="wallet-reserved" aria-live="polite">—</dd>
+                </div>
+              </dl>
+              <p id="wallet-balance-status" role="status"></p>
+            </section>
+            <section class="wallet-topups" aria-labelledby="wallet-topups-heading">
+              <h3 id="wallet-topups-heading" tabindex="-1">Add credits</h3>
+              <div id="wallet-packs" role="group" aria-label="Credit top-ups"></div>
+              <p id="wallet-topup-status" role="status"></p>
+            </section>
+            <details class="wallet-details">
+              <summary>Transaction history</summary>
+              <ol id="wallet-history" aria-label="Wallet transactions"></ol>
+            </details>
+          </section>
         </div>
       </dialog>
         <section class="account" aria-labelledby="account-heading">

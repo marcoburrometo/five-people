@@ -25,7 +25,7 @@ test('legal contact is rendered into HTML and missing configuration stays visibl
   const root = fileURLToPath(new URL('../apps/web/', import.meta.url));
   const vite = await createServer({
     root,
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, hmr: false, ws: false },
     optimizeDeps: { noDiscovery: true },
   });
   t.after(() => vite.close());

@@ -19,8 +19,9 @@ support live payments, refunds, or disputes. See
 The product sells packs directly to spectators, initially denominated in EUR,
 with taxes included where applicable. Credits are non-transferable and do not
 expire. The seller is based in Italy and would like to sell internationally.
-The initial offer is EUR 1 inclusive of applicable taxes for one credit; a
-suggestion costs one credit. Offers and costs are validated server configuration
+The offer is EUR 1 inclusive of applicable taxes per credit, in packs of
+1, 2, 5 and 10; a suggestion costs one credit. The existing `one` pack ID is
+preserved when expanding the original offer. Offers and costs are validated server configuration
 and are captured immutably per purchase. Introduction into the simulation is
 delivery, not a guarantee of obedience or a particular rendered outcome.
 Pending suggestions do not expire. Cancelled or undeliverable suggestions
@@ -37,6 +38,16 @@ unverified. The API is deployed and live secrets are bound to the runtime. Follo
 explicit owner approval, the production purchase and suggestion flags are
 enabled; the owner confirmed webhook activation and the Stripe terms URL.
 See the runbook for outstanding activation checks.
+
+## Pricing amendment (2026-12-03)
+
+At the owner's request, the live offer is EUR 2 inclusive of applicable taxes
+for one credit, with packs of 2, 5 and 10 priced at EUR 4, 9 and 16. The
+five-credit and ten-credit packs receive 10% and 20% discounts relative to the
+base rate; the two-credit pack has no discount. A suggestion still costs one
+credit. This supersedes the original EUR 1 per-credit offer for new top-ups
+only. Existing purchases and already-created Checkout Sessions retain their
+immutable quotes.
 
 ## Financial policy
 
@@ -137,9 +148,10 @@ enable worldwide sales by assumption.
 Live secret bindings, deployment, public operator contact and policy URL
 configuration are complete. Production purchase/submission flags were opened
 after owner-confirmed webhook activation and Stripe terms configuration.
-Remaining legal/privacy disclosures, actual tax behavior, successful signed
-Stripe delivery and the first genuine purchase/reservation/capture are not
-established by these configuration checks and remain outstanding.
+The operator subsequently confirmed the live purchase, wallet credit, signed
+Stripe HTTP 200 delivery and suggestion check. Remaining legal/privacy
+disclosures and actual tax behavior are not established by these checks and
+remain outstanding.
 See the [live-wallet runbook](../STRIPE_LIVE_WALLET.md).
 
 ## References

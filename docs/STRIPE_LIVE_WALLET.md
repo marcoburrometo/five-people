@@ -3,10 +3,27 @@
 **Live credit purchases and spectator suggestions are enabled.** Go-live
 configuration was verified on Cloud Run revision `five-people-api-00015-zkh`:
 public wallet configuration returns live mode, both purchase/submission flags
-on, one credit for EUR 1 inclusive of applicable taxes, and one credit per
+on, EUR 1 per credit inclusive of applicable taxes, and one credit per
 suggestion. Room health returns `200`; unauthenticated purchase/submission
 requests return `401`. No error entries were observed in the initial revision
 log check.
+
+Revision `five-people-api-00016-9sq` subsequently enabled all four approved
+packs: 1, 2, 5 and 10 credits for EUR 1, 2, 5 and 10, respectively. The public
+configuration was checked for the exact quantities/prices and both enabled
+flags. The balance/CTA interface changes require a separate `pnpm deploy`;
+updating the runtime packs does not publish the web build.
+
+On 2026-12-03, the owner approved changing the price to EUR 2 per credit.
+The current packs are 1, 2, 5 and 10 credits for EUR 2, 4, 9 and 16,
+respectively. This gives 10% off the five-credit pack and 20% off the
+ten-credit pack versus the base price. The suggestion still costs one credit.
+Existing purchases and already-created Checkout Sessions keep their original
+immutable amount. Cloud Run revision `five-people-api-00017-7j2` now serves
+100% of traffic. Its public wallet configuration was verified with the exact
+pack amounts, live mode enabled, one-credit suggestion cost, and purchase and
+suggestion flags on. The room health endpoint returned `200` with the expected
+Hosting CORS origin. No purchase was made for this configuration check.
 
 The public `/legal/` page now contains the configured operator contact and
 the published terms/privacy/support anchors. The owner approved the service
@@ -24,9 +41,10 @@ Cloud Run with secret-scoped runtime access: `stripe-live-secret-key:1` and
 owner-attested commercial-readiness flag are `true`. The owner confirmed
 enabling the live webhook destination and saving the terms URL in Stripe's
 public business details. The unsigned-webhook probe was rejected with `400`.
-Successful signed Stripe delivery and a genuine purchase, once-only credit,
-reservation and capture are still pending operator verification. No real
-payment was made by the agent. Technical activation does not establish
+The operator confirmed successful live Checkout, credit receipt, signed webhook
+HTTP 200 and the subsequent suggestion check. Refund/dispute edge cases remain
+covered by isolated automated tests, not manufactured real transactions. No
+real payment was made by the agent. Technical activation does not establish
 complete legal disclosures, Stripe API permissions, signing-secret correctness
 or actual tax calculation.
 
@@ -53,6 +71,21 @@ Automated tests use fake Stripe clients, including the live-shaped fixtures.
 
 ## What is delivered
 
+- An eligible spectator sees available credits and a direct **Add credits**
+  action beside the main suggestion CTA. The wallet distinguishes available
+  and reserved credits; account balances refresh after payment and suggestion
+  updates. Loading failures show an unavailable balance, never a fake zero.
+- Suggestion composition and wallet management have independent native
+  drawers. Selecting an offer immediately navigates to the validated
+  Stripe-hosted Checkout URL in the same tab; there is no second Checkout
+  button. An unsent suggestion draft is retained in per-account, per-mode
+  session storage. Checkout returns open the wallet and resume authoritative
+  payment-status checks; navigation itself never grants credits.
+- Offer buttons render only the server-configured quantities and prices.
+  The approved offer is 1, 2, 5 or 10 credits for EUR 2, 4, 9 or 16,
+  respectively. Runtime pack configuration is updated separately from
+  deploying the UI; the initial go-live revision quoted only the one-credit
+  offer. Existing `one` IDs and purchased quotes remain valid.
 - Hosted Checkout, inclusive EUR quotes, signed raw-body webhooks, immutable
   user/offer/amount/currency binding and once-only fulfillment.
 - Zero initial live balance and separate `liveWallet*` collections. Existing
@@ -152,8 +185,8 @@ off initially. Startup rejects incomplete live configuration; leave
 | `STRIPE_LIVE_SECRET_KEY` | Secret Manager binding to `rk_live_...` |
 | `STRIPE_LIVE_WEBHOOK_SECRET` | Secret Manager binding to `whsec_...` |
 | `STRIPE_LIVE_TOPUP_CURRENCY` | `eur` |
-| `STRIPE_LIVE_TOPUP_PACKS` | Initial offer `[{"id":"one","credits":1,"amount":100}]` |
-| `SUGGESTION_CREDIT_COST` | Initial cost `1` |
+| `STRIPE_LIVE_TOPUP_PACKS` | `[{"id":"one","credits":1,"amount":200},{"id":"two","credits":2,"amount":400},{"id":"five","credits":5,"amount":900},{"id":"ten","credits":10,"amount":1600}]` |
+| `SUGGESTION_CREDIT_COST` | Cost per suggestion: `1` credit |
 | `STRIPE_LIVE_TAX_CODE` | Advisor-approved Stripe product tax code, not a guessed value |
 | `LIVE_WEB_ORIGIN` | `https://five-people-ai.web.app` |
 | `LIVE_TERMS_URL`, `LIVE_PRIVACY_URL`, `LIVE_SUPPORT_URL` | Published final HTTPS documents/contact page, never the incomplete drafts |
@@ -179,7 +212,7 @@ Only after the prerequisites are met:
    connections, correct zero live balance, visible mode/prices/policy links and
    operator-only controls. Existing test balances must remain invisible.
 5. Deliberately enable new top-ups and suggestions. The owner performs one
-   genuine EUR 1 purchase using their own browser and payment method. The agent
+   genuine EUR 2 purchase using their own browser and payment method. The agent
    must not impersonate a buyer or use a Stripe test card against live mode.
 6. Confirm exactly one credit, one moderated submission, reservation then
    capture on introduction, and no duplicate credit after webhook retry.

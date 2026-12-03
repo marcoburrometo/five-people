@@ -15,7 +15,21 @@ Mono is used for labels and event data. Fonts remain self-hosted.
 The masthead offers direct navigation. The opening explains the premise and
 provides a clear entry to the existing suggestions drawer. The scene and
 public feed sit side by side on wide screens; on narrow screens the feed
-follows the scene. The episode bar links to replay, while scene context,
+follows the scene. The public suggestion queue follows the scene layout,
+with a pending count, an emphasized next suggestion and explicit queue
+positions separate from suggestion IDs. The main participation area links
+directly to the queue with its current count; unavailable is never shown as
+an empty queue. Recent suggestion responses remain available in a disclosure.
+Suggestions and wallet management use independent native drawers. The
+suggestion CTA focuses the eligible text input; Add credits opens only the
+wallet's balance, offers and transaction history. A low-balance spectator can
+also switch to the wallet from the form without losing their text. Selecting
+an offer navigates directly to Stripe Checkout in the same tab; no second
+Checkout link or popup is required. An unsent draft survives that round trip.
+Cost and balance-adjustment messages remain beside submission. Each drawer's
+close control remains visible while scrolling, and only one drawer is open at
+a time. Checkout returns open the wallet, not the suggestion composer.
+The episode bar links to replay, while scene context,
 statistics, cast and account controls follow the show. Cast cards lead to
 public character details. The account and root controls retain their existing
 behavior and factual privacy and test-mode copy.
