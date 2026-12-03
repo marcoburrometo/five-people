@@ -92,9 +92,11 @@ processing, waiting, retry, response and unsupported states without exposing
 private initial prompts. See [ADR 0025](adr/0025-suggestion-follow-through.md)
 for provider and legacy-migration limitations.
 
-Local statistics report worker process uptime, active WebSocket
+The local statistics API reports worker process uptime, active WebSocket
 connections, and a count of distinct local suggestion contributors derived
-from private operations without exposing identities. These are local prototype
+from private operations without exposing identities. The viewer shows elapsed
+wall-clock time since the current episode started instead of worker uptime.
+These are local prototype
 statistics, not multi-replica audience analytics. See
 [ADR 0020](adr/0020-local-room-stats.md).
 

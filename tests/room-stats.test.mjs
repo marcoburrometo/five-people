@@ -7,19 +7,37 @@ import {
   createRoomStatsApi,
   trackRoomViewer,
 } from '../apps/api/src/room-stats.ts';
-import { formatWorkerUptime } from '../apps/web/src/stats.ts';
+import {
+  createStoryElapsedView,
+  formatStoryElapsed,
+} from '../apps/web/src/stats.ts';
 
-test('uptime displays elapsed days and clamps future start times', () => {
+test('story elapsed displays days and clamps future start times', () => {
   const start = '2035-05-01T00:00:00.000Z';
   assert.equal(
-    formatWorkerUptime(start, Date.parse(start) + 61_000),
+    formatStoryElapsed(start, Date.parse(start) + 61_000),
     '00:01:01',
   );
   assert.equal(
-    formatWorkerUptime(start, Date.parse(start) + 90_061_000),
+    formatStoryElapsed(start, Date.parse(start) + 90_061_000),
     '1d 01:01:01',
   );
-  assert.equal(formatWorkerUptime(start, Date.parse(start) - 1), '00:00:00');
+  assert.equal(formatStoryElapsed(start, Date.parse(start) - 1), '00:00:00');
+});
+
+test('story elapsed tracks episode changes and clears unavailable episodes', () => {
+  let now = Date.parse('2035-05-01T04:30:00.000Z');
+  const element = { textContent: '' };
+  const view = createStoryElapsedView(element, () => now);
+  view.setStart('2035-05-01T00:00:00.000Z');
+  assert.equal(element.textContent, '04:30:00');
+  now += 1000;
+  view.render();
+  assert.equal(element.textContent, '04:30:01');
+  view.setStart('2035-05-01T04:29:00.000Z');
+  assert.equal(element.textContent, '00:01:01');
+  view.clear();
+  assert.equal(element.textContent, 'Unavailable');
 });
 
 test('statistics endpoint returns only validated aggregates and fails explicitly', async () => {

@@ -15,12 +15,17 @@ Mono is used for labels and event data. Fonts remain self-hosted.
 The masthead offers direct navigation. Suggestions, wallet access, the queue
 shortcut and live statistics sit above the public feed in a compact side column
 next to the maximized scene. On narrow screens these controls precede the scene and the
-feed follows it. The introduction follows the scene layout. The public
+feed follows it. Story elapsed shows wall-clock time since the current episode
+began, including pauses. The introduction follows the scene layout. The public
 suggestion queue follows, with a pending count, an emphasized next suggestion
 and explicit queue positions separate from suggestion IDs. History shows
 concise UTC times, retains full timestamps on each event and follows new
 events when the viewer is at the end; a floating control returns to live after
-scrolling back. The participation area links directly
+scrolling back. Where supported, the full-screen control expands the live
+page while keeping the feed and participation available; Escape exits it.
+In full screen, Expand room gives the scene the full width and moves history
+below it without interrupting the feed.
+The participation area links directly
 to the queue with its current count; unavailable is never shown as
 an empty queue. Recent suggestion responses remain available in a disclosure.
 Suggestions and wallet management use independent native drawers. The

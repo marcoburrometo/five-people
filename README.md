@@ -29,8 +29,10 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - The live room leads with a large scene and episode history alongside it on
   wide screens, with the story recap below the history. The suggestion shortcut
   and live statistics sit above the feed on wide screens and above the scene on
-  narrow screens; the introduction follows the scene. The public suggestion queue has
-  pending counts, explicit positions and recent response details. A shortcut
+  narrow screens; the introduction follows the scene. A full-screen control
+  expands the live page where the browser supports it; Expand room gives the
+  scene the full width and places history below. The public suggestion
+  queue has pending counts, explicit positions and recent response details. A shortcut
   beside the suggestion CTA links to it. The Suggestions drawer opens directly
   on the eligible submission input. **Add credits** opens an independent wallet
   drawer with balances, purchase options and transaction history. Selecting a
@@ -64,9 +66,11 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   Requests already sent to a model may still incur costs. This local presence
   gate is single-process only; see [ADR 0023](docs/adr/0023-pause-without-viewers.md).
 - Every browser renders the same ordered event stream locally rather than receiving a separate generated video.
-- A room statistics strip shows simulation process uptime, active viewer connections and
-  distinct local suggestion contributors. Multiple tabs count separately;
-  uptime and viewers reset on API restart. Contributors include accepted
+- A room statistics strip shows elapsed wall-clock time since the current
+  episode started, active viewer connections and distinct local suggestion
+  contributors. Story elapsed includes pauses and resets with a new episode,
+  not an API restart. Multiple tabs count separately; viewers reset on API
+  restart. Contributors include accepted
   suggestions in local history, even if later discarded. See
   [ADR 0020](docs/adr/0020-local-room-stats.md).
 

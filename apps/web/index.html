@@ -40,8 +40,8 @@
           <aside class="room-stats" aria-label="Live room statistics">
             <dl>
               <div>
-                <dt>Simulation uptime</dt>
-                <dd id="stat-uptime" title="Time since the local simulation worker started">Unavailable</dd>
+                <dt>Story elapsed</dt>
+                <dd id="stat-story-elapsed" title="Wall-clock time since the current episode started, including pauses">Unavailable</dd>
               </div>
               <div>
                 <dt>Viewing now</dt>
@@ -62,8 +62,11 @@
             <div class="live-meta">
               <p id="status" role="status" data-state="connecting">Connecting</p>
               <p id="simulation-state">Simulation status unavailable.</p>
+              <button id="room-focus" type="button" aria-pressed="false" title="Expand the room and move history below" hidden>Expand room</button>
+              <button id="room-fullscreen" type="button" aria-controls="live-room" hidden>Full screen</button>
             </div>
           </div>
+          <p id="fullscreen-status" class="fullscreen-status" role="status"></p>
           <div class="stage-frame">
             <div id="room"></div>
             <div id="room-placeholder" class="room-placeholder" role="status">

@@ -20,6 +20,7 @@ import {
   describeCondition,
   describeReflection,
 } from './characters.js';
+import { initializeFullscreen } from './fullscreen.js';
 import {
   describePublicEvent,
   EpisodeRecap,
@@ -32,7 +33,7 @@ import {
 } from './history.js';
 import { followHistory } from './history-scroll.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
-import { formatWorkerUptime } from './stats.js';
+import { createStoryElapsedView } from './stats.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
 import { createSuggestionQueueView } from './suggestion-queue.js';
 import { initializeTheme } from './theme.js';
@@ -42,24 +43,21 @@ import './experience.css';
 initializeTheme();
 initializeSuggestionDrawer();
 initializeAccountUi();
-const uptimeStat = document.querySelector<HTMLElement>('#stat-uptime');
+initializeFullscreen();
+const storyElapsedStat = document.querySelector<HTMLElement>(
+  '#stat-story-elapsed',
+);
 const viewersStat = document.querySelector<HTMLElement>('#stat-viewers');
 const contributorsStat =
   document.querySelector<HTMLElement>('#stat-contributors');
-if (!uptimeStat || !viewersStat || !contributorsStat)
+if (!storyElapsedStat || !viewersStat || !contributorsStat)
   throw new Error('Room statistics elements are missing');
+const storyElapsed = createStoryElapsedView(storyElapsedStat, Date.now);
 const statsElements = {
-  uptime: uptimeStat,
   viewers: viewersStat,
   contributors: contributorsStat,
 };
-let workerStartedAt: string | undefined;
 let statsLoading = false;
-const renderUptime = () => {
-  statsElements.uptime.textContent = workerStartedAt
-    ? formatWorkerUptime(workerStartedAt, Date.now())
-    : 'Unavailable';
-};
 async function refreshStats() {
   if (statsLoading) return;
   statsLoading = true;
@@ -68,23 +66,20 @@ async function refreshStats() {
     if (!response.ok)
       throw new Error(`Room statistics HTTP ${response.status}`);
     const stats = PublicRoomStatsSchema.parse(await response.json());
-    workerStartedAt = stats.workerStartedAt;
     statsElements.viewers.textContent = stats.viewers.toLocaleString();
     statsElements.contributors.textContent =
       stats.contributors.toLocaleString();
   } catch (error) {
     console.error('Room statistics unavailable:', error);
-    workerStartedAt = undefined;
     statsElements.viewers.textContent = 'Unavailable';
     statsElements.contributors.textContent = 'Unavailable';
   } finally {
-    renderUptime();
     statsLoading = false;
   }
 }
 void refreshStats();
 setInterval(() => void refreshStats(), 5000);
-setInterval(renderUptime, 1000);
+setInterval(storyElapsed.render, 1000);
 const suggestionQueue = createSuggestionQueueView();
 let queueLoading = false;
 async function refreshSuggestions() {
@@ -168,6 +163,7 @@ const delay = (ms: number) =>
 
 async function run() {
   for (;;) {
+    storyElapsed.clear();
     let game: ReturnType<typeof createRoomGameType> | undefined;
     let historyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -176,6 +172,7 @@ async function run() {
       const { snapshot, episode } = PublicRoomSchema.parse(
         await response.json(),
       );
+      storyElapsed.setStart(episode.startsAt);
       const sceneModulePromise = import('@five-people/game-engine/scene');
       roomElement.style.aspectRatio = `${snapshot.map.width * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING} / ${snapshot.map.height * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING}`;
       episodeElement.dataset.episodeId = episode.id;
@@ -466,6 +463,7 @@ async function run() {
       }
     } catch (error) {
       console.error('Room unavailable:', error);
+      storyElapsed.clear();
       if (historyTimer !== undefined) {
         clearTimeout(historyTimer);
         historyTimer = undefined;
