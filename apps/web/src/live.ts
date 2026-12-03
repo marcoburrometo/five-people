@@ -35,6 +35,7 @@ import { followHistory } from './history-scroll.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { initializeShareRoom } from './share.js';
 import { createStoryElapsedView } from './stats.js';
+import { createSuggestionCastView } from './suggestion-cast.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
 import { createSuggestionQueueView } from './suggestion-queue.js';
 import { initializeTheme } from './theme.js';
@@ -46,6 +47,7 @@ initializeSuggestionDrawer();
 initializeAccountUi();
 initializeFullscreen();
 initializeShareRoom();
+const suggestionCast = createSuggestionCastView();
 const storyElapsedStat = document.querySelector<HTMLElement>(
   '#stat-story-elapsed',
 );
@@ -166,6 +168,7 @@ const delay = (ms: number) =>
 async function run() {
   for (;;) {
     storyElapsed.clear();
+    suggestionCast.loading();
     let game: ReturnType<typeof createRoomGameType> | undefined;
     let historyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -174,6 +177,7 @@ async function run() {
       const { snapshot, episode } = PublicRoomSchema.parse(
         await response.json(),
       );
+      suggestionCast.render(snapshot.agents);
       storyElapsed.setStart(episode.startsAt);
       const sceneModulePromise = import('@five-people/game-engine/scene');
       roomElement.style.aspectRatio = `${snapshot.map.width * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING} / ${snapshot.map.height * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING}`;
@@ -465,6 +469,7 @@ async function run() {
       }
     } catch (error) {
       console.error('Room unavailable:', error);
+      suggestionCast.unavailable();
       storyElapsed.clear();
       if (historyTimer !== undefined) {
         clearTimeout(historyTimer);

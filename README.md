@@ -35,8 +35,8 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   queue has pending counts, explicit positions and recent response details. A shortcut
   beside the suggestion CTA links to it. Share the room opens the device's share
   sheet or copies the room link; if neither works, the link can be copied manually.
-  The Suggestions drawer opens directly
-  on the eligible submission input. **Add credits** opens an independent wallet
+  The Suggestions drawer opens directly on the eligible submission input and
+  offers the current cast's names for insertion. **Add credits** opens an independent wallet
   drawer with balances, purchase options and transaction history. Selecting a
   pack goes directly to Stripe Checkout in the same tab, preserving any
   unsubmitted suggestion draft for the return.

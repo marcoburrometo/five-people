@@ -181,6 +181,11 @@
           <form id="root-form" tabindex="-1">
             <label for="root-text">Your story suggestion</label>
             <textarea id="root-text" name="text" maxlength="120" required aria-describedby="root-suggestion-hint" placeholder="e.g. Start a quiet rain shower in the courtyard"></textarea>
+            <fieldset id="root-suggestion-cast" class="suggestion-cast" disabled>
+              <legend>Insert a character's name</legend>
+              <div id="root-suggestion-cast-names" class="suggestion-cast-names"></div>
+              <p id="root-suggestion-cast-status" role="status">Loading characters...</p>
+            </fieldset>
             <p id="root-suggestion-hint" class="suggestion-input-hint">Suggest an action or event, not dialogue. You can name a place or character, such as “the group gathers in the kitchen.”</p>
             <a class="scene-catalog-link" href="#supported-scene">See which scene changes are supported</a>
             <button type="submit" class="primary">Submit suggestion</button>
@@ -197,6 +202,11 @@
             <p id="suggestion-mode-notice" class="wallet-notice"></p>
             <label for="paid-suggestion-text">What should happen?</label>
             <textarea id="paid-suggestion-text" maxlength="120" required aria-describedby="paid-suggestion-hint" placeholder="e.g. Surprise the group with an unexpected parcel"></textarea>
+            <fieldset id="paid-suggestion-cast" class="suggestion-cast" disabled>
+              <legend>Insert a character's name</legend>
+              <div id="paid-suggestion-cast-names" class="suggestion-cast-names"></div>
+              <p id="paid-suggestion-cast-status" role="status">Loading characters...</p>
+            </fieldset>
             <p id="paid-suggestion-hint" class="suggestion-input-hint">Describe fictional actions or small events in 120 characters. Characters respond in their own way; physical changes must be supported.</p>
             <p id="wallet-summary" role="status"></p>
             <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Submit suggestion</button>

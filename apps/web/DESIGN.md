@@ -36,6 +36,9 @@ Suggestions and wallet management use independent native drawers. The
 suggestion CTA focuses the eligible text input; Add credits opens only the
 wallet's balance, offers and transaction history. A low-balance spectator can
 also switch to the wallet from the form without losing their text. Selecting
+an available character inserts their current name at the suggestion cursor.
+Names update with the current public cast and are unavailable when the room
+cannot be loaded. Selecting
 an offer navigates directly to Stripe Checkout in the same tab; no second
 Checkout link or popup is required. An unsent draft survives that round trip.
 Cost and balance-adjustment messages remain beside submission. Each drawer's
@@ -61,6 +64,9 @@ preferences. No model calls or world-state changes occur in rendering.
 The dark-theme toggle follows the system preference until a visitor chooses a
 theme, then remembers that choice locally across the live room and replay.
 Both themes retain the same hierarchy, status semantics and accessible contrast.
+Character recaps and speech use compact, translucent panels; longer content
+remains scrollable without covering as much of the room. The full dialogue
+also remains in the subtitle below the scene.
 
 ## About page
 

@@ -454,17 +454,17 @@ input[type="range"] {
 .character-speech {
   position: absolute;
   z-index: 3;
-  width: min(22rem, calc(100% - 1rem));
-  max-height: min(20rem, calc(100% - 1rem));
+  width: min(17rem, calc(100% - 1rem));
+  max-height: min(12rem, calc(100% - 1rem));
   overflow: auto;
-  padding: 1rem;
-  border: 1px solid var(--warn);
+  padding: 0.65rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--on-cream) 30%, transparent);
   border-radius: 2px;
-  background: var(--cream);
+  background: color-mix(in srgb, var(--cream) 80%, transparent);
   color: var(--on-cream);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
   font-size: 0.875rem;
-  line-height: 1.5;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -480,7 +480,7 @@ input[type="range"] {
 
 .character-recap p,
 .character-speech p {
-  margin: 0.5rem 0 0;
+  margin: 0.35rem 0 0;
 }
 
 .room-placeholder {
@@ -808,6 +808,41 @@ html.suggestions-open {
 #paid-suggestion-form,
 #root-form {
   scroll-margin-top: 6rem;
+}
+
+.suggestion-cast {
+  min-width: 0;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.suggestion-cast legend {
+  padding: 0;
+  color: var(--cream-dim);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.suggestion-cast-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.suggestions .suggestion-cast button {
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.suggestion-cast p:not(:empty) {
+  margin: 0.4rem 0 0;
+  color: var(--cream-dim);
+  font-size: 0.8rem;
 }
 
 .suggestions-content > .suggestions-intro {
