@@ -7,7 +7,7 @@ import { publicLegalContact } from './public-legal.mjs';
 const project = 'five-people-ai';
 const region = 'europe-west1';
 const serviceName = 'five-people-api';
-const webOrigin = `https://${project}.web.app`;
+const webOrigin = 'https://five-people.live';
 const serviceAccount = `five-people-runtime@${project}.iam.gserviceaccount.com`;
 
 function required(env, name) {

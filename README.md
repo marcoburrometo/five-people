@@ -698,6 +698,13 @@ live credentials from local files. Source upload uses
 deploying. The command uploads source, publishes to production and can incur
 costs. The emulator test ports must be free.
 
+The production browser origin is `https://five-people.live`. Before deploying,
+set Cloud Run's `LIVE_WEB_ORIGIN` to this exact origin separately; the deploy
+preflight rejects a different value. This setting also determines the allowed
+WebSocket origin and wallet return URLs. The old Firebase Hosting domain will
+no longer be authorized by the API. Verify Firebase Auth's authorized domains
+and public policy URLs when changing domains.
+
 Revision overlap can interrupt viewers and trigger ownership fencing. If a
 step fails, the command stops; a failure after the API deploy can leave the
 API updated while Hosting remains unchanged. The HTTP check does not verify
