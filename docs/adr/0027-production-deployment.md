@@ -58,6 +58,25 @@ spend and content risks must be explicitly reviewed before public exposure.
   API, with commercial and secret-binding preflight checks; see
   [ADR 0029](0029-production-credit-wallet.md). API and Hosting
   deployment are separate operations and may leave a partially updated release.
+- A GitHub Actions job may invoke that same script after successful checks on
+  a push to `main`, using a dedicated deploy identity through short-lived OIDC
+  federation. The production environment and an explicit repository variable
+  gate activation; the gate defaults off. Federation must restrict immutable
+  repository and owner IDs, branch, push event and workflow. Never use a
+  long-lived service-account key or upload generated credentials. The deployer
+  must not get direct access to runtime secrets or Firestore data; its ability
+  to deploy code under the runtime identity is nevertheless production-level
+  access. Automated builds use the dedicated `five-people-build` service
+  account and an explicit project-owned logs bucket, not the default Compute
+  identity. The deployer may only receive `actAs` on the dedicated build and
+  runtime identities. Manual deployments retain their existing build identity
+  unless explicitly opted in. The build permissions and logging path must be
+  verified with a real build before activation.
+  Serialize Actions releases, skip queued runs whose commit is no longer the
+  tip of `main`, and keep the existing script checks and partial-failure
+  behavior. Manual deployments are not covered by Actions concurrency.
+  Setting up IAM, enabling the gate and the first real release remain separate
+  operator actions. See [the rollout plan](../DEPLOY_AUTOMATION_PLAN.md).
 - For an explicitly opted-in local web development session, a loopback-only
   Vite proxy may forward API and WebSocket requests to a configured HTTPS API,
   presenting the configured production web origin upstream. The proxy must

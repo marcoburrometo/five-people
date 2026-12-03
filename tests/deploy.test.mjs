@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { checkApi, deploy } from '../scripts/deploy.mjs';
 import { publicLegalMarkup } from '../scripts/public-legal.mjs';
@@ -12,6 +13,36 @@ const publicEnv = {
   PUBLIC_LEGAL_OPERATOR_NAME: 'Example operator',
   PUBLIC_LEGAL_CONTACT_EMAIL: 'support@example.com',
 };
+
+test('automatic production deploy requires successful main CI and an explicit gate', () => {
+  const workflow = readFileSync(
+    new URL('../.github/workflows/ci.yml', import.meta.url),
+    'utf8',
+  );
+  const [checks, deployJob] = workflow.split('\n  deploy:\n');
+  assert.ok(deployJob);
+  assert.match(checks, /permissions:\n\s+contents: read/);
+  assert.doesNotMatch(checks, /id-token: write/);
+  assert.match(deployJob, /needs: checks/);
+  assert.match(deployJob, /github\.event_name == 'push'/);
+  assert.match(deployJob, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(deployJob, /vars\.DEPLOY_AUTOMATION_ENABLED == 'true'/);
+  assert.match(deployJob, /environment: production/);
+  assert.match(deployJob, /cancel-in-progress: false/);
+  assert.match(
+    deployJob,
+    /gh api "repos\/\$GITHUB_REPOSITORY\/git\/ref\/heads\/main"/,
+  );
+  assert.match(
+    deployJob,
+    /google-github-actions\/auth@[a-f0-9]{40}[^\n]*\n\s+if: steps\.current\.outputs\.deploy == 'true'/,
+  );
+  assert.match(
+    deployJob,
+    /name: Deploy API and Hosting\n\s+if: steps\.current\.outputs\.deploy == 'true'/,
+  );
+  assert.match(deployJob, /DEPLOY_USE_DEDICATED_BUILD_ACCOUNT: 'true'/);
+});
 
 function service() {
   const values = {
@@ -104,6 +135,12 @@ test('deploy verifies, builds, deploys API and checks it before Hosting', async 
   const hosting = calls.findIndex((call) => call.args.includes('hosting'));
   assert.equal(calls[health].args[1], 'https://five-people.live');
   assert.ok(cloudBuild > 0 && cloudBuild < cloudRun);
+  assert.ok(
+    !calls[cloudBuild].args.some((arg) => arg.startsWith('--service-account=')),
+  );
+  assert.ok(
+    !calls[cloudBuild].args.some((arg) => arg.startsWith('--gcs-log-dir=')),
+  );
   assert.ok(cloudRun < health && health < hosting);
   assert.ok(calls.some((call) => call.args[0] === 'test:emulator'));
   const emulator = calls.find((call) => call.args[0] === 'test:emulator');
@@ -131,6 +168,32 @@ test('deploy verifies, builds, deploys API and checks it before Hosting', async 
   );
   assert.ok(calls[hosting].args.includes('--only'));
   assert.ok(!calls[cloudRun].args.some((arg) => arg.includes('env-vars')));
+});
+
+test('dedicated build identity is explicit and invalid opt-in fails before commands', async () => {
+  const dedicated = harness({
+    env: { ...publicEnv, DEPLOY_USE_DEDICATED_BUILD_ACCOUNT: 'true' },
+  });
+  await deploy(dedicated.options);
+  const build = dedicated.calls.find((call) => call.args[0] === 'builds');
+  assert.ok(
+    build.args.includes(
+      '--service-account=projects/five-people-ai/serviceAccounts/five-people-build@five-people-ai.iam.gserviceaccount.com',
+    ),
+  );
+  assert.ok(
+    build.args.includes(
+      '--gcs-log-dir=gs://822223880106-global-cloudbuild-logs',
+    ),
+  );
+  const invalid = harness({
+    env: { ...publicEnv, DEPLOY_USE_DEDICATED_BUILD_ACCOUNT: 'false' },
+  });
+  await assert.rejects(
+    deploy(invalid.options),
+    /DEPLOY_USE_DEDICATED_BUILD_ACCOUNT/,
+  );
+  assert.equal(invalid.calls.length, 0);
 });
 
 test('deploy rejects absent or invalid public contacts before invoking commands', async () => {

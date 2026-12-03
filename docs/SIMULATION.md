@@ -192,6 +192,9 @@ For social suggestions, the selected character may incorporate fictional
 offscreen news, such as a phone call, into an independent public response.
 That speech is a character's account, not a committed external event or
 physical change; generic acknowledgements do not complete the suggestion.
+Major, unexpected personal news should noticeably interrupt attention and
+shape the immediate response rather than being instantly subordinated to
+unrelated work, without derailing the story indefinitely.
 Random live scheduling favors agents who recorded the immediately preceding
 public speech, not stale speaking statuses or private whispers. The response
 and relevance assessment remain fallible. See
@@ -199,9 +202,10 @@ and relevance assessment remain fallible. See
 
 ## Narrative evaluation
 Run 60-minute accelerated office experiments with fixed seeds. Evaluate
-coherence, repetitive dialogue, secret leakage, goal progression, meaningful
-conflict, intervention consequences, and cost. Do not expose hidden reasoning.
-Store replayable event logs.
+plot continuity, concrete relevance, conversational naturalness, repetitive
+dialogue, secret leakage, goal progression, meaningful conflict, intervention
+consequences, and cost. Do not expose hidden reasoning. Store replayable event
+logs.
 
 Run the local office experiment from the repository root:
 

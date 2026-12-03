@@ -70,8 +70,19 @@ test('action prompt grounds physical claims and describes affordance use', async
   assert.match(prompt, /private goals and personality/);
   assert.match(prompt, /do not repeat the same wording/);
   assert.match(prompt, /Build on what someone nearby just said/);
+  assert.match(prompt, /anchored to the established scene/);
+  assert.match(
+    prompt,
+    /unrelated technical topics, business jargon or invented products/,
+  );
+  assert.match(prompt, /sound spontaneous, not like a polished summary/);
+  assert.match(prompt, /short, direct reactions and concrete details/);
   assert.match(prompt, /sourceEventId beginning active-suggestion-/);
   assert.match(prompt, /offscreen call or message/);
+  assert.match(
+    prompt,
+    /major and unexpected, let it noticeably interrupt attention/,
+  );
   assert.match(prompt, /not a committed external event or physical effect/);
 });
 
