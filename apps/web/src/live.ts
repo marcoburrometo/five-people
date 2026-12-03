@@ -11,6 +11,7 @@ import {
 } from '@five-people/game-engine';
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
 import { initializeAccountUi } from './account.js';
+import './live-firebase.js';
 import {
   applyCharacterUpdates,
   describeCondition,

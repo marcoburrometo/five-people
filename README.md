@@ -658,6 +658,11 @@ sales. It never deploys Firestore rules. It requires the public
 `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_API_KEY`,
 `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, and `NEXT_PUBLIC_FIREBASE_APP_ID`
 settings in `.env.local` or the environment. The Firebase project must match.
+Optionally set `NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID` to enable Firebase
+Analytics for production visitors. After an approved deployment, verify a
+request to `google-analytics.com/g/collect` for this measurement ID in the
+browser Network panel, then confirm visits in the property's Realtime report.
+Use a browser without tracking protection for this check.
 Also configure `PUBLIC_LEGAL_OPERATOR_NAME` and `PUBLIC_LEGAL_CONTACT_EMAIL`
 there: these are deliberately public and inserted into the static legal page.
 Keep real contact values out of versioned sources; the deploy preflight rejects

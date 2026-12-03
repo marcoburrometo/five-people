@@ -8,6 +8,7 @@ const publicEnv = {
   NEXT_PUBLIC_FIREBASE_API_KEY: 'public-key',
   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
   NEXT_PUBLIC_FIREBASE_APP_ID: 'public-app-id',
+  NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-Q6BDE9Z0CD',
   PUBLIC_LEGAL_OPERATOR_NAME: 'Example operator',
   PUBLIC_LEGAL_CONTACT_EMAIL: 'support@example.com',
 };
@@ -112,6 +113,10 @@ test('deploy verifies, builds, deploys API and checks it before Hosting', async 
     'https://api.example.com',
   );
   assert.equal(webBuild.options.env.VITE_LIVE_ENV, 'production');
+  assert.equal(
+    webBuild.options.env.VITE_LIVE_FIREBASE_MEASUREMENT_ID,
+    'G-Q6BDE9Z0CD',
+  );
   assert.equal(webBuild.options.env.VITE_LIVE_DEV_PROXY, undefined);
   assert.equal(webBuild.options.env.VITE_PRIVATE, undefined);
   assert.equal(webBuild.options.env.GEMINI_API_KEY, undefined);
@@ -141,6 +146,14 @@ test('deploy rejects absent or invalid public contacts before invoking commands'
     await assert.rejects(deploy(options), /PUBLIC_LEGAL_/);
     assert.equal(calls.length, 0);
   }
+});
+
+test('deploy rejects an invalid Analytics measurement ID before invoking commands', async () => {
+  const { calls, options } = harness({
+    env: { ...publicEnv, NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'invalid' },
+  });
+  await assert.rejects(deploy(options), /NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID/);
+  assert.equal(calls.length, 0);
 });
 
 test('public contact markup escapes operator text and encodes mailto recipients', () => {

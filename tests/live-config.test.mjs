@@ -46,6 +46,21 @@ test('production uses configured HTTPS API and Firebase project', () => {
   );
 });
 
+test('production accepts a valid optional Firebase Analytics measurement ID', () => {
+  const config = parseLiveConfig({
+    ...production,
+    VITE_LIVE_FIREBASE_MEASUREMENT_ID: 'G-Q6BDE9Z0CD',
+  });
+  assert.equal(config.kind, 'production');
+  assert.equal(config.measurementId, 'G-Q6BDE9Z0CD');
+  assert.throws(() =>
+    parseLiveConfig({
+      ...production,
+      VITE_LIVE_FIREBASE_MEASUREMENT_ID: 'invalid',
+    }),
+  );
+});
+
 test('remote development uses same-origin transport and rejects other browser origins', () => {
   const config = parseLiveConfig(production);
   assert.equal(liveApiUrl(config, '/api/room', true), '/api/room');

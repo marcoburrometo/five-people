@@ -33,6 +33,12 @@ const child = spawnSync('pnpm', ['--filter', '@five-people/web', 'dev'], {
       'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
     ),
     VITE_LIVE_FIREBASE_APP_ID: required('NEXT_PUBLIC_FIREBASE_APP_ID'),
+    ...(process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID
+      ? {
+          VITE_LIVE_FIREBASE_MEASUREMENT_ID:
+            process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
+        }
+      : {}),
     VITE_LIVE_API_ORIGIN: apiOrigin,
   },
 });

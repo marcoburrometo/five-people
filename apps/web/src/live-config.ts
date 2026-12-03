@@ -5,6 +5,7 @@ export interface LiveEnvironment {
   VITE_LIVE_FIREBASE_API_KEY?: string | undefined;
   VITE_LIVE_FIREBASE_AUTH_DOMAIN?: string | undefined;
   VITE_LIVE_FIREBASE_APP_ID?: string | undefined;
+  VITE_LIVE_FIREBASE_MEASUREMENT_ID?: string | undefined;
   VITE_LIVE_API_ORIGIN?: string | undefined;
 }
 
@@ -20,6 +21,7 @@ export type LiveConfig =
       apiKey: string;
       authDomain: string;
       appId: string;
+      measurementId?: string;
       apiOrigin: string;
     };
 
@@ -66,6 +68,9 @@ export function parseLiveConfig(env: LiveEnvironment): LiveConfig {
     'VITE_LIVE_FIREBASE_APP_ID',
     env.VITE_LIVE_FIREBASE_APP_ID,
   );
+  const measurementId = env.VITE_LIVE_FIREBASE_MEASUREMENT_ID;
+  if (measurementId && !/^G-[A-Z0-9]+$/.test(measurementId))
+    throw new Error('VITE_LIVE_FIREBASE_MEASUREMENT_ID is invalid');
   const origin = new URL(
     required('VITE_LIVE_API_ORIGIN', env.VITE_LIVE_API_ORIGIN),
   );
@@ -84,6 +89,7 @@ export function parseLiveConfig(env: LiveEnvironment): LiveConfig {
     apiKey,
     authDomain,
     appId,
+    ...(measurementId ? { measurementId } : {}),
     apiOrigin: origin.origin,
   };
 }

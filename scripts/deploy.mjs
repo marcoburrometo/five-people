@@ -134,6 +134,9 @@ export async function deploy({
     throw new Error(
       'Firebase web project does not match the deployment project',
     );
+  const measurementId = env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID;
+  if (measurementId && !/^G-[A-Z0-9]+$/.test(measurementId))
+    throw new Error('NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID is invalid');
   const contact = publicLegalContact(env);
   const webEnv = Object.fromEntries(
     Object.entries(childEnv).filter(([name]) => !name.startsWith('VITE_')),
@@ -148,6 +151,11 @@ export async function deploy({
       'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN',
     ),
     VITE_LIVE_FIREBASE_APP_ID: required(env, 'NEXT_PUBLIC_FIREBASE_APP_ID'),
+    ...(measurementId
+      ? {
+          VITE_LIVE_FIREBASE_MEASUREMENT_ID: measurementId,
+        }
+      : {}),
     PUBLIC_LEGAL_OPERATOR_NAME: contact.operatorName,
     PUBLIC_LEGAL_CONTACT_EMAIL: contact.contactEmail,
   });

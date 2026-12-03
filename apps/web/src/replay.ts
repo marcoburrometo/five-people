@@ -11,6 +11,7 @@ import {
 } from '@five-people/game-engine';
 import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
 import { describePublicEvent, PublicEventCursor } from './history.js';
+import './live-firebase.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { ReplayPlayer } from './replay-player.js';
 import { initializeTheme } from './theme.js';
