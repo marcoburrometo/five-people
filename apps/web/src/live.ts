@@ -9,7 +9,10 @@ import {
   SCENE_HORIZONTAL_PADDING,
   SCENE_VERTICAL_PADDING,
 } from '@five-people/game-engine';
-import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
+import type {
+  createRoomGame as createRoomGameType,
+  RoomScene,
+} from '@five-people/game-engine/scene';
 import { initializeAccountUi } from './account.js';
 import './live-firebase.js';
 import {
@@ -158,7 +161,7 @@ const delay = (ms: number) =>
 
 async function run() {
   for (;;) {
-    let game: ReturnType<typeof createRoomGame> | undefined;
+    let game: ReturnType<typeof createRoomGameType> | undefined;
     let historyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const response = await fetch(apiUrl('/api/room'), { cache: 'no-store' });
@@ -166,6 +169,7 @@ async function run() {
       const { snapshot, episode } = PublicRoomSchema.parse(
         await response.json(),
       );
+      const sceneModulePromise = import('@five-people/game-engine/scene');
       roomElement.style.aspectRatio = `${snapshot.map.width * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING} / ${snapshot.map.height * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING}`;
       episodeElement.dataset.episodeId = episode.id;
       episodeElement.textContent = `${episode.scenario} · ${snapshot.episodeId} · ends ${episode.endsAt}`;
@@ -275,7 +279,11 @@ async function run() {
         characterButtons.set(agent.id, button);
       }
       refreshCharacterButtons();
-      game = createRoomGame(roomElement, snapshot, showCharacter);
+      game = (await sceneModulePromise).createRoomGame(
+        roomElement,
+        snapshot,
+        showCharacter,
+      );
       let scene: RoomScene | undefined;
       while (!scene?.sys.isActive()) {
         await delay(50);

@@ -9,7 +9,10 @@ import {
   SCENE_HORIZONTAL_PADDING,
   SCENE_VERTICAL_PADDING,
 } from '@five-people/game-engine';
-import { createRoomGame, type RoomScene } from '@five-people/game-engine/scene';
+import type {
+  createRoomGame as createRoomGameType,
+  RoomScene,
+} from '@five-people/game-engine/scene';
 import { describePublicEvent, PublicEventCursor } from './history.js';
 import './live-firebase.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
@@ -100,9 +103,12 @@ async function main() {
   );
   episodeLabel.textContent = `${episode.scenario} · ${episode.id} · captured through event ${throughSequence}`;
   room.style.aspectRatio = `${snapshot.map.width * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING} / ${snapshot.map.height * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING}`;
-  const events = await loadEvents(episode.id, throughSequence);
+  const [events, sceneModule] = await Promise.all([
+    loadEvents(episode.id, throughSequence),
+    import('@five-people/game-engine/scene'),
+  ]);
   const names = new Map(snapshot.agents.map((agent) => [agent.id, agent.name]));
-  let game: ReturnType<typeof createRoomGame>;
+  let game: ReturnType<typeof createRoomGameType>;
   let scene: RoomScene;
   let currentSpeed = 1;
   const reset = async (initial: PublicSnapshot) => {
@@ -110,7 +116,7 @@ async function main() {
       game.destroy(true);
       await new Promise<void>((resolve) => setTimeout(resolve, 50));
     }
-    game = createRoomGame(room, initial);
+    game = sceneModule.createRoomGame(room, initial);
     const deadline = Date.now() + 10_000;
     do {
       await new Promise<void>((resolve) => setTimeout(resolve, 50));

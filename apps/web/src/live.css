@@ -647,6 +647,11 @@ input[type="range"] {
   overflow-wrap: anywhere;
 }
 
+#history-list > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 6rem;
+}
+
 #history-list li:first-child {
   border-top: 1px solid var(--line);
 }

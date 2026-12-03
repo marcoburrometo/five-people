@@ -726,10 +726,7 @@ export class RoomScene extends Phaser.Scene {
       target,
       blocked,
     );
-    actor.sprite.play(
-      `agent-${agentId}-${this.agentMoods.get(agentId) ?? 'calm'}-walk`,
-    );
-    if (path.length === 0) {
+    if (path.length === 0 || this.prefersReducedMotion()) {
       this.setAgentPosition(agentId, target);
       actor.sprite.stop();
       actor.sprite.setTexture(
@@ -738,6 +735,9 @@ export class RoomScene extends Phaser.Scene {
       return;
     }
 
+    actor.sprite.play(
+      `agent-${agentId}-${this.agentMoods.get(agentId) ?? 'calm'}-walk`,
+    );
     for (const position of path) {
       await new Promise<void>((resolve) => {
         this.tweens.add({
@@ -838,7 +838,7 @@ export class RoomScene extends Phaser.Scene {
       actor.mood.setText(mood.toUpperCase()).setColor(MOOD_COLORS[mood]);
     this.positionAgentLabels(actor);
     actor.sprite.setScale(1, status === 'sitting' ? 0.8 : 1);
-    if (status === 'moving') {
+    if (status === 'moving' && !this.prefersReducedMotion()) {
       actor.sprite
         .clearTint()
         .play(
@@ -853,6 +853,10 @@ export class RoomScene extends Phaser.Scene {
     );
     if (status === 'sleeping') actor.sprite.setTint(0x9ca9cf);
     else actor.sprite.clearTint();
+  }
+
+  private prefersReducedMotion() {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
   private setAgentPosition(agentId: string, position: Position) {

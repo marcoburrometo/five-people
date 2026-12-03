@@ -7,6 +7,7 @@
     <script src="/theme-bootstrap.js"></script>
   </head>
   <body>
+    <a class="skip-link" href="#replay-controls">Skip to replay controls</a>
     <main class="replay-page">
       <header class="live-header">
         <div class="brand">
@@ -27,7 +28,7 @@
           <div id="room"></div>
         </div>
       </div>
-      <section class="replay-controls" aria-label="Replay controls">
+      <section id="replay-controls" class="replay-controls" aria-label="Replay controls" tabindex="-1">
         <button id="play" type="button" class="primary" disabled>Play</button>
         <label for="timeline">Event timeline</label>
         <input id="timeline" type="range" min="0" max="0" value="0" disabled />
