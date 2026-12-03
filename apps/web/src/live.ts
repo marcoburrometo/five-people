@@ -33,6 +33,7 @@ import {
 } from './history.js';
 import { followHistory } from './history-scroll.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
+import { initializeShareRoom } from './share.js';
 import { createStoryElapsedView } from './stats.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
 import { createSuggestionQueueView } from './suggestion-queue.js';
@@ -44,6 +45,7 @@ initializeTheme();
 initializeSuggestionDrawer();
 initializeAccountUi();
 initializeFullscreen();
+initializeShareRoom();
 const storyElapsedStat = document.querySelector<HTMLElement>(
   '#stat-story-elapsed',
 );

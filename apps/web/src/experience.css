@@ -284,6 +284,33 @@ html[data-theme="dark"] .live-view {
   overflow-wrap: anywhere;
 }
 
+.share-room {
+  margin-top: 0.5rem;
+}
+
+.live-page .share-room button {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.live-page .share-room p:not(:empty) {
+  margin-top: 0.5rem;
+  color: var(--cream);
+}
+
+.share-room label:not([hidden]) {
+  display: block;
+  margin-top: 0.5rem;
+  color: var(--cream);
+  font-size: 0.8rem;
+}
+
+.share-room input {
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
 .live-page .public-queue {
   padding: clamp(1rem, 3vw, 1.5rem);
   border: 1px solid var(--line);

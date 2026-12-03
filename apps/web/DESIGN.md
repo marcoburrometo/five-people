@@ -15,7 +15,9 @@ Mono is used for labels and event data. Fonts remain self-hosted.
 The masthead offers direct navigation. Suggestions, wallet access, the queue
 shortcut and live statistics sit above the public feed in a compact side column
 next to the maximized scene. On narrow screens these controls precede the scene and the
-feed follows it. Story elapsed shows wall-clock time since the current episode
+feed follows it. A Share the room control uses the native share sheet when available,
+otherwise copies the public room link and exposes it for manual copying on failure.
+Story elapsed shows wall-clock time since the current episode
 began, including pauses. The introduction follows the scene layout. The public
 suggestion queue follows, with a pending count, an emphasized next suggestion
 and explicit queue positions separate from suggestion IDs. History shows
