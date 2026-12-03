@@ -143,7 +143,8 @@
         <section id="root-suggestion" hidden aria-label="Administrator story suggestion">
           <form id="root-form">
             <label for="root-text">Administrator story suggestion</label>
-            <textarea id="root-text" name="text" maxlength="500" required></textarea>
+            <textarea id="root-text" name="text" maxlength="500" required aria-describedby="root-suggestion-hint" placeholder="e.g. Start a quiet rain shower in the courtyard"></textarea>
+            <p id="root-suggestion-hint" class="suggestion-input-hint">Suggest an action or event, not dialogue. You can name a place or character, such as “the group gathers in the kitchen.”</p>
             <a class="scene-catalog-link" href="#supported-scene">See what can appear in the scene</a>
             <button type="submit" class="primary">Add to queue</button>
           </form>
@@ -166,7 +167,8 @@
           <p>Credits are held when a moderated suggestion is queued and spent when it is introduced into the story, not when a character obeys it. Pending suggestions do not expire; cancelled or undeliverable suggestions release their credits. Refunds or lost disputes may cancel pending suggestions or create a credit deficit. Approved pending and applied text is public. Text is sent to Google for moderation and simulation. Use only fictional data.</p>
           <form id="paid-suggestion-form">
             <label for="paid-suggestion-text">One story suggestion</label>
-            <textarea id="paid-suggestion-text" maxlength="500" required></textarea>
+            <textarea id="paid-suggestion-text" maxlength="500" required aria-describedby="paid-suggestion-hint" placeholder="e.g. Surprise the group with an unexpected parcel"></textarea>
+            <p id="paid-suggestion-hint" class="suggestion-input-hint">Be specific and keep it fictional: an action, a place or a small event works well. Characters may respond differently.</p>
             <button id="paid-suggestion-submit" type="submit" class="primary" disabled>Moderate and queue</button>
           </form>
           <p id="paid-suggestion-status" role="status"></p>
