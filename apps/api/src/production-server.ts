@@ -60,6 +60,7 @@ export async function createProductionServer(options: {
       requireViewers: true,
       rootInterventions: true,
       episodeRestarts: true,
+      scenarioCatalogue: true,
       rootDiagnostics,
     },
   );
@@ -292,6 +293,7 @@ export async function createProductionServer(options: {
       },
     });
   });
+  tick();
   const timer = setInterval(tick, settings.tickMs);
   const ownershipTimer = setInterval(() => {
     if (stopping || ownershipCheck) return;

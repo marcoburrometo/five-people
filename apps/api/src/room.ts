@@ -30,13 +30,17 @@ import {
 } from '@five-people/database';
 import {
   createOfficeWorld,
+  createScenarioWorld,
   officeScenario,
   restartRoomLayout,
+  scenarioTemplates,
+  selectScenario,
 } from '@five-people/scenarios';
 import {
   applyRootIntervention,
   applySceneChanges,
   type Clock,
+  createKeyedRandom,
   type RandomSource,
   reduceWorld,
   replayWorldEvents,
@@ -101,6 +105,7 @@ export class LiveRoom {
   private readonly rootDiagnostics: RootDiagnostics | undefined;
   private readonly reflectionProvider: ReflectionProvider | undefined;
   private readonly episodeRestarts: boolean;
+  private readonly scenarioCatalogue: boolean;
   private readonly simulationControls: boolean;
   private readonly requireViewers: boolean;
   private readonly sharedPresence: boolean;
@@ -118,6 +123,7 @@ export class LiveRoom {
   private readonly castProfileProvider: CastProfileProvider | undefined;
   private readonly random: RandomSource | undefined;
   private lastSpontaneousSceneSequence = -50;
+  private initializedDailyEpisodeId: string | undefined;
 
   constructor(
     repository: FirestoreSimulationRepository,
@@ -133,6 +139,7 @@ export class LiveRoom {
       rootDiagnostics?: RootDiagnostics;
       reflectionProvider?: ReflectionProvider;
       episodeRestarts?: boolean;
+      scenarioCatalogue?: boolean;
       simulationControls?: boolean;
       requireViewers?: boolean;
       sharedPresence?: boolean;
@@ -166,6 +173,7 @@ export class LiveRoom {
     this.rootDiagnostics = options?.rootDiagnostics;
     this.reflectionProvider = options?.reflectionProvider;
     this.episodeRestarts = options?.episodeRestarts === true;
+    this.scenarioCatalogue = options?.scenarioCatalogue === true;
     this.simulationControls = options?.simulationControls === true;
     this.requireViewers = options?.requireViewers === true;
     this.sharedPresence = options?.sharedPresence === true;
@@ -185,6 +193,83 @@ export class LiveRoom {
     return this.episodeRestarts
       ? this.repository.currentLiveEpisode(episode, now.getTime())
       : episode;
+  }
+
+  private async initialWorld(episode: PublicEpisode): Promise<WorldState> {
+    if (!this.scenarioCatalogue)
+      return createOfficeWorld(episode.id, episode.startsAt);
+    const initial = await this.repository.loadInitialCheckpoint(episode.id);
+    if (!initial) throw new Error('Initial checkpoint unavailable');
+    return initial;
+  }
+
+  private async ensureDailyEpisode(): Promise<void> {
+    if (!this.scenarioCatalogue || !this.episodeRestarts) return;
+    const now = this.clock.now();
+    const day = episodeAt(now);
+    if (this.initializedDailyEpisodeId === day.id) return;
+    const active = await this.currentEpisode(now);
+    if (active.id !== day.id) return;
+    const token = await this.repository.claimDailyInitialization(
+      day.id,
+      this.workerId,
+      Math.max(60_000, this.timeoutMs * 2 + 10_000),
+      now.getTime(),
+    );
+    if (token === undefined) {
+      if (await this.repository.loadInitialCheckpoint(day.id))
+        this.initializedDailyEpisodeId = day.id;
+      return;
+    }
+    const scenarioId = selectScenario(
+      createKeyedRandom(`daily-scenario-v1:${day.id}`),
+    );
+    const scenario = scenarioTemplates.find((entry) => entry.id === scenarioId);
+    if (!scenario) throw new Error('Daily scenario template unavailable');
+    let setup: ReturnType<typeof OfficeSetupSchema.parse> | undefined;
+    if (this.officeSetupProvider) {
+      try {
+        setup = OfficeSetupSchema.parse(
+          await this.officeSetupProvider(
+            undefined,
+            day.id,
+            (inputTokens, outputTokens) =>
+              this.rootDiagnostics?.record({
+                kind: 'provider-usage',
+                purpose: 'office-setup',
+                provider: this.providerKind,
+                inputTokens,
+                outputTokens,
+                estimatedCost:
+                  inputTokens * this.budget.options.inputCostPerToken +
+                  outputTokens * this.budget.options.outputCostPerToken,
+              }),
+            scenarioId,
+          ),
+        );
+      } catch {
+        console.error(
+          'Daily setup generation failed; using the authored scenario setup.',
+        );
+      }
+    } else {
+      console.error(
+        'Daily setup generation unavailable; using the authored scenario setup.',
+      );
+    }
+    const episode = { ...day, scenarioId, scenario: scenario.title };
+    const initial = createScenarioWorld(scenarioId, day.id, day.startsAt, {
+      ...(setup ? { setup } : {}),
+    });
+    await this.repository.initializeDailyEpisode(
+      episode,
+      initial,
+      this.workerId,
+      token,
+      this.clock.now().getTime(),
+      !setup,
+    );
+    this.initializedDailyEpisodeId = day.id;
   }
 
   async restartEpisode(
@@ -218,14 +303,20 @@ export class LiveRoom {
                   inputTokens * this.budget.options.inputCostPerToken +
                   outputTokens * this.budget.options.outputCostPerToken,
               }),
+            request.scenarioId,
           ),
         );
       } catch {
         console.error(
-          'Office setup generation failed; using the authored setup.',
+          'Episode setup generation failed; using the authored setup.',
         );
         setupFallback = true;
       }
+    } else if (this.scenarioCatalogue || request.scenarioId) {
+      console.error(
+        'Episode setup generation unavailable; using the authored setup.',
+      );
+      setupFallback = true;
     }
     const now = this.clock.now();
     const day = episodeAt(now);
@@ -237,18 +328,29 @@ export class LiveRoom {
       setup?.roomTheme ?? 'office',
       previous?.map.id,
     );
+    const scenario = request.scenarioId
+      ? scenarioTemplates.find((entry) => entry.id === request.scenarioId)
+      : undefined;
+    if (request.scenarioId && !scenario)
+      throw new Error('Scenario template unavailable');
     const episode = {
       ...day,
       id: `${day.id}-r-${request.idempotencyKey}`,
       startsAt: now.toISOString(),
-      scenarioId: roomLayout.scenarioId,
-      scenario: roomLayout.title,
+      scenarioId: scenario?.id ?? roomLayout.scenarioId,
+      scenario: scenario?.title ?? roomLayout.title,
     };
-    const initial = createOfficeWorld(episode.id, episode.startsAt, {
-      restartLayout: roomLayout,
-      ...(setup ? { setup } : {}),
-      ...(request.text ? { initialSuggestion: request.text } : {}),
-    });
+    const initial = request.scenarioId
+      ? createScenarioWorld(request.scenarioId, episode.id, episode.startsAt, {
+          ...(previous ? { previousMapId: previous.map.id } : {}),
+          ...(setup ? { setup } : {}),
+          ...(request.text ? { initialSuggestion: request.text } : {}),
+        })
+      : createOfficeWorld(episode.id, episode.startsAt, {
+          restartLayout: roomLayout,
+          ...(setup ? { setup } : {}),
+          ...(request.text ? { initialSuggestion: request.text } : {}),
+        });
     const event =
       request.text === undefined
         ? undefined
@@ -282,13 +384,21 @@ export class LiveRoom {
 
   async initialSetup() {
     const episode = await this.currentEpisode();
-    const [initial, suggestion, reviewedProfiles, publishedPremise] =
-      await Promise.all([
-        this.repository.loadInitialCheckpoint(episode.id),
-        this.repository.initialRestartSuggestion(episode.id),
-        this.repository.reviewedCast(episode.id),
-        this.repository.publicPremise(episode.id),
-      ]);
+    const [
+      initial,
+      suggestion,
+      reviewedProfiles,
+      publishedPremise,
+      setupFallback,
+    ] = await Promise.all([
+      this.repository.loadInitialCheckpoint(episode.id),
+      this.repository.initialRestartSuggestion(episode.id),
+      this.repository.reviewedCast(episode.id),
+      this.repository.publicPremise(episode.id),
+      this.scenarioCatalogue
+        ? this.repository.initialSetupFallback(episode.id)
+        : Promise.resolve(undefined),
+    ]);
     if (!initial) throw new Error('Initial checkpoint unavailable');
     if ((await this.currentEpisode()).id !== episode.id)
       throw new Error('Episode changed while reading initial setup');
@@ -297,6 +407,7 @@ export class LiveRoom {
       suggestion,
       reviewedProfiles,
       publishedPremise,
+      ...(setupFallback !== undefined ? { setupFallback } : {}),
       agents: initial.agents.map(({ id, name, private: state }) => ({
         id,
         name,
@@ -314,10 +425,26 @@ export class LiveRoom {
   async publicPremise() {
     const episode = await this.currentEpisode();
     const text = await this.repository.publicPremise(episode.id);
+    const initial =
+      this.scenarioCatalogue && !episode.id.includes('-r-') && !text
+        ? await this.repository.loadInitialCheckpoint(episode.id)
+        : undefined;
+    if (
+      this.scenarioCatalogue &&
+      !episode.id.includes('-r-') &&
+      !text &&
+      !initial
+    )
+      throw new Error('Episode is being prepared');
     return PublicPremiseSchema.parse({
       episodeId: episode.id,
       text:
-        text ?? (episode.id.includes('-r-') ? null : officeScenario.setting),
+        text ??
+        (episode.id.includes('-r-') ||
+        (this.scenarioCatalogue &&
+          initial?.agents.some((agent) => agent.private.setup))
+          ? null
+          : officeScenario.setting),
     });
   }
 
@@ -454,8 +581,19 @@ export class LiveRoom {
     episode: PublicEpisode;
     snapshot: PublicSnapshot;
   }> {
-    const episode = await this.currentEpisode();
-    const snapshot = await this.repository.loadLatestPublicSnapshot(episode.id);
+    let episode = await this.currentEpisode();
+    let snapshot = await this.repository.loadLatestPublicSnapshot(episode.id);
+    if (this.scenarioCatalogue && !snapshot) {
+      const initial = await this.repository.loadInitialCheckpoint(episode.id);
+      if (!initial) throw new Error('Episode is being prepared');
+      snapshot = toPublicSnapshot(initial);
+    }
+    if (this.scenarioCatalogue) {
+      const current = await this.currentEpisode();
+      if (current.id !== episode.id)
+        throw new Error('Episode changed while loading');
+      episode = current;
+    }
     const publicSnapshot =
       snapshot ??
       toPublicSnapshot(createOfficeWorld(episode.id, episode.startsAt));
@@ -492,7 +630,7 @@ export class LiveRoom {
     if (!initial && snapshot.sequence !== 0)
       throw new Error('Initial checkpoint unavailable');
     const replaySnapshot = toPublicSnapshot(
-      initial ?? createOfficeWorld(episode.id, episode.startsAt),
+      initial ?? (await this.initialWorld(episode)),
     );
     if (initial && episode.id.includes('-r-')) {
       const prompt = await this.repository.initialRestartSuggestion(episode.id);
@@ -635,6 +773,7 @@ export class LiveRoom {
   private async runTick(): Promise<void> {
     let agentId: string | undefined;
     try {
+      await this.ensureDailyEpisode();
       const prepared = await this.exclusive(async () => {
         if (this.requireViewers) {
           await this.synchronizeViewers();
@@ -677,7 +816,7 @@ export class LiveRoom {
         if (!this.lease) return;
         const lease = this.lease;
 
-        const initial = createOfficeWorld(episode.id, episode.startsAt);
+        const initial = await this.initialWorld(episode);
         const world = await restoreFromRepository<WorldState, WorldEvent>(
           this.repository,
           episode.id,
@@ -923,7 +1062,7 @@ export class LiveRoom {
         const current = await restoreFromRepository<WorldState, WorldEvent>(
           this.repository,
           episode.id,
-          createOfficeWorld(episode.id, episode.startsAt),
+          await this.initialWorld(episode),
           replayWorldEvents,
         );
         const now = this.clock.now();
@@ -1120,7 +1259,7 @@ export class LiveRoom {
       const world = await restoreFromRepository<WorldState, WorldEvent>(
         this.repository,
         episode.id,
-        createOfficeWorld(episode.id, episode.startsAt),
+        await this.initialWorld(episode),
         replayWorldEvents,
       );
       if (viewerRevision !== this.viewersRevision || this.lease !== lease)
@@ -1272,7 +1411,7 @@ export class LiveRoom {
         const current = await restoreFromRepository<WorldState, WorldEvent>(
           this.repository,
           prepared.episode.id,
-          createOfficeWorld(prepared.episode.id, prepared.episode.startsAt),
+          await this.initialWorld(prepared.episode),
           replayWorldEvents,
         );
         let changed: ReturnType<typeof applySceneChanges>;
@@ -1554,7 +1693,7 @@ export class LiveRoom {
       const current = await restoreFromRepository<WorldState, WorldEvent>(
         this.repository,
         prepared.episode.id,
-        createOfficeWorld(prepared.episode.id, prepared.episode.startsAt),
+        await this.initialWorld(prepared.episode),
         replayWorldEvents,
       );
       if (current.sequence !== prepared.world.sequence) return;

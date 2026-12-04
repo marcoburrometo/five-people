@@ -11,7 +11,13 @@ import {
 import { sampleBackstories } from './backstories.ts';
 import type { restartRoomLayout } from './room-layout.ts';
 
+export {
+  authoredScenarioSetup,
+  scenarioTemplates,
+  selectScenario,
+} from './catalogue.ts';
 export { restartRoomLayout } from './room-layout.ts';
+export { createScenarioWorld } from './scenario-world.ts';
 
 export interface OfficeCharacter {
   id: string;

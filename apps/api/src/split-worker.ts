@@ -32,6 +32,7 @@ const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   ...settings,
   rootInterventions: true,
   episodeRestarts: true,
+  scenarioCatalogue: true,
   simulationControls: true,
   requireViewers: true,
   sharedPresence: true,
@@ -44,7 +45,7 @@ const synchronize = async () => {
     const present = await repository.sharedViewersPresent();
     if (stopping) return;
     await room.setViewersPresent(present);
-    if (present && !stopping)
+    if (!stopping)
       void room.tick().catch(() => console.error('Worker tick failed.'));
   } catch {
     console.error('Shared viewer presence unavailable; worker paused.');

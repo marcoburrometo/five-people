@@ -176,6 +176,18 @@ test('office generator sends the premise as data and rejects invalid output', as
   });
   assert.deepEqual(usage, [[300, 200]]);
   assert.ok(settings.budget.total('2035-05-01') > 0);
+  await settings.officeSetupProvider(
+    'A spaceship arrives',
+    'seed-2',
+    undefined,
+    'the-cabin',
+  );
+  assert.deepEqual(JSON.parse(request.messages[1].content), {
+    premise: 'A spaceship arrives',
+    seed: 'seed-2',
+    scenarioId: 'the-cabin',
+  });
+  assert.match(request.messages[0].content, /even if the user text conflicts/);
   delete setup.roomTheme;
   await assert.rejects(
     settings.officeSetupProvider(undefined, 'missing-theme'),
@@ -184,6 +196,14 @@ test('office generator sends the premise as data and rejects invalid output', as
   setup.roomTheme = 'office';
   setup.cast[1].name = setup.cast[0].name;
   await assert.rejects(settings.officeSetupProvider(undefined, 'seed-2'));
+});
+
+test('offline setup provider reports unavailable for an explicit scenario', async () => {
+  const settings = createLiveProvider({ ...env, LIVE_AI_PROVIDER: 'fake' });
+  await assert.rejects(
+    settings.officeSetupProvider(undefined, 'seed', undefined, 'the-cabin'),
+    /unavailable with fake AI/,
+  );
 });
 
 test('cast draft generation sends only public context and rejects unknown characters', async () => {

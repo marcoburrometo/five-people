@@ -373,6 +373,23 @@ export function buildAgentContext(
     ...(publicWorld.environment
       ? { environment: publicWorld.environment }
       : {}),
+    ...(publicWorld.scenarioState
+      ? {
+          scenarioState: publicWorld.scenarioState,
+          scenarioRules: {
+            'the-family':
+              'Use scenario-chores to complete one remaining chore.',
+            'the-party':
+              'Use scenario-music to toggle music, scenario-refreshments to consume one serving, and scenario-supplies to prepare one serving, up to five.',
+            'the-cabin':
+              'Use scenario-heater to toggle heating; starting it consumes one fuel. Use scenario-fuel to transfer one fuel from the finite supply, up to three.',
+            'the-spaceship':
+              'Use scenario-console to advance one mission stage at the cost of one energy. Use scenario-energy to replenish one energy, up to three.',
+            'the-roommates':
+              'Use scenario-chores to complete a chore. Use scenario-turn to take an available turn, request or cancel a waiting place, or release your turn to the next person. After five events another person may take the turn.',
+          }[publicWorld.scenarioState.scenarioId],
+        }
+      : {}),
   };
 }
 

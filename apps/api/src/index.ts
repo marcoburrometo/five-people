@@ -89,6 +89,7 @@ const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   rootInterventions: true,
   rootDiagnostics,
   episodeRestarts: true,
+  scenarioCatalogue: true,
   simulationControls: true,
   requireViewers: true,
   sharedPresence: splitGateway,

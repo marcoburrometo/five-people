@@ -61,6 +61,42 @@ const roomStyles = {
 } as const;
 
 export function getRoomStyle(mapId: string) {
+  const scenario =
+    /^scenario-(the-open-office|the-family|the-party|the-cabin|the-spaceship|the-roommates)-[0-2]$/.exec(
+      mapId,
+    )?.[1];
+  if (scenario) {
+    switch (scenario) {
+      case 'the-family':
+        return { ...roomStyles.cafe, wall: 0x6a483d, trim: 0xc49970 };
+      case 'the-party':
+        return {
+          ...roomStyles.studio,
+          floor: 0x996c8d,
+          light: 0xc69dbb,
+          wall: 0x4d3159,
+        };
+      case 'the-cabin':
+        return roomStyles.library;
+      case 'the-spaceship':
+        return {
+          ...roomStyles.workshop,
+          floor: 0x718b95,
+          light: 0xa2bbc0,
+          wall: 0x263e50,
+          pattern: 'tile' as const,
+        };
+      case 'the-roommates':
+        return {
+          ...roomStyles.cafe,
+          floor: 0xb9a77f,
+          wall: 0x4d5b55,
+          pattern: 'plank' as const,
+        };
+      default:
+        return roomStyles.office;
+    }
+  }
   const match = /^room-(office|cafe|studio|library|workshop)-[0-2]$/.exec(
     mapId,
   );

@@ -1211,8 +1211,13 @@ html.suggestions-open {
 }
 
 #root-restart-form {
+  grid-template-columns: minmax(0, 1fr);
   padding-top: 1.25rem;
   border-top: 1px solid var(--line);
+}
+
+#root-restart-scenario {
+  min-width: 0;
 }
 
 #root-restart-form button[type="submit"] {

@@ -12,6 +12,7 @@ import {
   type RootEpisodeRestartRequest,
   RootEpisodeRestartRequestSchema,
   RootInterventionRequestSchema,
+  ScenarioIdSchema,
   SocialInteractionSchema,
   StoredSuggestionTextSchema,
   type SuggestionPlan,
@@ -478,8 +479,178 @@ export class FirestoreSimulationRepository
       .doc('current')
       .get();
     const data = snapshot.data();
-    if (liveEpisodeId(data, now) === defaultEpisode.id) return defaultEpisode;
+    if (liveEpisodeId(data, now) === defaultEpisode.id) {
+      const daily = await this.episodeRef(defaultEpisode.id).get();
+      const saved = daily.get('dailyEpisode');
+      return saved === undefined
+        ? defaultEpisode
+        : PublicEpisodeSchema.parse(saved);
+    }
     return ActiveEpisodeSchema.parse(data).episode;
+  }
+
+  async claimDailyInitialization(
+    episodeId: string,
+    workerId: string,
+    durationMs: number,
+    now: number,
+  ): Promise<number | undefined> {
+    documentId(workerId, 'Worker ID');
+    this.assertDuration(durationMs);
+    const episode = this.episodeRef(episodeId);
+    const checkpoint = episode.collection('checkpoints').doc(checkpointId(0));
+    const lease = episode.collection('leases').doc('initialization');
+    const active = this.firestore.collection('liveRoom').doc('current');
+    const control = this.firestore.collection('liveRoom').doc('control');
+    return this.firestore.runTransaction(async (transaction) => {
+      const [
+        checkpointSnapshot,
+        leaseSnapshot,
+        activeSnapshot,
+        controlSnapshot,
+      ] = await Promise.all([
+        transaction.get(checkpoint),
+        transaction.get(lease),
+        transaction.get(active),
+        transaction.get(control),
+      ]);
+      this.assertControlOwner(simulationControlState(controlSnapshot.data()));
+      if (
+        liveEpisodeId(activeSnapshot.data(), now) !== episodeId ||
+        checkpointSnapshot.exists
+      )
+        return undefined;
+      const previous = leaseSnapshot.exists
+        ? z
+            .object({
+              workerId: z.string().min(1),
+              fencingToken: z.number().int().positive().safe(),
+              expiresAt: z.number().finite(),
+            })
+            .strict()
+            .parse(leaseSnapshot.data())
+        : undefined;
+      if (previous && previous.expiresAt > now) return undefined;
+      const token = (previous?.fencingToken ?? 0) + 1;
+      assertFencingToken(token);
+      transaction.set(lease, {
+        workerId,
+        fencingToken: token,
+        expiresAt: now + durationMs,
+      });
+      return token;
+    });
+  }
+
+  async initializeDailyEpisode(
+    episodeValue: PublicEpisode,
+    worldValue: WorldState,
+    workerId: string,
+    fencingToken: number,
+    now: number,
+    setupFallback: boolean,
+  ): Promise<void> {
+    const episode = PublicEpisodeSchema.parse(episodeValue);
+    const world = WorldStateSchema.parse(worldValue);
+    const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
+    if (
+      episode.id !==
+        `episode-${new Date(dayStart).toISOString().slice(0, 10)}` ||
+      Date.parse(episode.startsAt) !== dayStart ||
+      Date.parse(episode.endsAt) !== dayStart + 86_400_000 ||
+      world.episodeId !== episode.id ||
+      world.sequence !== 0 ||
+      world.updatedAt !== episode.startsAt ||
+      !ScenarioIdSchema.safeParse(episode.scenarioId).success ||
+      !world.map.id.startsWith(`scenario-${episode.scenarioId}-`) ||
+      (episode.scenarioId === 'the-open-office'
+        ? world.scenarioState !== undefined
+        : world.scenarioState?.scenarioId !== episode.scenarioId)
+    )
+      throw new TypeError('Invalid daily initial episode');
+    assertFencingToken(fencingToken);
+    const episodeRef = this.episodeRef(episode.id);
+    const checkpoint = episodeRef
+      .collection('checkpoints')
+      .doc(checkpointId(0));
+    const lease = episodeRef.collection('leases').doc('initialization');
+    const active = this.firestore.collection('liveRoom').doc('current');
+    const control = this.firestore.collection('liveRoom').doc('control');
+    const publicSnapshot = episodeRef
+      .collection('publicSnapshots')
+      .doc(checkpointId(0));
+    await this.firestore.runTransaction(async (transaction) => {
+      const [
+        episodeSnapshot,
+        checkpointSnapshot,
+        leaseSnapshot,
+        activeSnapshot,
+        controlSnapshot,
+      ] = await Promise.all([
+        transaction.get(episodeRef),
+        transaction.get(checkpoint),
+        transaction.get(lease),
+        transaction.get(active),
+        transaction.get(control),
+      ]);
+      this.assertControlOwner(simulationControlState(controlSnapshot.data()));
+      if (liveEpisodeId(activeSnapshot.data(), now) !== episode.id)
+        throw new Error('Episode is no longer active');
+      if (checkpointSnapshot.exists)
+        throw new Error('Daily episode already initialized');
+      const leaseData = leaseSnapshot.data();
+      if (
+        leaseData?.workerId !== workerId ||
+        leaseData.fencingToken !== fencingToken ||
+        typeof leaseData.expiresAt !== 'number' ||
+        leaseData.expiresAt <= now
+      )
+        throw new Error('Initialization lease expired or fenced');
+      if ((episodeSnapshot.data()?.latestSequence ?? 0) !== 0)
+        throw new Error('Cannot initialize an episode with events');
+      transaction.set(
+        episodeRef,
+        {
+          dailyEpisode: episode,
+          setupFallback,
+          latestSequence: 0,
+          checkpointSequence: 0,
+          state: world,
+          updatedAt: world.updatedAt,
+        },
+        { merge: true },
+      );
+      transaction.create(checkpoint, {
+        version: 1,
+        episodeId: episode.id,
+        sequence: 0,
+        capturedAt: world.updatedAt,
+        state: world,
+      });
+      transaction.create(publicSnapshot, toPublicSnapshot(world));
+    });
+  }
+
+  async dailySetupFallback(episodeId: string): Promise<boolean | undefined> {
+    const snapshot = await this.episodeRef(episodeId).get();
+    const value = snapshot.get('setupFallback');
+    return value === undefined ? undefined : z.boolean().parse(value);
+  }
+
+  async initialSetupFallback(episodeId: string): Promise<boolean | undefined> {
+    const match = /-r-([0-9a-f-]{36})$/i.exec(episodeId);
+    if (!match?.[1]) return this.dailySetupFallback(episodeId);
+    const operation = await this.firestore
+      .collection('liveRoom')
+      .doc('current')
+      .collection('restarts')
+      .doc(match[1])
+      .get();
+    if (!operation.exists) throw new Error('Restart record unavailable');
+    const restart = RestartOperationSchema.parse(operation.data());
+    if (restart.episodeId !== episodeId)
+      throw new Error('Restart record does not match episode');
+    return restart.setupFallback === true;
   }
 
   async publicPremise(episodeId: string): Promise<string | null> {
@@ -712,6 +883,12 @@ export class FirestoreSimulationRepository
       initial.episodeId !== episode.id ||
       initial.sequence !== 0 ||
       initial.updatedAt !== episode.startsAt ||
+      (request.scenarioId !== undefined &&
+        (episode.scenarioId !== request.scenarioId ||
+          !initial.map.id.startsWith(`scenario-${request.scenarioId}-`) ||
+          (request.scenarioId === 'the-open-office'
+            ? initial.scenarioState !== undefined
+            : initial.scenarioState?.scenarioId !== request.scenarioId))) ||
       state.episodeId !== episode.id ||
       state.sequence !== (event ? 1 : 0) ||
       (request.text === undefined) !== (event === undefined) ||
@@ -776,7 +953,8 @@ export class FirestoreSimulationRepository
         if (
           existing.userId !== userId ||
           existing.expectedEpisodeId !== request.expectedEpisodeId ||
-          existing.text !== request.text
+          existing.text !== request.text ||
+          existing.scenarioId !== request.scenarioId
         )
           throw new EpisodeRestartConflictError();
         return {
@@ -1556,7 +1734,8 @@ export class FirestoreSimulationRepository
     if (
       existing.userId !== userId ||
       existing.expectedEpisodeId !== request.expectedEpisodeId ||
-      existing.text !== request.text
+      existing.text !== request.text ||
+      existing.scenarioId !== request.scenarioId
     )
       throw new EpisodeRestartConflictError();
     return {

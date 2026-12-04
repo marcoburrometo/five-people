@@ -119,6 +119,8 @@ export class EpisodeRecap {
 export class LiveSceneContext {
   private readonly environment: Environment;
   private readonly objects: Map<string, MapObject>;
+  private scenarioState: PublicSnapshot['scenarioState'];
+  private readonly names: Map<string, string>;
   private dialogue: Extract<
     PublicWorldEvent,
     { type: 'action.applied' }
@@ -138,6 +140,10 @@ export class LiveSceneContext {
     this.objects = new Map(
       snapshot.objects.map((object) => [object.id, structuredClone(object)]),
     );
+    this.scenarioState = structuredClone(snapshot.scenarioState);
+    this.names = new Map(
+      snapshot.agents.map((agent) => [agent.id, agent.name]),
+    );
   }
 
   add(event: PublicWorldEvent, live: boolean): void {
@@ -146,6 +152,8 @@ export class LiveSceneContext {
       else if (event.payload.action.type !== 'WAIT') this.action = event;
     }
     if (!live) return;
+    if (event.type === 'action.applied' && event.payload.scenarioState)
+      this.scenarioState = structuredClone(event.payload.scenarioState);
     if (event.type === 'action.applied' && event.payload.environment)
       Object.assign(
         this.environment,
@@ -176,6 +184,35 @@ export class LiveSceneContext {
 
   view() {
     const conditions = [];
+    const scenario = this.scenarioState;
+    if (
+      scenario?.scenarioId === 'the-family' ||
+      scenario?.scenarioId === 'the-roommates'
+    )
+      conditions.push(`Chores remaining: ${scenario.choresRemaining}`);
+    if (scenario?.scenarioId === 'the-roommates') {
+      conditions.push(
+        scenario.turnAgentId
+          ? `Shared space: ${this.names.get(scenario.turnAgentId) ?? scenario.turnAgentId}'s turn`
+          : 'Shared space: available',
+      );
+      if (scenario.waitingAgentIds.length)
+        conditions.push(
+          `Waiting: ${scenario.waitingAgentIds.map((id) => this.names.get(id) ?? id).join(', ')}`,
+        );
+    }
+    if (scenario?.scenarioId === 'the-party') {
+      conditions.push(`Refreshments: ${scenario.refreshments}/5`);
+      conditions.push(`Music: ${scenario.musicPlaying ? 'playing' : 'off'}`);
+    }
+    if (scenario?.scenarioId === 'the-cabin') {
+      conditions.push(`Fuel: ${scenario.fuel}/3`);
+      conditions.push(`Heating: ${scenario.heating ? 'on' : 'off'}`);
+    }
+    if (scenario?.scenarioId === 'the-spaceship') {
+      conditions.push(`Energy: ${scenario.energy}/3`);
+      conditions.push(`Mission stage: ${scenario.missionStage}/3`);
+    }
     if (this.environment.fire) conditions.push('Fire in the room');
     if (this.environment.smoke) conditions.push('Smoke');
     if (this.environment.lighting === 'outage') conditions.push('Power outage');
@@ -309,6 +346,38 @@ export function describePublicEvent(
           return `${name} ${descriptions[action.interaction]}.`;
         }
         case 'USE_OBJECT':
+          if (event.payload.scenarioState) {
+            const state = event.payload.scenarioState;
+            if (
+              action.objectId === 'scenario-chores' &&
+              'choresRemaining' in state
+            )
+              return `${name} completed a chore. ${state.choresRemaining} remaining.`;
+            if (state.scenarioId === 'the-party') {
+              if (action.objectId === 'scenario-music')
+                return `${name} turned the music ${state.musicPlaying ? 'on' : 'off'}.`;
+              return `${name} ${action.objectId === 'scenario-supplies' ? 'prepared' : 'enjoyed'} refreshments. ${state.refreshments} servings ready.`;
+            }
+            if (state.scenarioId === 'the-cabin') {
+              if (action.objectId === 'scenario-heater')
+                return `${name} turned the heating ${state.heating ? 'on' : 'off'}. Fuel: ${state.fuel}.`;
+              return `${name} replenished fuel. ${state.fuelSupply} in reserve.`;
+            }
+            if (state.scenarioId === 'the-spaceship')
+              return action.objectId === 'scenario-console'
+                ? `${name} advanced the mission to stage ${state.missionStage} of 3.`
+                : `${name} replenished energy. Reserve: ${state.energy}.`;
+            if (
+              state.scenarioId === 'the-roommates' &&
+              action.objectId === 'scenario-turn'
+            ) {
+              if (state.turnAgentId === event.payload.agentId)
+                return `${name} took the shared-space turn.`;
+              if (state.waitingAgentIds.includes(event.payload.agentId))
+                return `${name} requested the shared-space turn.`;
+              return `${name} updated the shared-space turn.`;
+            }
+          }
           if (
             event.payload.environment?.lighting === 'normal' &&
             event.payload.objectEffect === 'restore-power'

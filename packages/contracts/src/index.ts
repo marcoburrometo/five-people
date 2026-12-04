@@ -459,6 +459,16 @@ export const RoomThemeSchema = z.enum([
 ]);
 export type RoomTheme = z.infer<typeof RoomThemeSchema>;
 
+export const ScenarioIdSchema = z.enum([
+  'the-open-office',
+  'the-family',
+  'the-party',
+  'the-cabin',
+  'the-spaceship',
+  'the-roommates',
+]);
+export type ScenarioId = z.infer<typeof ScenarioIdSchema>;
+
 export const OfficeSetupSchema = z
   .object({
     premise: z.string().trim().min(1).max(500),
@@ -655,6 +665,55 @@ export const EnvironmentSchema = z
   })
   .strict();
 
+export const ScenarioStateSchema = z.discriminatedUnion('scenarioId', [
+  z
+    .object({
+      scenarioId: z.literal('the-family'),
+      choresRemaining: z.number().int().min(0).max(3),
+    })
+    .strict(),
+  z
+    .object({
+      scenarioId: z.literal('the-party'),
+      refreshments: z.number().int().min(0).max(5),
+      musicPlaying: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      scenarioId: z.literal('the-cabin'),
+      fuel: z.number().int().min(0).max(3),
+      fuelSupply: z.number().int().min(0).max(2),
+      heating: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      scenarioId: z.literal('the-spaceship'),
+      energy: z.number().int().min(0).max(3),
+      missionStage: z.number().int().min(0).max(3),
+    })
+    .strict(),
+  z
+    .object({
+      scenarioId: z.literal('the-roommates'),
+      choresRemaining: z.number().int().min(0).max(3),
+      turnAgentId: AgentIdSchema.nullable(),
+      turnStartedSequence: z.number().int().nonnegative().nullable(),
+      waitingAgentIds: z.array(AgentIdSchema).max(4),
+    })
+    .strict()
+    .refine(
+      (state) =>
+        (state.turnAgentId === null) === (state.turnStartedSequence === null) &&
+        new Set(state.waitingAgentIds).size === state.waitingAgentIds.length &&
+        !state.waitingAgentIds.includes(state.turnAgentId ?? '') &&
+        (state.turnAgentId !== null || state.waitingAgentIds.length === 0),
+      'Invalid shared-space turn',
+    ),
+]);
+export type ScenarioState = z.infer<typeof ScenarioStateSchema>;
+
 export const SceneChangeSchema = z.discriminatedUnion('type', [
   z
     .object({
@@ -721,6 +780,7 @@ export const WorldStateSchema = z
     agents: z.array(AgentStateSchema).length(5),
     objects: z.array(MapObjectSchema),
     environment: EnvironmentSchema.optional(),
+    scenarioState: ScenarioStateSchema.optional(),
   })
   .strict()
   .superRefine((world, context) => {
@@ -730,6 +790,22 @@ export const WorldStateSchema = z
         code: 'custom',
         message: 'Agent IDs must be unique',
         path: ['agents'],
+      });
+    }
+    if (
+      world.scenarioState?.scenarioId === 'the-roommates' &&
+      ((world.scenarioState.turnAgentId !== null &&
+        !agentIds.includes(world.scenarioState.turnAgentId)) ||
+        world.scenarioState.waitingAgentIds.some(
+          (id) => !agentIds.includes(id),
+        ) ||
+        (world.scenarioState.turnStartedSequence !== null &&
+          world.scenarioState.turnStartedSequence > world.sequence))
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Shared-space turn must belong to an agent',
+        path: ['scenarioState', 'turnAgentId'],
       });
     }
 
@@ -808,6 +884,7 @@ export const PublicSnapshotSchema = z
     agents: z.array(PublicAgentSnapshotSchema).length(5),
     objects: z.array(MapObjectSchema),
     environment: EnvironmentSchema.optional(),
+    scenarioState: ScenarioStateSchema.optional(),
   })
   .strict()
   .superRefine((snapshot, context) => {
@@ -817,6 +894,22 @@ export const PublicSnapshotSchema = z
         code: 'custom',
         message: 'Agent IDs must be unique',
         path: ['agents'],
+      });
+    }
+    if (
+      snapshot.scenarioState?.scenarioId === 'the-roommates' &&
+      ((snapshot.scenarioState.turnAgentId !== null &&
+        !agentIds.includes(snapshot.scenarioState.turnAgentId)) ||
+        snapshot.scenarioState.waitingAgentIds.some(
+          (id) => !agentIds.includes(id),
+        ) ||
+        (snapshot.scenarioState.turnStartedSequence !== null &&
+          snapshot.scenarioState.turnStartedSequence > snapshot.sequence))
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Shared-space turn must belong to an agent',
+        path: ['scenarioState', 'turnAgentId'],
       });
     }
 
@@ -1356,6 +1449,7 @@ export const RootEpisodeRestartRequestSchema = z
     idempotencyKey: z.uuid(),
     expectedEpisodeId: z.string().min(1).max(128),
     text: RootInterventionRequestSchema.shape.text.optional(),
+    scenarioId: ScenarioIdSchema.optional(),
   })
   .strict();
 export type RootEpisodeRestartRequest = z.infer<
@@ -1412,13 +1506,16 @@ export const WorldEventSchema = z.discriminatedUnion('type', [
         recordMemories: z.literal(true).optional(),
         memoryVersion: z.literal(1).optional(),
         environment: EnvironmentSchema.optional(),
+        scenarioState: ScenarioStateSchema.optional(),
         objectEffect: z.enum(objectEffects).optional(),
         characterUpdates: characterUpdates(CharacterUpdateSchema).optional(),
       })
       .strict()
       .refine(
         (payload) =>
-          (!payload.environment && !payload.objectEffect) ||
+          (!payload.environment &&
+            !payload.objectEffect &&
+            !payload.scenarioState) ||
           payload.action.type === 'USE_OBJECT',
         'Only object use can record object effects',
       ),
@@ -1526,6 +1623,7 @@ export const PublicWorldEventSchema = z.discriminatedUnion('type', [
         agentId: AgentIdSchema,
         action: PublicAgentActionSchema,
         environment: EnvironmentSchema.optional(),
+        scenarioState: ScenarioStateSchema.optional(),
         objectEffect: z.enum(objectEffects).optional(),
         characterUpdates: characterUpdates(
           PublicCharacterUpdateSchema,
@@ -1534,7 +1632,9 @@ export const PublicWorldEventSchema = z.discriminatedUnion('type', [
       .strict()
       .refine(
         (payload) =>
-          (!payload.environment && !payload.objectEffect) ||
+          (!payload.environment &&
+            !payload.objectEffect &&
+            !payload.scenarioState) ||
           payload.action.type === 'USE_OBJECT',
         'Only object use can record object effects',
       ),
@@ -1646,6 +1746,9 @@ export function toPublicSnapshot(
     objects: validatedWorld.objects,
     ...(validatedWorld.environment
       ? { environment: validatedWorld.environment }
+      : {}),
+    ...(validatedWorld.scenarioState
+      ? { scenarioState: validatedWorld.scenarioState }
       : {}),
   });
 }
@@ -1761,14 +1864,21 @@ export function toPublicWorldEvent(event: WorldEvent): PublicWorldEvent {
     });
   }
   if (validatedEvent.type === 'action.applied') {
-    const { agentId, action, characterUpdates, environment, objectEffect } =
-      validatedEvent.payload;
+    const {
+      agentId,
+      action,
+      characterUpdates,
+      environment,
+      objectEffect,
+      scenarioState,
+    } = validatedEvent.payload;
     return PublicWorldEventSchema.parse({
       ...validatedEvent,
       payload: {
         agentId,
         action,
         ...(environment ? { environment } : {}),
+        ...(scenarioState ? { scenarioState } : {}),
         ...(objectEffect ? { objectEffect } : {}),
         ...(characterUpdates
           ? {
@@ -1807,6 +1917,7 @@ export const RootInitialSetupSchema = z
     suggestion: StoredSuggestionTextSchema.nullable(),
     publishedPremise: PublicPremiseTextSchema.nullable().optional(),
     reviewedProfiles: ReviewedCastProfilesSchema.nullable().optional(),
+    setupFallback: z.boolean().optional(),
     agents: z
       .array(
         AgentPrivateStateSchema.pick({

@@ -12,6 +12,8 @@ import {
   MapObjectKindSchema,
   type ObjectEffect,
   objectAffordance,
+  type ScenarioState,
+  ScenarioStateSchema,
   type SceneChange,
   SceneChangeSchema,
   SocialInteractionSchema,
@@ -21,6 +23,7 @@ import {
   WorldEventSchema,
 } from '@five-people/contracts';
 import { advanceCharacterDynamics } from './character-dynamics.ts';
+import { useScenarioObject } from './scenario-mechanics.ts';
 
 export type AgentStatus =
   | 'idle'
@@ -60,6 +63,7 @@ export interface SimulationWorld {
   agents: SimulationAgent[];
   objects: SimulationObject[];
   environment?: Environment | undefined;
+  scenarioState?: ScenarioState | undefined;
 }
 
 export type SimulationAction =
@@ -112,6 +116,7 @@ export interface ActionAppliedEvent {
       | { agentId: string; dynamics: CharacterDynamics }[]
       | undefined;
     environment?: Environment | undefined;
+    scenarioState?: ScenarioState | undefined;
     objectEffect?: ObjectEffect | undefined;
   };
 }
@@ -254,6 +259,8 @@ export function applySceneChange(
     case 'remove-object':
       if (!world.objects.some((object) => object.id === parsed.objectId))
         throw new Error('Object does not exist');
+      if (world.scenarioState && parsed.objectId.startsWith('scenario-'))
+        throw new Error('Scenario objects cannot be removed');
       if (
         world.agents.some((agent) => {
           const object = world.objects.find(
@@ -518,17 +525,8 @@ function isInsideMap(position: Position, world: SimulationWorld) {
 function isValidWorld(value: unknown): value is SimulationWorld {
   if (
     !isRecord(value) ||
-    !(
-      hasKeys(value, [
-        'version',
-        'episodeId',
-        'sequence',
-        'updatedAt',
-        'map',
-        'agents',
-        'objects',
-      ]) ||
-      hasKeys(value, [
+    !Object.keys(value).every((key) =>
+      [
         'version',
         'episodeId',
         'sequence',
@@ -537,7 +535,8 @@ function isValidWorld(value: unknown): value is SimulationWorld {
         'agents',
         'objects',
         'environment',
-      ])
+        'scenarioState',
+      ].includes(key),
     ) ||
     value.version !== 1 ||
     !isRecord(value.map) ||
@@ -562,6 +561,8 @@ function isValidWorld(value: unknown): value is SimulationWorld {
     !Array.isArray(world.agents) ||
     world.agents.length !== 5 ||
     !Array.isArray(world.objects) ||
+    (world.scenarioState !== undefined &&
+      !ScenarioStateSchema.safeParse(world.scenarioState).success) ||
     (world.environment !== undefined &&
       (!EnvironmentSchema.safeParse(world.environment).success ||
         (world.environment.fire !== null &&
@@ -606,6 +607,15 @@ function isValidWorld(value: unknown): value is SimulationWorld {
     }
     agentIds.add(agent.id);
   }
+  if (
+    world.scenarioState?.scenarioId === 'the-roommates' &&
+    ((world.scenarioState.turnAgentId !== null &&
+      !agentIds.has(world.scenarioState.turnAgentId)) ||
+      world.scenarioState.waitingAgentIds.some((id) => !agentIds.has(id)) ||
+      (world.scenarioState.turnStartedSequence !== null &&
+        world.scenarioState.turnStartedSequence > world.sequence))
+  )
+    return false;
 
   const objectIds = new Set<string>();
   for (const object of world.objects) {
@@ -909,6 +919,17 @@ export function reduceWorld(
     action.type === 'USE_OBJECT'
       ? world.objects.find((object) => object.id === action.objectId)
       : undefined;
+  const scenarioResult =
+    applyObjectEffects && world.scenarioState && usedObject
+      ? useScenarioObject(
+          world.scenarioState,
+          usedObject.id,
+          actor.id,
+          world.sequence + 1,
+        )
+      : undefined;
+  if (scenarioResult && 'reason' in scenarioResult)
+    return { ok: false, state: world, reason: scenarioResult.reason };
   let effect =
     usedObject && applyObjectEffects
       ? objectAffordance(usedObject.kind).effect
@@ -1003,6 +1024,9 @@ export function reduceWorld(
       ...(updatedEnvironment !== world.environment && updatedEnvironment
         ? { environment: updatedEnvironment }
         : {}),
+      ...(scenarioResult && 'state' in scenarioResult
+        ? { scenarioState: scenarioResult.state }
+        : {}),
       ...(recordMemories ? { recordMemories: true as const } : {}),
       ...(recordMemories ? { memoryVersion: 1 } : {}),
       ...(characterUpdates ? { characterUpdates } : {}),
@@ -1030,6 +1054,9 @@ export function reduceWorld(
       updatedAt: event.occurredAt,
       agents,
       ...(updatedEnvironment ? { environment: updatedEnvironment } : {}),
+      ...(scenarioResult && 'state' in scenarioResult
+        ? { scenarioState: scenarioResult.state }
+        : {}),
     },
     event,
   };
@@ -1379,6 +1406,7 @@ export function replayWorldEvents(
           'memoryVersion',
           'characterUpdates',
           'environment',
+          'scenarioState',
           'objectEffect',
         ].includes(key),
       ) ||
@@ -1446,6 +1474,11 @@ export function replayWorldEvents(
             ...result.state,
             environment: EnvironmentSchema.parse(event.payload.environment),
           };
+    if (event.payload.scenarioState !== undefined)
+      recordedState = {
+        ...recordedState,
+        scenarioState: ScenarioStateSchema.parse(event.payload.scenarioState),
+      };
     const replayedAction = result.event.payload.action;
     if (
       event.payload.objectEffect === undefined &&

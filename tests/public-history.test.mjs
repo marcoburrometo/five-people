@@ -36,6 +36,7 @@ const event = (
 
 test('scene context and history consume every compound change and recorded object repairs', () => {
   const context = new LiveSceneContext({
+    agents: [],
     objects: [],
     environment: {
       weather: 'clear',
@@ -77,6 +78,34 @@ test('scene context and history consume every compound change and recorded objec
     describePublicEvent(repair, new Map([['mara', 'Mara']])),
     /Mara restored the power/,
   );
+});
+
+test('roommate turn requests are described and projected without implying a takeover', () => {
+  const state = {
+    scenarioId: 'the-roommates',
+    choresRemaining: 3,
+    turnAgentId: 'mara',
+    turnStartedSequence: 1,
+    waitingAgentIds: ['bea'],
+  };
+  const context = new LiveSceneContext({
+    agents: [
+      { id: 'mara', name: 'Mara' },
+      { id: 'bea', name: 'Bea' },
+    ],
+    objects: [],
+    scenarioState: state,
+  });
+  const request = event(2, 'action.applied', {
+    agentId: 'bea',
+    action: { type: 'USE_OBJECT', objectId: 'scenario-turn' },
+    scenarioState: state,
+  });
+  assert.match(
+    describePublicEvent(request, new Map([['bea', 'Bea']])),
+    /requested/,
+  );
+  assert.ok(context.view().conditions.includes('Waiting: Bea'));
 });
 
 test('history timestamps show precise UTC time across date and offset boundaries', () => {
@@ -269,6 +298,7 @@ test('recap keeps recent public developments and interactions, excluding routine
 
 test('scene context restores conditions from the snapshot and follows public events', () => {
   const scene = new LiveSceneContext({
+    agents: [],
     objects: [],
     environment: {
       fire: { x: 2, y: 1 },
@@ -346,7 +376,10 @@ test('scene context restores conditions from the snapshot and follows public eve
     true,
   );
   assert.deepEqual(scene.view().conditions, ['No active scene effects']);
-  assert.equal(new LiveSceneContext({ objects: [] }).view().dialogue, null);
+  assert.equal(
+    new LiveSceneContext({ agents: [], objects: [] }).view().dialogue,
+    null,
+  );
 });
 
 test('cast conditions update from ordered public actions and hidden events', () => {

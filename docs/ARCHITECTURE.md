@@ -59,23 +59,35 @@ reconstructs the scene from that checkpoint; it never exposes private state or
 calls a model. See [ADR 0022](adr/0022-current-episode-replay.md).
 
 A local live-room API runs a fenced worker and a cursor-based WebSocket
-gateway against a dedicated Firestore emulator. UTC-day episodes currently
-select the sole authored office scenario. The gateway reads committed public
+gateway against a dedicated Firestore emulator. UTC-day episodes select one
+of six scenarios using a day-keyed uniform sampler. A separate fenced
+initialization lease coordinates generation before viewer gating; the episode
+metadata, fallback indicator, initial checkpoint and public snapshot commit
+atomically. Requests report preparation until the checkpoint exists. The gateway reads committed public
 events; reconnecting clients resume by sequence or reload a snapshot after an
 episode change. A gateway shares paginated event reads across its connected
 clients, including clients catching up from different cursors; this does not
 provide multi-replica presence or remove the need for production load testing.
 See [ADR 0004](adr/0004-local-live-room.md).
 
-Administrative restarts can generate a private story setup from the optional
-initial suggestion. The validated initial world and fallback indicator are
-persisted with the restart; recovery and replay use the stored checkpoint.
-The generated story selects a bounded room theme and a seeded furniture layout;
-repeating a theme changes the previous arrangement. See
+Daily initialization and administrative restarts generate a private story
+and cast through the injected setup provider. A selected scenario constrains
+the prompt, while the optional suggestion remains untrusted. Invalid or
+unavailable generation uses the same scenario's authored fallback and records
+that fact for administrators. Structural validation cannot guarantee semantic
+coherence. Restarts without an explicit scenario retain the existing automatic
+room-theme behavior. Recovery and replay use the stored checkpoint without
+calling the provider. See [ADR 0043](adr/0043-scenario-catalogue.md) and
 [ADR 0041](adr/0041-restart-room-themes.md).
 Root and admin users can inspect the initial suggestion and setup through a
 separately authenticated endpoint. Public projections omit the generated
 private setup. See [ADR 0036](adr/0036-generated-office-restarts.md).
+
+Scenario objects apply bounded rules in the world reducer. Their resulting
+public scenario state is recorded on `action.applied` and replayed rather than
+recomputed by clients. Required objects cannot be removed by scene changes.
+Roommates' shared-space turn supports a queue, voluntary handoff and takeover
+after five recorded events so a stalled owner cannot block it indefinitely.
 
 A root can pause or resume the worker via a persisted local control. Lease
 revisions fence decisions already in flight; reads and the queue remain

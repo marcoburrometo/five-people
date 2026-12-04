@@ -7,6 +7,8 @@ import {
   RootDiagnosticsSchema,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
+  type ScenarioId,
+  ScenarioIdSchema,
   SimulationControlSchema,
 } from '@five-people/contracts';
 import { readCastReview, renderCastReview } from './cast-review.js';
@@ -89,6 +91,9 @@ export function initializeAccountUi() {
   const rootStatus = requiredElement<HTMLElement>('root-status');
   const restartForm = requiredElement<HTMLFormElement>('root-restart-form');
   const restartText = requiredElement<HTMLInputElement>('root-restart-text');
+  const restartScenario = requiredElement<HTMLSelectElement>(
+    'root-restart-scenario',
+  );
   const restartStatus = requiredElement<HTMLElement>('root-restart-status');
   const initialSetup =
     requiredElement<HTMLDetailsElement>('root-initial-setup');
@@ -148,6 +153,7 @@ export function initializeAccountUi() {
     | {
         expectedEpisodeId: string;
         text?: string;
+        scenarioId?: ScenarioId;
         idempotencyKey: string;
       }
     | undefined;
@@ -210,7 +216,9 @@ export function initializeAccountUi() {
           ? 'Showing the currently published profiles.'
           : 'Review each profile before publishing. Histories may need to be written or generated.';
       }
-      initialSetupStatus.textContent = 'Initial setup loaded.';
+      initialSetupStatus.textContent = data.setupFallback
+        ? 'Story generation was unavailable or invalid; this episode uses the scenario’s authored fallback.'
+        : 'Initial setup loaded.';
     } catch {
       if (
         revision !== currentRevision ||
@@ -738,10 +746,24 @@ export function initializeAccountUi() {
       return;
     }
     const text = restartText.value.trim();
-    if (!pendingRestart || pendingRestart.text !== (text || undefined)) {
+    const scenario = restartScenario.value
+      ? ScenarioIdSchema.safeParse(restartScenario.value)
+      : undefined;
+    if (scenario && !scenario.success) {
+      restartStatus.textContent = 'Choose a supported scenario and try again.';
+      return;
+    }
+    const scenarioId = scenario?.data;
+    if (
+      !pendingRestart ||
+      pendingRestart.text !== (text || undefined) ||
+      pendingRestart.scenarioId !== scenarioId ||
+      pendingRestart.expectedEpisodeId !== expectedEpisodeId
+    ) {
       pendingRestart = {
         expectedEpisodeId,
         ...(text ? { text } : {}),
+        ...(scenarioId ? { scenarioId } : {}),
         idempotencyKey: crypto.randomUUID(),
       };
     }
@@ -799,7 +821,7 @@ export function initializeAccountUi() {
           result !== null &&
           'setupFallback' in result &&
           result.setupFallback === true
-            ? 'New episode started with the existing office setup: story generation was unavailable or invalid. Review the initial setup to publish its plot.'
+            ? 'New episode started with an authored fallback: story generation was unavailable or invalid. Review the initial setup to publish its plot.'
             : 'New episode started. Review the initial setup to publish its plot.';
         if (initialSetup.open) void loadInitialSetup();
       } catch (error) {

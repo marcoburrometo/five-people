@@ -83,6 +83,7 @@ test(
     try {
       const { port } = await server.listen(0, '127.0.0.1');
       const base = `http://127.0.0.1:${port}`;
+      await waitFor(async () => (await fetch(`${base}/api/room`)).ok);
       const call = (path, body, token = 'admin') =>
         fetch(`${base}${path}`, {
           method: 'POST',
@@ -429,6 +430,7 @@ test(
         deniedSocket.once('error', reject);
       });
       assert.equal(rejectedStatus, 401);
+      await waitFor(async () => (await fetch(`${base}/api/room`)).ok);
       const roomResponse = await fetch(`${base}/api/room`, {
         headers: { Origin: origin },
       });
@@ -553,6 +555,9 @@ test(
     let socket;
     try {
       const { port } = await server.listen(0, '127.0.0.1');
+      await waitFor(
+        async () => (await fetch(`http://127.0.0.1:${port}/api/room`)).ok,
+      );
       const room = await (
         await fetch(`http://127.0.0.1:${port}/api/room`)
       ).json();
