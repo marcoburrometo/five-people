@@ -510,6 +510,27 @@ test('LIVE_TICK_MS overrides the tick interval and invalid values fail closed', 
   }
 });
 
+test('LIVE_IDLE_TICK_MS configures the no-viewer interval and invalid values fail closed', () => {
+  const silent = () =>
+    createLiveDiagnostics({ info: () => {}, error: () => {} });
+  assert.equal(createLiveProvider({}, fetch, silent()).idleTickMs, 600_000);
+  assert.equal(
+    createLiveProvider({ LIVE_IDLE_TICK_MS: '0' }, fetch, silent()).idleTickMs,
+    0,
+  );
+  assert.equal(
+    createLiveProvider({ LIVE_IDLE_TICK_MS: ' 300000 ' }, fetch, silent())
+      .idleTickMs,
+    300_000,
+  );
+  for (const value of ['-1', '999', '1.5', 'soon', '86400001']) {
+    assert.throws(
+      () => createLiveProvider({ LIVE_IDLE_TICK_MS: value }, fetch, silent()),
+      /LIVE_IDLE_TICK_MS/,
+    );
+  }
+});
+
 test('Gemini sends only selected context and uses recent memories in successive decisions', async () => {
   const requests = [];
   const settings = createLiveProvider(env, async (url, init) => {

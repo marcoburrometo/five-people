@@ -115,6 +115,8 @@ export class LiveRoom {
   private viewersSynchronized = false;
   private viewersRevision = 0;
   private pendingDepartures = 0;
+  private readonly idleTickMs: number;
+  private lastProgressAt: number;
   private readonly directorProvider: DirectorProvider | undefined;
   private directorInFlight = false;
   private suggestionPlanning = false;
@@ -145,6 +147,7 @@ export class LiveRoom {
       simulationControls?: boolean;
       requireViewers?: boolean;
       sharedPresence?: boolean;
+      idleTickMs?: number;
       directorProvider?: DirectorProvider;
       suggestionAssessor?: SuggestionAssessor;
       suggestionPlanner?: SuggestionPlanner;
@@ -181,6 +184,10 @@ export class LiveRoom {
     this.sharedPresence = options?.sharedPresence === true;
     if (this.sharedPresence && !this.requireViewers)
       throw new TypeError('Shared presence requires viewer gating');
+    this.idleTickMs = options?.idleTickMs ?? 0;
+    if (!Number.isSafeInteger(this.idleTickMs) || this.idleTickMs < 0)
+      throw new TypeError('idleTickMs must be a non-negative integer');
+    this.lastProgressAt = clock.now().getTime();
     this.directorProvider = options?.directorProvider;
     this.suggestionAssessor = options?.suggestionAssessor;
     this.suggestionPlanner = options?.suggestionPlanner;
@@ -673,6 +680,7 @@ export class LiveRoom {
       if (!present) {
         this.pendingDepartures += 1;
         this.lease = undefined;
+        this.lastProgressAt = this.clock.now().getTime();
       }
     }
     return this.exclusive(() => this.synchronizeViewers());
@@ -772,14 +780,33 @@ export class LiveRoom {
     return pool[draw(pool.length)];
   }
 
+  private viewerGateBlocks(idle: boolean): boolean {
+    return (
+      this.requireViewers &&
+      !idle &&
+      (!this.viewersPresent || !this.viewersSynchronized)
+    );
+  }
+
   private async runTick(): Promise<void> {
     let agentId: string | undefined;
     try {
       await this.ensureDailyEpisode();
+      let idle = false;
       const prepared = await this.exclusive(async () => {
         if (this.requireViewers) {
           await this.synchronizeViewers();
-          if (!this.viewersPresent || !this.viewersSynchronized) return;
+          if (!this.viewersPresent || !this.viewersSynchronized) {
+            // With nobody watching, advance one iteration per idle interval.
+            idle =
+              this.idleTickMs > 0 &&
+              !this.viewersPresent &&
+              this.viewersSynchronized &&
+              this.clock.now().getTime() - this.lastProgressAt >=
+                this.idleTickMs;
+            if (!idle) return;
+          }
+          this.lastProgressAt = this.clock.now().getTime();
         }
         const viewerRevision = this.viewersRevision;
         if (
@@ -964,8 +991,7 @@ export class LiveRoom {
       if (
         this.lease?.fencingToken !== fencingToken ||
         this.stopping ||
-        (this.requireViewers &&
-          (!this.viewersPresent || !this.viewersSynchronized))
+        this.viewerGateBlocks(idle)
       )
         return;
       let decision = await decideAgentAction(world, selectedId, {
@@ -985,8 +1011,7 @@ export class LiveRoom {
       if (
         this.stopping ||
         this.lease?.fencingToken !== fencingToken ||
-        (this.requireViewers &&
-          (!this.viewersPresent || !this.viewersSynchronized)) ||
+        this.viewerGateBlocks(idle) ||
         (this.simulationControls &&
           !(await this.repository.simulationControl()).running)
       )

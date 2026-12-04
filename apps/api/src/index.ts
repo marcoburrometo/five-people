@@ -82,6 +82,7 @@ const repository = new FirestoreSimulationRepository(firestore, {
   enforceCurrentEpisode: true,
   requireViewers: true,
   sharedPresence: splitGateway,
+  idleSimulation: settings.idleTickMs > 0,
 });
 const rootDiagnostics = createRootDiagnostics({ now: () => new Date() });
 const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
