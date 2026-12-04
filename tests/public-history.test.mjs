@@ -94,6 +94,33 @@ test('cow scene changes are visible in history and scene conditions', () => {
   assert.match(describePublicEvent(arrived, new Map()), /cow appeared/);
 });
 
+test('new and generic animals are described accurately in history and scene conditions', () => {
+  const context = new LiveSceneContext({ agents: [], objects: [] });
+  for (const [index, kind] of [
+    'elephant',
+    'animal',
+    'sheep',
+    'sheep',
+  ].entries()) {
+    const arrived = event(index + 1, 'world.context_changed', {
+      change: {
+        type: 'add-object',
+        object: { id: `${kind}-${index}`, kind, position: { x: index, y: 1 } },
+      },
+      characterUpdates: [],
+    });
+    context.add(arrived, true);
+    if (kind === 'elephant' || kind === 'animal')
+      assert.equal(
+        describePublicEvent(arrived, new Map()),
+        `An ${kind} appeared in the room.`,
+      );
+  }
+  assert.ok(context.view().conditions.includes('Elephant present'));
+  assert.ok(context.view().conditions.includes('Animal present'));
+  assert.ok(context.view().conditions.includes('2 sheep present'));
+});
+
 test('roommate turn requests are described and projected without implying a takeover', () => {
   const state = {
     scenarioId: 'the-roommates',

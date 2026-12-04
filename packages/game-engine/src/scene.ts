@@ -401,6 +401,115 @@ export class RoomScene extends Phaser.Scene {
         draw(ROOM_COLORS.ink, 11, -9, 2, 2);
         draw(0xd79c9c, 10, -4, 6, 4);
         break;
+      case 'horse':
+      case 'sheep':
+      case 'pig':
+      case 'goat':
+      case 'fox':
+      case 'elephant':
+      case 'lion':
+      case 'tiger':
+      case 'bear':
+      case 'monkey':
+      case 'deer':
+      case 'animal': {
+        const coat = {
+          horse: 0x9b6849,
+          sheep: 0xe9e3d3,
+          pig: 0xe8a9a8,
+          goat: 0xb9a68b,
+          fox: 0xd87e3f,
+          elephant: 0x9aa8a6,
+          lion: 0xd5a754,
+          tiger: 0xe19748,
+          bear: 0x80563c,
+          monkey: 0x9b714d,
+          deer: 0xbb8b5a,
+          animal: 0xa2a58a,
+        }[object.kind];
+        draw(ROOM_COLORS.ink, -13, -7, 23, 18);
+        draw(coat, -11, -9, 19, 16);
+        draw(coat, 6, -11, 9, 12);
+        draw(ROOM_COLORS.ink, -9, 7, 4, 5);
+        draw(ROOM_COLORS.ink, 5, 7, 4, 5);
+        draw(ROOM_COLORS.ink, 11, -8, 2, 2);
+        if (object.kind === 'elephant') {
+          draw(coat, 12, -3, 4, 10);
+          draw(0x7d8d8a, 4, -10, 5, 8);
+        } else if (object.kind === 'sheep') {
+          draw(0xfaf5e9, -10, -11, 6, 5);
+          draw(0xfaf5e9, -3, -12, 7, 6);
+        } else if (object.kind === 'pig') {
+          draw(0xc87e80, 11, -3, 5, 4);
+        } else if (object.kind === 'goat' || object.kind === 'deer') {
+          draw(0xe4d0a6, 6, -15, 2, 5);
+          draw(0xe4d0a6, 12, -15, 2, 5);
+          if (object.kind === 'deer') {
+            draw(0xe4d0a6, 4, -15, 4, 2);
+            draw(0xe4d0a6, 12, -15, 4, 2);
+          }
+        } else if (object.kind === 'tiger') {
+          draw(ROOM_COLORS.ink, -7, -8, 2, 11);
+          draw(ROOM_COLORS.ink, -1, -8, 2, 11);
+          draw(ROOM_COLORS.ink, 4, -7, 2, 9);
+        } else if (object.kind === 'lion') {
+          draw(0x9e6d37, 4, -12, 4, 13);
+        } else if (object.kind === 'fox') {
+          draw(coat, -15, -12, 5, 9);
+          draw(0xf1dfc4, -15, -13, 4, 3);
+          draw(coat, 7, -14, 3, 4);
+        } else if (object.kind === 'horse') {
+          draw(0x513b33, 5, -12, 3, 10);
+          draw(0x513b33, -14, -8, 3, 9);
+        } else if (object.kind === 'bear') {
+          draw(coat, 6, -14, 4, 4);
+          draw(coat, 12, -14, 4, 4);
+        } else if (object.kind === 'monkey') {
+          draw(0xe3bd8f, 9, -5, 6, 4);
+          draw(coat, -15, -13, 3, 12);
+        } else {
+          draw(coat, 7, -14, 3, 4);
+        }
+        break;
+      }
+      case 'chicken':
+      case 'duck':
+      case 'penguin': {
+        const body =
+          object.kind === 'chicken'
+            ? 0xeee7d7
+            : object.kind === 'duck'
+              ? 0xd9d3a9
+              : 0x414d5a;
+        draw(ROOM_COLORS.ink, -9, -7, 17, 18);
+        draw(body, -7, -8, 14, 16);
+        draw(body, 3, -12, 8, 8);
+        draw(0xe7ad53, 9, -6, 6, 3);
+        draw(ROOM_COLORS.ink, 7, -10, 2, 2);
+        draw(0xe7ad53, -5, 8, 3, 4);
+        draw(0xe7ad53, 3, 8, 3, 4);
+        if (object.kind === 'penguin') draw(0xf1e8d5, -3, -4, 7, 10);
+        if (object.kind === 'chicken') draw(0xc95c4e, 3, -15, 5, 4);
+        break;
+      }
+      case 'turtle':
+        draw(ROOM_COLORS.ink, -11, -5, 20, 13);
+        draw(0x5c8060, -9, -7, 16, 11);
+        draw(0x97ad73, -6, -5, 10, 6);
+        draw(0x739369, 7, -4, 6, 6);
+        draw(ROOM_COLORS.ink, 11, -3, 2, 2);
+        draw(0x739369, -8, 6, 4, 4);
+        draw(0x739369, 4, 6, 4, 4);
+        break;
+      case 'frog':
+        draw(ROOM_COLORS.ink, -10, -5, 20, 13);
+        draw(0x75a862, -8, -7, 16, 13);
+        draw(0x75a862, -8, -10, 5, 5);
+        draw(0x75a862, 3, -10, 5, 5);
+        draw(ROOM_COLORS.ink, -6, -8, 2, 2);
+        draw(ROOM_COLORS.ink, 5, -8, 2, 2);
+        draw(0xc6d991, -4, 1, 8, 3);
+        break;
       case 'child':
         draw(ROOM_COLORS.ink, -6, -12, 12, 24);
         draw(0xf0b58c, -5, -9, 10, 8);

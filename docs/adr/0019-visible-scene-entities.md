@@ -43,10 +43,25 @@ their identity, so old generic objects are not silently reclassified.
 
 ## Consequences
 
-The catalog is intentionally finite. Unsupported kinds, autonomous supporting
-characters, animal behavior and arbitrary generated art are not implemented.
+The catalog is intentionally finite. Autonomous supporting characters, animal
+behavior and arbitrary generated art are not implemented.
 An accepted entity is a public consequence of a suggestion and may indirectly
 reveal a private initial restart suggestion.
+
+## Expanded animals and generic fallback
+
+The animal catalog includes additional recognizable passive species. When an
+animal species has no dedicated kind, the planner may represent its presence
+with the generic `animal` kind. This is an intentionally approximate visual
+fallback: the public snapshot and history say only "animal", not the requested
+species, and do not copy arbitrary suggestion text into the world. The
+fallback does not support animal behavior or imply that a species-specific
+action occurred. Species-specific removal cannot safely identify a generic
+animal and must not remove one merely on that basis. The deterministic fake
+provider recognizes an explicit vocabulary; it does not guess whether an
+arbitrary unknown word is an animal. Existing `other` objects retain their
+original meaning. All animal kinds remain passive, occupy a tile, cannot be
+used as objects and replay solely from recorded events.
 
 ## Episode limit and controlled spontaneity
 

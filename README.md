@@ -39,6 +39,9 @@ The intended experience is a single public room, available 24/7, where everyone 
 The web interface uses original top-down 2D pixel art inspired by classic retro RPGs, with no copied game assets.
 
 - Characters walk, talk, interact with objects and each other, express emotions, and pursue their own goals. Recorded gestures range from greetings and affection to brief, non-graphic conflict; they do not cause injuries or damage.
+- Suggestions can add passive animals to the scene. Familiar species have
+  their own pixel art; other species may appear as a generic animal without
+  a species label or independent behavior.
 - Speaker-labelled subtitles below the enlarged scene communicate dialogue
   alongside temporary speech panels anchored to the speaking character.
   Names sit below each character; hover or tap for their public recap.

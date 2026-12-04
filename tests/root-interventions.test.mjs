@@ -25,7 +25,10 @@ import {
   createFakeSuggestionAssessor,
   createSuggestionAssessor,
 } from '../apps/api/src/suggestion-assessment.ts';
-import { preflightSuggestionPlan } from '../apps/api/src/suggestion-execution.ts';
+import {
+  hasAmbiguousAnimalRemoval,
+  preflightSuggestionPlan,
+} from '../apps/api/src/suggestion-execution.ts';
 import {
   createFakeSuggestionPlanner,
   createSuggestionPlanner,
@@ -167,6 +170,61 @@ test('model plans require a complete, schema-valid and independently assessed pr
   const context = JSON.parse(calls[0][1].content);
   assert.ok(context.agents.every((agent) => !('private' in agent)));
   assert.doesNotMatch(JSON.stringify(context), /memories|secrets|credentials/);
+});
+
+test('model planner supports a generic animal without exposing its species in the plan', async () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('animal-provider', '2035-05-01T00:00:00.000Z'),
+  );
+  const calls = [];
+  const outputs = [
+    {
+      outcome: 'plan',
+      steps: [
+        {
+          type: 'scene',
+          changes: [
+            {
+              type: 'add-object',
+              object: {
+                id: 'animal-1',
+                kind: 'animal',
+                position: { x: 0, y: 0 },
+              },
+            },
+          ],
+        },
+      ],
+    },
+    { related: true },
+  ];
+  const planner = createSuggestionPlanner({
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+    budget: new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 16000,
+      maxOutputTokens: 1024,
+    }),
+    timeoutMs: 2000,
+    async request(messages) {
+      calls.push(messages);
+      return {
+        output: outputs.shift(),
+        usage: { inputTokens: 10, outputTokens: 10 },
+      };
+    },
+  });
+  const result = await planner(
+    { sequence: 1, source: 'root', text: 'A giraffe appears.' },
+    snapshot,
+  );
+  assert.equal(result.outcome, 'plan');
+  assert.equal(result.steps[0].changes[0].object.kind, 'animal');
+  assert.doesNotMatch(JSON.stringify(result), /giraffe/);
+  assert.match(calls[0][0].content, /generic animal kind/);
+  assert.match(calls[1][0].content, /generic animal may represent/);
 });
 
 test('model planner retries invalid structured output with the authoritative schema', async () => {
@@ -396,73 +454,180 @@ test("the suggestion there's a cow creates a replayable passive scene animal", a
   );
 });
 
-test(
-  "the queued suggestion there's a cow commits and completes",
-  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
-  async () => {
-    const require = createRequire(
-      new URL('../packages/database/package.json', import.meta.url),
+test('expanded animals and generic fallback are passive and replayable', async () => {
+  const initial = createOfficeWorld(
+    'animal-catalog',
+    '2035-05-01T00:00:00.000Z',
+  );
+  const snapshot = toPublicSnapshot(initial);
+  const planner = createFakeSuggestionPlanner();
+  for (const [word, kind] of [
+    ['horse', 'horse'],
+    ['sheep', 'sheep'],
+    ['pig', 'pig'],
+    ['goat', 'goat'],
+    ['chicken', 'chicken'],
+    ['duck', 'duck'],
+    ['turtle', 'turtle'],
+    ['fox', 'fox'],
+    ['elephant', 'elephant'],
+    ['lion', 'lion'],
+    ['tiger', 'tiger'],
+    ['bear', 'bear'],
+    ['monkey', 'monkey'],
+    ['penguin', 'penguin'],
+    ['deer', 'deer'],
+    ['frog', 'frog'],
+    ['giraffe', 'animal'],
+  ]) {
+    const result = await planner(
+      { sequence: 1, source: 'root', text: `A ${word} arrives.` },
+      snapshot,
     );
-    const { initializeApp, deleteApp } = require('firebase-admin/app');
-    const { getFirestore } = require('firebase-admin/firestore');
-    const { FirestoreSimulationRepository } = await import(
-      '../packages/database/src/index.ts'
+    assert.equal(result.outcome, 'plan', word);
+    assert.equal(result.steps[0].changes[0].object.kind, kind, word);
+    const applied = preflightSuggestionPlan(
+      initial,
+      result.steps,
+      new Date(initial.updatedAt),
     );
-    const app = initializeApp(
-      { projectId: `demo-cow-${randomUUID()}` },
-      `cow-${randomUUID()}`,
+    assert.equal(applied.ok, true, word);
+    const animal = applied.state.objects.at(-1);
+    assert.equal(animal.kind, kind, word);
+    assert.deepEqual(replayWorldEvents(initial, applied.events), applied.state);
+    assert.equal(
+      reduceWorld(
+        applied.state,
+        {
+          agentId: applied.state.agents[0].id,
+          action: { type: 'USE_OBJECT', objectId: animal.id },
+        },
+        new Date(initial.updatedAt),
+      ).ok,
+      false,
+      word,
     );
-    const repository = new FirestoreSimulationRepository(getFirestore(app), {
-      enforceCurrentEpisode: true,
-    });
-    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
-    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
-    const room = new LiveRoom(
-      repository,
-      clock,
-      settings.provider,
-      'cow-worker',
-      {
-        ...settings,
-        rootInterventions: true,
-      },
+  }
+  for (const text of [
+    'A toaster arrives carrying a giraffe.',
+    'A giraffe dances.',
+    'A madeupthing arrives.',
+  ]) {
+    assert.equal(
+      (await planner({ sequence: 1, source: 'root', text }, snapshot)).outcome,
+      'unsupported',
     );
-    try {
-      await repository.enqueueRootIntervention('root', {
-        idempotencyKey: randomUUID(),
-        text: "there's a cow!",
+  }
+});
+
+test('generic animals cannot be removed as an identified species', async () => {
+  const initial = createOfficeWorld(
+    'animal-removal',
+    '2035-05-01T00:00:00.000Z',
+  );
+  const snapshot = toPublicSnapshot(initial);
+  snapshot.objects.push({
+    id: 'generic-1',
+    kind: 'animal',
+    position: { x: 0, y: 0 },
+  });
+  const removal = [
+    {
+      type: 'scene',
+      changes: [{ type: 'remove-object', objectId: 'generic-1' }],
+    },
+  ];
+  assert.equal(
+    hasAmbiguousAnimalRemoval(removal, snapshot, 'A giraffe leaves.'),
+    true,
+  );
+  assert.equal(
+    hasAmbiguousAnimalRemoval(removal, snapshot, 'An animal leaves.'),
+    false,
+  );
+  assert.equal(
+    (
+      await createFakeSuggestionPlanner()(
+        { sequence: 1, source: 'root', text: 'A giraffe leaves.' },
+        snapshot,
+      )
+    ).outcome,
+    'unsupported',
+  );
+});
+
+for (const [text, kind] of [
+  ["there's a cow!", 'cow'],
+  ['A tiger arrives.', 'tiger'],
+  ['A giraffe arrives.', 'animal'],
+])
+  test(
+    `queued animal suggestion ${text} commits and completes`,
+    { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+    async () => {
+      const require = createRequire(
+        new URL('../packages/database/package.json', import.meta.url),
+      );
+      const { initializeApp, deleteApp } = require('firebase-admin/app');
+      const { getFirestore } = require('firebase-admin/firestore');
+      const { FirestoreSimulationRepository } = await import(
+        '../packages/database/src/index.ts'
+      );
+      const app = initializeApp(
+        { projectId: `demo-animal-${randomUUID()}` },
+        `animal-${randomUUID()}`,
+      );
+      const repository = new FirestoreSimulationRepository(getFirestore(app), {
+        enforceCurrentEpisode: true,
       });
-      await room.tick();
-      const episode = await room.currentEpisode();
-      await waitForSuggestionPlanning(repository, episode.id);
-      await room.tick();
-      await room.stop();
-      const events = await repository.readEventsAfter(episode.id, 0);
-      assert.ok(
-        events.some(
-          (event) =>
-            event.type === 'world.context_changed' &&
-            event.payload.change.type === 'add-object' &&
-            event.payload.change.object.kind === 'cow',
-        ),
+      const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+      const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+      const room = new LiveRoom(
+        repository,
+        clock,
+        settings.provider,
+        'animal-worker',
+        {
+          ...settings,
+          rootInterventions: true,
+        },
       );
-      assert.equal(
-        (await repository.publicSuggestionQueue()).followThrough[0].status,
-        'completed',
-      );
-      assert.deepEqual(
-        replayWorldEvents(
-          createOfficeWorld(episode.id, episode.startsAt),
-          events,
-        ),
-        await repository.loadCurrentState(episode.id),
-      );
-    } finally {
-      await room.stop();
-      await deleteApp(app);
-    }
-  },
-);
+      try {
+        await repository.enqueueRootIntervention('root', {
+          idempotencyKey: randomUUID(),
+          text,
+        });
+        await room.tick();
+        const episode = await room.currentEpisode();
+        await waitForSuggestionPlanning(repository, episode.id);
+        await room.tick();
+        await room.stop();
+        const events = await repository.readEventsAfter(episode.id, 0);
+        assert.ok(
+          events.some(
+            (event) =>
+              event.type === 'world.context_changed' &&
+              event.payload.change.type === 'add-object' &&
+              event.payload.change.object.kind === kind,
+          ),
+        );
+        assert.equal(
+          (await repository.publicSuggestionQueue()).followThrough[0].status,
+          'completed',
+        );
+        assert.deepEqual(
+          replayWorldEvents(
+            createOfficeWorld(episode.id, episode.startsAt),
+            events,
+          ),
+          await repository.loadCurrentState(episode.id),
+        );
+      } finally {
+        await room.stop();
+        await deleteApp(app);
+      }
+    },
+  );
 
 test('preflight records the actual extinguisher outcome rather than assuming fire is cleared', () => {
   const now = new Date('2035-05-01T00:00:00.000Z');

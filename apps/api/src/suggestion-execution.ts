@@ -1,5 +1,6 @@
 import { validateAgentAction } from '@five-people/agent-engine';
 import type {
+  PublicSnapshot,
   SuggestionPlanStep,
   WorldEvent,
   WorldState,
@@ -9,6 +10,34 @@ import { applySceneChanges, reduceWorld } from '@five-people/world-engine';
 type AppliedStep =
   | { ok: true; state: WorldState; event: WorldEvent; advance: boolean }
   | { ok: false; reason: string };
+
+export function hasAmbiguousAnimalRemoval(
+  steps: readonly SuggestionPlanStep[],
+  snapshot: PublicSnapshot,
+  suggestion: string,
+): boolean {
+  const genericIds = new Set(
+    snapshot.objects
+      .filter((object) => object.kind === 'animal')
+      .map((object) => object.id),
+  );
+  const explicitGenericRemoval =
+    /^(?:(?:a |an |the |un |una |il |la )?animal(?:s|e|i)? (?:leaves|esce)|remove (?:the |an? )?animal|rimuovi (?:il |un )?animale)[.!?]?$/i.test(
+      suggestion.trim(),
+    );
+  for (const step of steps) {
+    if (step.type !== 'scene') continue;
+    for (const change of step.changes) {
+      if (change.type === 'add-object' && change.object.kind === 'animal')
+        genericIds.add(change.object.id);
+      if (change.type === 'remove-object' && genericIds.has(change.objectId)) {
+        if (!explicitGenericRemoval) return true;
+        genericIds.delete(change.objectId);
+      }
+    }
+  }
+  return false;
+}
 
 export function applySuggestionStep(
   world: WorldState,

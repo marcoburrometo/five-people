@@ -532,6 +532,31 @@ export const AgentStateSchema = z
   })
   .strict();
 
+export const AnimalKindSchema = z.enum([
+  'dog',
+  'cat',
+  'bird',
+  'rabbit',
+  'cow',
+  'horse',
+  'sheep',
+  'pig',
+  'goat',
+  'chicken',
+  'duck',
+  'turtle',
+  'fox',
+  'elephant',
+  'lion',
+  'tiger',
+  'bear',
+  'monkey',
+  'penguin',
+  'deer',
+  'frog',
+  'animal',
+]);
+
 export const MapObjectKindSchema = z.enum([
   'power-switch',
   'chair',
@@ -589,12 +614,8 @@ export const MapObjectKindSchema = z.enum([
   'trash-can',
   'umbrella',
   'plant',
-  'dog',
-  'cat',
+  ...AnimalKindSchema.options,
   'person',
-  'bird',
-  'rabbit',
-  'cow',
   'child',
   'worker',
   'box',
@@ -617,12 +638,8 @@ export function isSceneCharacterKind(
   kind: z.infer<typeof MapObjectKindSchema>,
 ): boolean {
   return (
-    kind === 'dog' ||
-    kind === 'cat' ||
+    AnimalKindSchema.safeParse(kind).success ||
     kind === 'person' ||
-    kind === 'bird' ||
-    kind === 'rabbit' ||
-    kind === 'cow' ||
     kind === 'child' ||
     kind === 'worker'
   );

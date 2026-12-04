@@ -1,4 +1,5 @@
 import {
+  AnimalKindSchema,
   type Environment,
   formatSpeech,
   type MapObject,
@@ -219,15 +220,22 @@ export class LiveSceneContext {
     if (this.environment.weather !== 'clear')
       conditions.push(`Weather: ${this.environment.weather}`);
     for (const [kind, singular, plural] of [
-      ['dog', 'Dog', 'Dogs'],
-      ['cat', 'Cat', 'Cats'],
-      ['person', 'Visitor', 'Visitors'],
-      ['bird', 'Bird', 'Birds'],
-      ['rabbit', 'Rabbit', 'Rabbits'],
-      ['cow', 'Cow', 'Cows'],
-      ['child', 'Child', 'Children'],
-      ['worker', 'Worker', 'Workers'],
-    ] as const) {
+      ...AnimalKindSchema.options.map(
+        (kind) =>
+          [
+            kind,
+            kind.charAt(0).toUpperCase() + kind.slice(1),
+            kind === 'sheep' || kind === 'deer'
+              ? kind
+              : kind === 'fox'
+                ? 'foxes'
+                : `${kind}s`,
+          ] as const,
+      ),
+      ['person', 'Visitor', 'Visitors'] as const,
+      ['child', 'Child', 'Children'] as const,
+      ['worker', 'Worker', 'Workers'] as const,
+    ]) {
       const count = [...this.objects.values()].filter(
         (object) => object.kind === kind,
       ).length;
@@ -298,12 +306,10 @@ export function describePublicEvent(
           if (change.object.kind === 'cat') return 'A cat entered the room.';
           if (change.object.kind === 'person')
             return 'A visitor entered the room.';
-          if (change.object.kind === 'bird')
-            return 'A bird appeared in the room.';
-          if (change.object.kind === 'rabbit')
-            return 'A rabbit appeared in the room.';
-          if (change.object.kind === 'cow')
-            return 'A cow appeared in the room.';
+          if (AnimalKindSchema.safeParse(change.object.kind).success) {
+            const kind = change.object.kind;
+            return `${/^[aeiou]/.test(kind) ? 'An' : 'A'} ${kind} appeared in the room.`;
+          }
           if (change.object.kind === 'child')
             return 'A child appeared in the room.';
           if (change.object.kind === 'worker')

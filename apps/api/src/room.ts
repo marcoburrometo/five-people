@@ -55,6 +55,7 @@ import type { RootDiagnostics } from './root-diagnostics.ts';
 import type { SuggestionAssessor } from './suggestion-assessment.ts';
 import {
   applySuggestionStep,
+  hasAmbiguousAnimalRemoval,
   normalizeSuggestionPlan,
   preflightSuggestionPlan,
 } from './suggestion-execution.ts';
@@ -1616,6 +1617,15 @@ export class LiveRoom {
           stage: 'proposal',
         };
     }
+    if (
+      result.outcome === 'plan' &&
+      hasAmbiguousAnimalRemoval(
+        result.steps,
+        prepared.snapshot,
+        prepared.job.text,
+      )
+    )
+      result = { outcome: 'unsupported' };
     if (result.outcome === 'plan') {
       try {
         steps = normalizeSuggestionPlan(result.steps, prepared.job.sequence);
