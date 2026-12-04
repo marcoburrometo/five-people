@@ -15,7 +15,7 @@ guess identity from dialogue or execute generated code.
 
 Extend the existing bounded map-object catalog with recognizable animals,
 passive human figures and common props. The catalog also includes birds,
-rabbits, children, workers, bicycles, cacti, plant variants, pots, shelves,
+rabbits, cows, children, workers, bicycles, cacti, plant variants, pots, shelves,
 cabinets and rugs. The catalog also covers seating, appliances, electronics,
 exercise equipment, instruments, workspace objects and outdoor decor. The
 director chooses a supported type only when the

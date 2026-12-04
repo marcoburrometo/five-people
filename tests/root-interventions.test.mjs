@@ -186,6 +186,125 @@ test('fake planning rejects scene keywords embedded in unsupported consequences'
   }
 });
 
+test("the suggestion there's a cow creates a replayable passive scene animal", async () => {
+  const initial = createOfficeWorld(
+    'cow-suggestion',
+    '2035-05-01T00:00:00.000Z',
+  );
+  const snapshot = toPublicSnapshot(initial);
+  const planner = createFakeSuggestionPlanner();
+  const job = { sequence: 1, source: 'root', text: "there's a cow!" };
+  const plan = await planner(job, snapshot);
+  assert.equal(plan.outcome, 'plan');
+  assert.equal(plan.steps[0].changes[0].object.kind, 'cow');
+  const assessor = createFakeSuggestionAssessor();
+  assert.equal(
+    await assessor(job, snapshot, { type: 'plan', steps: plan.steps }),
+    'related',
+  );
+  const result = preflightSuggestionPlan(
+    initial,
+    plan.steps,
+    new Date(initial.updatedAt),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(toPublicSnapshot(result.state).objects.at(-1).kind, 'cow');
+  assert.deepEqual(replayWorldEvents(initial, result.events), result.state);
+  const cow = result.state.objects.at(-1);
+  assert.equal(
+    reduceWorld(
+      result.state,
+      {
+        agentId: result.state.agents[0].id,
+        action: { type: 'USE_OBJECT', objectId: cow.id },
+      },
+      new Date(initial.updatedAt),
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (
+      await planner(
+        { ...job, text: "there's a cow carrying a secret" },
+        snapshot,
+      )
+    ).outcome,
+    'unsupported',
+  );
+  assert.equal(
+    (await planner({ ...job, text: "there isn't a cow" }, snapshot)).outcome,
+    'unsupported',
+  );
+});
+
+test(
+  "the queued suggestion there's a cow commits and completes",
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-cow-${randomUUID()}` },
+      `cow-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const room = new LiveRoom(
+      repository,
+      clock,
+      settings.provider,
+      'cow-worker',
+      {
+        ...settings,
+        rootInterventions: true,
+      },
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: "there's a cow!",
+      });
+      await room.tick();
+      const episode = await room.currentEpisode();
+      await waitForSuggestionPlanning(repository, episode.id);
+      await room.tick();
+      await room.stop();
+      const events = await repository.readEventsAfter(episode.id, 0);
+      assert.ok(
+        events.some(
+          (event) =>
+            event.type === 'world.context_changed' &&
+            event.payload.change.type === 'add-object' &&
+            event.payload.change.object.kind === 'cow',
+        ),
+      );
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'completed',
+      );
+      assert.deepEqual(
+        replayWorldEvents(
+          createOfficeWorld(episode.id, episode.startsAt),
+          events,
+        ),
+        await repository.loadCurrentState(episode.id),
+      );
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
 test('preflight records the actual extinguisher outcome rather than assuming fire is cleared', () => {
   const now = new Date('2035-05-01T00:00:00.000Z');
   const world = createOfficeWorld('object-effect', now.toISOString());

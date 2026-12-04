@@ -593,6 +593,7 @@ export const MapObjectKindSchema = z.enum([
   'person',
   'bird',
   'rabbit',
+  'cow',
   'child',
   'worker',
   'box',
@@ -620,6 +621,7 @@ export function isSceneCharacterKind(
     kind === 'person' ||
     kind === 'bird' ||
     kind === 'rabbit' ||
+    kind === 'cow' ||
     kind === 'child' ||
     kind === 'worker'
   );

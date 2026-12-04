@@ -1,6 +1,7 @@
 import {
   type Environment,
   formatSpeech,
+  isSceneCharacterKind,
   type MapObject,
   type Position,
   type PublicSnapshot,
@@ -387,6 +388,19 @@ export class RoomScene extends Phaser.Scene {
         draw(0xd8d2c4, 1, -13, 4, 9);
         draw(ROOM_COLORS.ink, 8, -4, 2, 2);
         break;
+      case 'cow':
+        draw(ROOM_COLORS.ink, -13, -9, 24, 19);
+        draw(0xeee9db, -11, -8, 20, 15);
+        draw(0x544d4b, -9, -6, 6, 5);
+        draw(0x544d4b, -1, 0, 5, 6);
+        draw(0x544d4b, -9, 7, 4, 5);
+        draw(0x544d4b, 5, 7, 4, 5);
+        draw(0xeee9db, 6, -12, 9, 11);
+        draw(0xada598, 6, -14, 3, 3);
+        draw(0xada598, 12, -14, 3, 3);
+        draw(ROOM_COLORS.ink, 11, -9, 2, 2);
+        draw(0xd79c9c, 10, -4, 6, 4);
+        break;
       case 'child':
         draw(ROOM_COLORS.ink, -6, -12, 12, 24);
         draw(0xf0b58c, -5, -9, 10, 8);
@@ -650,15 +664,7 @@ export class RoomScene extends Phaser.Scene {
         break;
     }
     container.add(graphic);
-    if (
-      object.kind === 'dog' ||
-      object.kind === 'cat' ||
-      object.kind === 'person' ||
-      object.kind === 'bird' ||
-      object.kind === 'rabbit' ||
-      object.kind === 'child' ||
-      object.kind === 'worker'
-    ) {
+    if (isSceneCharacterKind(object.kind)) {
       container.add(
         this.add
           .text(

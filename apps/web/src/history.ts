@@ -224,6 +224,7 @@ export class LiveSceneContext {
       ['person', 'Visitor', 'Visitors'],
       ['bird', 'Bird', 'Birds'],
       ['rabbit', 'Rabbit', 'Rabbits'],
+      ['cow', 'Cow', 'Cows'],
       ['child', 'Child', 'Children'],
       ['worker', 'Worker', 'Workers'],
     ] as const) {
@@ -301,6 +302,8 @@ export function describePublicEvent(
             return 'A bird appeared in the room.';
           if (change.object.kind === 'rabbit')
             return 'A rabbit appeared in the room.';
+          if (change.object.kind === 'cow')
+            return 'A cow appeared in the room.';
           if (change.object.kind === 'child')
             return 'A child appeared in the room.';
           if (change.object.kind === 'worker')

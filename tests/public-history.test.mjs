@@ -80,6 +80,20 @@ test('scene context and history consume every compound change and recorded objec
   );
 });
 
+test('cow scene changes are visible in history and scene conditions', () => {
+  const context = new LiveSceneContext({ agents: [], objects: [] });
+  const arrived = event(1, 'world.context_changed', {
+    change: {
+      type: 'add-object',
+      object: { id: 'cow', kind: 'cow', position: { x: 1, y: 1 } },
+    },
+    characterUpdates: [],
+  });
+  context.add(arrived, true);
+  assert.ok(context.view().conditions.includes('Cow present'));
+  assert.match(describePublicEvent(arrived, new Map()), /cow appeared/);
+});
+
 test('roommate turn requests are described and projected without implying a takeover', () => {
   const state = {
     scenarioId: 'the-roommates',
