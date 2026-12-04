@@ -14,9 +14,9 @@ import {
   objectAffordance,
   type SceneChange,
   SceneChangeSchema,
+  SocialInteractionSchema,
   type SpeechDelivery,
   SpeechDeliverySchema,
-  SocialInteractionSchema,
   socialInteractionRange,
   WorldEventSchema,
 } from '@five-people/contracts';
