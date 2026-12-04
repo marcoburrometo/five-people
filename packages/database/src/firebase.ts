@@ -2,6 +2,7 @@ import {
   type AgentPrivateState,
   AgentPrivateStateSchema,
   PublicEpisodeSchema,
+  PublicPremiseTextSchema,
   type PublicSnapshot,
   PublicSnapshotSchema,
   PublicSuggestionQueueSchema,
@@ -478,6 +479,57 @@ export class FirestoreSimulationRepository
     const data = snapshot.data();
     if (liveEpisodeId(data, now) === defaultEpisode.id) return defaultEpisode;
     return ActiveEpisodeSchema.parse(data).episode;
+  }
+
+  async publicPremise(episodeId: string): Promise<string | null> {
+    const snapshot = await this.episodeRef(episodeId)
+      .collection('publicMetadata')
+      .doc('premise')
+      .get();
+    return snapshot.exists
+      ? PublicPremiseTextSchema.parse(snapshot.data()?.text)
+      : null;
+  }
+
+  async publishPremise(
+    episodeId: string,
+    text: string,
+    now: number,
+    audit?: { id: string; actorId: string; at: string },
+  ): Promise<void> {
+    const validText = PublicPremiseTextSchema.parse(text);
+    const entry = audit
+      ? z
+          .object({
+            id: z.uuid(),
+            actorId: z.string().min(1).max(128),
+            at: z.iso.datetime(),
+          })
+          .strict()
+          .parse(audit)
+      : undefined;
+    const current = this.firestore.collection('liveRoom').doc('current');
+    const premise = this.episodeRef(episodeId)
+      .collection('publicMetadata')
+      .doc('premise');
+    await this.firestore.runTransaction(async (transaction) => {
+      if (
+        liveEpisodeId((await transaction.get(current)).data(), now) !==
+        episodeId
+      )
+        throw new EpisodeRestartConflictError();
+      transaction.set(premise, { text: validText });
+      if (entry)
+        transaction.create(
+          this.firestore.collection('adminAudit').doc(entry.id),
+          {
+            actorId: entry.actorId,
+            at: entry.at,
+            action: 'publish-premise',
+            episodeId,
+          },
+        );
+    });
   }
 
   async simulationControl(): Promise<{ running: boolean }> {

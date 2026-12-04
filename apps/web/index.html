@@ -88,6 +88,10 @@
             <p id="episode">Connecting to the local room...</p>
             <a href="/replay/">Watch from the beginning <span aria-hidden="true">↗</span></a>
           </div>
+          <div class="episode-premise">
+            <h3>Initial plot</h3>
+            <p id="episode-premise">Loading the initial plot...</p>
+          </div>
         </section>
         <section id="story" class="history" aria-labelledby="history-heading" tabindex="-1">
           <div class="history-feed">
@@ -337,6 +341,15 @@
               <button id="root-initial-setup-refresh" type="button">Refresh setup</button>
               <p id="root-initial-setup-status" role="status"></p>
               <div id="root-initial-setup-content" class="initial-setup-content"></div>
+              <form id="root-publish-premise-form">
+                <h4>Publish the initial plot</h4>
+                <p>Review and edit this public synopsis. Do not include private prompts, character goals, secrets, memories or credentials.</p>
+                <label for="root-public-premise">Public initial plot</label>
+                <textarea id="root-public-premise" maxlength="500" required></textarea>
+                <label class="premise-confirmation"><input id="root-public-premise-confirm" type="checkbox" required /> <span>I reviewed this synopsis and confirm it is safe for everyone to see.</span></label>
+                <button type="submit">Publish initial plot</button>
+                <p id="root-public-premise-status" role="status"></p>
+              </form>
             </details>
           </div>
           <p id="account-status" role="status">

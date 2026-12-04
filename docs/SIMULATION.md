@@ -222,6 +222,12 @@ suggestion, goals or secrets are projected publicly; other generated details
 remain private. Older generated episodes use their stored initial checkpoint
 and restart text for the same projection. Public details are deliberately
 limited and do not include arbitrary model-generated prose.
+Root or administrators may review and publish a separate initial plot from
+the initial-setup control. It is moderated, checked for known private strings
+and credentials, and stored for its episode; semantic privacy still depends
+on the reviewer's judgment. Generated episodes show an unpublished state until
+reviewed. The authored daily scenario uses its existing public setting.
+See [ADR 0039](adr/0039-public-premise-and-dialogue-context.md).
 Failed or invalid generation explicitly falls back to the authored office and
 reports the fallback to the administrator; the offline fake provider also
 uses this fallback. Model interpretation and narrative coherence remain

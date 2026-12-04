@@ -7,8 +7,10 @@ import type { DecisionProvider } from '@five-people/ai-provider';
 import {
   OfficeSetupSchema,
   type PublicEpisode,
+  PublicPremiseSchema,
   type PublicSnapshot,
   type PublicWorldEvent,
+  PublishPremiseRequestSchema,
   publicGeneratedProfiles,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
@@ -20,6 +22,7 @@ import {
 } from '@five-people/contracts';
 import {
   type DirectorJob,
+  EpisodeRestartConflictError,
   type FirestoreSimulationRepository,
   restoreFromRepository,
   type WorkerLease,
@@ -49,6 +52,12 @@ import type { SuggestionPlanner } from './suggestion-plan.ts';
 
 const DAY_MS = 86_400_000;
 const RESPONSE_BIAS = 0.7;
+
+export class UnsafePublicPremiseError extends Error {
+  constructor() {
+    super('Public premise contains private content or credentials');
+  }
+}
 
 export function episodeAt(date: Date) {
   const time = date.getTime();
@@ -280,6 +289,61 @@ export class LiveRoom {
           ? { backgroundInfluence: state.backgroundInfluence }
           : {}),
       })),
+    });
+  }
+
+  async publicPremise() {
+    const episode = await this.currentEpisode();
+    const text = await this.repository.publicPremise(episode.id);
+    return PublicPremiseSchema.parse({
+      episodeId: episode.id,
+      text:
+        text ?? (episode.id.includes('-r-') ? null : officeScenario.setting),
+    });
+  }
+
+  async validatePublicPremise(value: unknown) {
+    const request = PublishPremiseRequestSchema.parse(value);
+    const episode = await this.currentEpisode();
+    if (episode.id !== request.expectedEpisodeId)
+      throw new EpisodeRestartConflictError();
+    const [initial, suggestion] = await Promise.all([
+      this.repository.loadInitialCheckpoint(episode.id),
+      this.repository.initialRestartSuggestion(episode.id),
+    ]);
+    if (!initial) throw new Error('Initial checkpoint unavailable');
+    const privateContent = [
+      ...(suggestion ? [suggestion] : []),
+      ...initial.agents.flatMap(({ private: state }) => [
+        ...state.goals,
+        ...state.secrets,
+        ...state.memories.map((memory) => memory.content),
+        ...(state.backgroundInfluence ? [state.backgroundInfluence.past] : []),
+      ]),
+    ].map((text) => text.normalize('NFKC').toLowerCase().trim());
+    const candidate = request.text.normalize('NFKC').toLowerCase();
+    if (
+      containsCredential(request.text) ||
+      privateContent.some((text) => text && candidate.includes(text))
+    )
+      throw new UnsafePublicPremiseError();
+    return request;
+  }
+
+  async publishPremise(
+    value: unknown,
+    audit?: { id: string; actorId: string; at: string },
+  ) {
+    const request = await this.validatePublicPremise(value);
+    await this.repository.publishPremise(
+      request.expectedEpisodeId,
+      request.text,
+      this.clock.now().getTime(),
+      audit,
+    );
+    return PublicPremiseSchema.parse({
+      episodeId: request.expectedEpisodeId,
+      text: request.text,
     });
   }
 

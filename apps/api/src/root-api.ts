@@ -1,5 +1,6 @@
 import {
   PublicSimulationStatusSchema,
+  PublishPremiseRequestSchema,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
   RootInterventionRequestSchema,
@@ -10,6 +11,7 @@ import {
   InterventionQueueError,
 } from '@five-people/database';
 import type { TokenVerifier } from './account-api.ts';
+import { UnsafePublicPremiseError } from './room.ts';
 import type { RootDiagnostics } from './root-diagnostics.ts';
 import type { SuggestionModerator } from './suggestion-moderation.ts';
 
@@ -72,6 +74,8 @@ export function createRootApi(
       value: unknown,
     ): Promise<{ episodeId: string; duplicate: boolean } | undefined>;
     initialSetup?(): Promise<unknown>;
+    validatePublicPremise?(value: unknown): Promise<unknown>;
+    publishPremise?(value: unknown): Promise<unknown>;
     simulationControl?(): Promise<{
       running: boolean;
       waitingForViewers: boolean;
@@ -141,6 +145,7 @@ export function createRootApi(
       path !== '/api/root/interventions' &&
       path !== '/api/root/diagnostics' &&
       path !== '/api/root/restart' &&
+      path !== '/api/root/publish-premise' &&
       path !== '/api/root/initial-setup' &&
       path !== '/api/root/simulation'
     ) {
@@ -184,6 +189,38 @@ export function createRootApi(
         return response
           .status(503)
           .json({ error: 'Initial setup unavailable' });
+      }
+    }
+    if (path === '/api/root/publish-premise') {
+      const parsed = PublishPremiseRequestSchema.safeParse(request.body);
+      if (!parsed.success)
+        return response.status(400).json({ error: 'Invalid public premise' });
+      if (!restart?.publishPremise || !restart.validatePublicPremise)
+        return response
+          .status(503)
+          .json({ error: 'Public premise unavailable' });
+      try {
+        await restart.validatePublicPremise(parsed.data);
+        const moderation = await moderateSuggestion(parsed.data.text);
+        if (moderation !== 'allowed')
+          return response.status(moderation === 'rejected' ? 422 : 503).json({
+            error:
+              moderation === 'rejected'
+                ? 'Public premise rejected'
+                : 'Suggestion moderation unavailable; retry',
+          });
+        return response.json(await restart.publishPremise(parsed.data));
+      } catch (error) {
+        if (error instanceof EpisodeRestartConflictError)
+          return response.status(409).json({ error: 'Episode changed' });
+        if (error instanceof UnsafePublicPremiseError)
+          return response
+            .status(422)
+            .json({ error: 'Public premise rejected' });
+        console.error('Public premise publication failed.');
+        return response
+          .status(503)
+          .json({ error: 'Public premise unavailable' });
       }
     }
     if (path === '/api/root/diagnostics') {

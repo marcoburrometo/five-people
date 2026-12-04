@@ -989,6 +989,53 @@ test('context selection retains an older goal-relevant memory within its budget'
   assert.ok(observed.self.private.memories.length < 8);
 });
 
+test('context trimming prioritizes recent heard exchanges over older goal-relevant memories', async () => {
+  const initial = world();
+  initial.agents[0].private.goals = ['Earn the promotion'];
+  initial.agents[0].private.memories = Array.from(
+    { length: 7 },
+    (_, index) => ({
+      recordedAt: time,
+      content: `Promotion promotion promotion ${index} ${'x'.repeat(700)}`,
+      importance: 100,
+    }),
+  );
+  initial.agents[0].private.memories.push(
+    {
+      recordedAt: time,
+      content: `Mara asks: Are you coming? ${'a'.repeat(700)}`,
+      provenance: 'reported-speech',
+    },
+    {
+      recordedAt: time,
+      content: `Jules replies: Give me a minute. ${'b'.repeat(700)}`,
+      provenance: 'reported-speech',
+    },
+  );
+  const context = buildAgentContext(initial, 'agent-0');
+  context.self.private.memories = [];
+  const emptySize =
+    new TextEncoder().encode(JSON.stringify(JSON.stringify(context))).length +
+    4096;
+  let observed;
+  const provider = {
+    async decide(value) {
+      observed = value;
+      return { output: wait, usage: { inputTokens: 10, outputTokens: 2 } };
+    },
+  };
+  const result = await decideAgentAction(
+    initial,
+    'agent-0',
+    deps(provider, { budget: budget({ maxInputTokens: emptySize + 1800 }) }),
+  );
+  assert.equal(result.reason, 'accepted');
+  assert.deepEqual(
+    observed.self.private.memories.map((memory) => memory.content.slice(0, 5)),
+    ['Mara ', 'Jules'],
+  );
+});
+
 test('context budget includes the added object affordance guidance', async () => {
   const initial = world();
   const contextWithoutAffordances = buildAgentContext(initial, 'agent-0');

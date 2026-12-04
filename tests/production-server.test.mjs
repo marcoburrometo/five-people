@@ -46,6 +46,7 @@ test(
       requireViewers: true,
       singleInstanceId: workerId,
     });
+    const moderated = [];
     const server = await createProductionServer({
       repository,
       credits: new FirestoreCreditLedger(firestore),
@@ -56,7 +57,10 @@ test(
         },
       },
       settings: createLiveProvider({ LIVE_TICK_MS: '300000' }),
-      moderate: async (text) => text !== 'reject',
+      moderate: async (text) => {
+        moderated.push(text);
+        return text !== 'reject';
+      },
       webOrigin: origin,
       clock: { now: () => new Date() },
       workerId,
@@ -167,6 +171,91 @@ test(
           (record) => !('text' in record) && record.actorId === 'operator',
         ),
       );
+      const current = await (await fetch(`${base}/api/room`)).json();
+      const premiseUrl = `${base}/api/episode-premise`;
+      assert.deepEqual(await (await fetch(premiseUrl)).json(), {
+        episodeId: current.episode.id,
+        text: null,
+      });
+      const publication = {
+        expectedEpisodeId: current.episode.id,
+        text: 'Five colleagues face an unexpected day.',
+      };
+      assert.equal(
+        (await call('/api/root/publish-premise', publication, 'root')).status,
+        403,
+      );
+      assert.equal(
+        (
+          await call('/api/root/publish-premise', {
+            ...publication,
+            text: restart.text,
+          })
+        ).status,
+        422,
+      );
+      const setupResponse = await fetch(`${base}/api/root/initial-setup`, {
+        headers: { Authorization: 'Bearer admin' },
+      });
+      const setup = await setupResponse.json();
+      assert.equal(
+        (
+          await call('/api/root/publish-premise', {
+            ...publication,
+            text: setup.agents[0].secrets[0],
+          })
+        ).status,
+        422,
+      );
+      assert.equal(moderated.includes(setup.agents[0].secrets[0]), false);
+      assert.equal(
+        (
+          await call('/api/root/publish-premise', {
+            ...publication,
+            text: 'password: 1234567890',
+          })
+        ).status,
+        422,
+      );
+      assert.equal(moderated.includes('password: 1234567890'), false);
+      assert.equal(
+        (
+          await call('/api/root/publish-premise', {
+            ...publication,
+            text: 'reject',
+          })
+        ).status,
+        422,
+      );
+      assert.equal(
+        (await call('/api/root/publish-premise', publication)).status,
+        200,
+      );
+      assert.deepEqual(await (await fetch(premiseUrl)).json(), {
+        episodeId: current.episode.id,
+        text: publication.text,
+      });
+      assert.deepEqual(await room.publicPremise(), {
+        episodeId: current.episode.id,
+        text: publication.text,
+      });
+      const publicationAudit = (
+        await firestore.collection('adminAudit').get()
+      ).docs
+        .map((doc) => doc.data())
+        .find((record) => record.action === 'publish-premise');
+      assert.equal(publicationAudit.episodeId, current.episode.id);
+      assert.equal('text' in publicationAudit, false);
+      const next = {
+        expectedEpisodeId: current.episode.id,
+        idempotencyKey: randomUUID(),
+      };
+      assert.equal((await call('/api/root/restart', next)).status, 200);
+      assert.equal(
+        (await call('/api/root/publish-premise', publication)).status,
+        409,
+      );
+      assert.equal((await (await fetch(premiseUrl)).json()).text, null);
       const diagnostic = await fetch(`${base}/api/root/diagnostics`, {
         headers: { Authorization: 'Bearer admin' },
       });

@@ -1216,6 +1216,50 @@ html.suggestions-open {
   border-color: var(--live);
 }
 
+.episode-premise {
+  padding: 1rem 0;
+  max-width: 70ch;
+}
+
+.episode-premise h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+
+.episode-premise p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#root-publish-premise-form {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+  max-width: 65ch;
+}
+
+#root-publish-premise-form h4,
+#root-publish-premise-form p {
+  margin: 0;
+}
+
+#root-public-premise {
+  width: 100%;
+  min-height: 6rem;
+}
+
+.premise-confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.premise-confirmation input {
+  flex: none;
+  margin-top: 0.3rem;
+}
+
 .initial-setup {
   margin-top: 1.75rem;
   padding-top: 1.25rem;

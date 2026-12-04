@@ -2,6 +2,7 @@ import {
   type CreditBalance,
   CreditBalanceSchema,
   PublicSimulationStatusSchema,
+  PublishPremiseRequestSchema,
   RootDiagnosticsSchema,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
@@ -98,6 +99,22 @@ export function initializeAccountUi() {
   const initialSetupContent = requiredElement<HTMLElement>(
     'root-initial-setup-content',
   );
+  const publishPremiseForm = requiredElement<HTMLFormElement>(
+    'root-publish-premise-form',
+  );
+  const publicPremise = requiredElement<HTMLTextAreaElement>(
+    'root-public-premise',
+  );
+  const publicPremiseStatus = requiredElement<HTMLElement>(
+    'root-public-premise-status',
+  );
+  const publishPremiseButton =
+    publishPremiseForm.querySelector<HTMLButtonElement>(
+      'button[type="submit"]',
+    );
+  if (!publishPremiseButton)
+    throw new Error('Public premise button is missing');
+  let premiseEpisodeId: string | undefined;
   const episodeLabel = requiredElement<HTMLElement>('episode');
   const rootDiagnostics = requiredElement<HTMLElement>('root-diagnostics');
   const diagnosticsStatus = requiredElement<HTMLElement>(
@@ -135,6 +152,9 @@ export function initializeAccountUi() {
     initialSetupRevision += 1;
     initialSetupContent.replaceChildren();
     initialSetupStatus.textContent = '';
+    publishPremiseForm.reset();
+    publicPremiseStatus.textContent = '';
+    premiseEpisodeId = undefined;
   };
   const loadInitialSetup = async () => {
     const user = auth.currentUser;
@@ -158,6 +178,13 @@ export function initializeAccountUi() {
       )
         return;
       renderInitialSetup(initialSetupContent, data);
+      if (premiseEpisodeId !== data.episode.id) {
+        publishPremiseForm.reset();
+        publicPremise.value =
+          data.agents.find((agent) => agent.setup)?.setup?.premise ?? '';
+        publicPremiseStatus.textContent = '';
+        premiseEpisodeId = data.episode.id;
+      }
       initialSetupStatus.textContent = 'Initial setup loaded.';
     } catch {
       if (
@@ -175,6 +202,56 @@ export function initializeAccountUi() {
     else clearInitialSetup();
   });
   initialSetupRefresh.addEventListener('click', () => void loadInitialSetup());
+  publishPremiseForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const user = auth.currentUser;
+    const parsed = PublishPremiseRequestSchema.safeParse({
+      expectedEpisodeId: premiseEpisodeId,
+      text: publicPremise.value,
+    });
+    if (!user || rootControls.hidden || !parsed.success) {
+      publicPremiseStatus.textContent =
+        'Load the current setup and enter a public synopsis first.';
+      return;
+    }
+    const currentRevision = revision;
+    publishPremiseButton.disabled = true;
+    publicPremiseStatus.textContent = 'Publishing...';
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch(apiUrl('/api/root/publish-premise'), {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(parsed.data),
+        });
+        if (revision !== currentRevision) return;
+        if (response.status === 409) {
+          publicPremiseStatus.textContent =
+            'The episode changed. Refresh the setup.';
+          return;
+        }
+        if (response.status === 422) {
+          publicPremiseStatus.textContent =
+            'This synopsis could not be published. Remove private details and check the content rules.';
+          return;
+        }
+        if (!response.ok)
+          throw new Error(`Public premise HTTP ${response.status}`);
+        publicPremiseStatus.textContent = 'Published for everyone.';
+        window.dispatchEvent(new Event('premise-published'));
+      } catch (error) {
+        if (revision !== currentRevision) return;
+        console.error('Public initial plot publication failed:', error);
+        publicPremiseStatus.textContent = 'Could not publish; try again.';
+      } finally {
+        publishPremiseButton.disabled = false;
+      }
+    })();
+  });
   const renderControl = () => {
     simulationState.textContent =
       running === undefined
@@ -578,8 +655,8 @@ export function initializeAccountUi() {
           result !== null &&
           'setupFallback' in result &&
           result.setupFallback === true
-            ? 'New episode started with the existing office setup: story generation was unavailable or invalid. Viewers will reconnect.'
-            : 'New episode started. Viewers will reconnect.';
+            ? 'New episode started with the existing office setup: story generation was unavailable or invalid. Review the initial setup to publish its plot.'
+            : 'New episode started. Review the initial setup to publish its plot.';
         if (initialSetup.open) void loadInitialSetup();
       } catch (error) {
         if (revision !== currentRevision) return;

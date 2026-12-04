@@ -243,6 +243,14 @@ function selectRelevantMemories(
     .map((memory, index) => ({ memory, index }))
     .reverse()
     .find(({ memory }) => memory.content.startsWith(ROOT_SUGGESTION_PREFIX));
+  const recentSpeech = new Set(
+    original
+      .map((memory, index) => ({ memory, index }))
+      .slice(-12)
+      .filter(({ memory }) => memory.provenance === 'reported-speech')
+      .slice(-4)
+      .map(({ index }) => index),
+  );
   const baseSize = () => {
     const memories = context.self.private.memories;
     context.self.private.memories = [];
@@ -272,7 +280,9 @@ function selectRelevantMemories(
           original.length,
           context.decisionGuidance.goals,
           context.decisionGuidance.repeatedActions,
-        ) + (recentSuggestion?.index === index ? 1_000_000 : 0),
+        ) +
+        (recentSuggestion?.index === index ? 1_000_000 : 0) +
+        (recentSpeech.has(index) ? 10_000 : 0),
     }))
     .sort(
       (left, right) => right.score - left.score || right.index - left.index,

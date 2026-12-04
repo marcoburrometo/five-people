@@ -82,6 +82,10 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   secrets, from the account controls. The view reads the stored initial
   checkpoint and is not available to spectators. Generated casts can show a
   limited, safety-filtered public role and traits; private setup stays private.
+  Administrators can review and publish a separate public initial plot there.
+  Generated episodes show an unpublished state until reviewed; the authored
+  daily scenario displays its existing public setting. The live room and replay
+  show the approved plot without exposing the private setup.
 - An explicit restart discards unfinished suggestions from the old story.
   Reserved credits for suggestions not yet introduced are released; credits
   already spent when a suggestion entered the story are not refunded. Past

@@ -208,6 +208,29 @@ export async function createProductionServer(options: {
     },
   );
   app.use(
+    '/api/episode-premise',
+    async (
+      request: { method?: string },
+      response: {
+        setHeader(name: string, value: string): void;
+        json(value: unknown): void;
+        status(code: number): typeof response;
+      },
+    ) => {
+      response.setHeader('Cache-Control', 'no-store');
+      if (request.method?.toUpperCase() !== 'GET')
+        return response.status(405).json({ error: 'Method not allowed' });
+      try {
+        return response.json(await room.publicPremise());
+      } catch {
+        console.error('Public premise unavailable.');
+        return response
+          .status(503)
+          .json({ error: 'Public premise unavailable' });
+      }
+    },
+  );
+  app.use(
     '/api/room',
     async (
       _request: unknown,

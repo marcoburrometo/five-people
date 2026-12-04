@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  PublishPremiseRequestSchema,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
   RootInterventionRequestSchema,
@@ -11,7 +12,7 @@ import {
   InterventionQueueError,
 } from '@five-people/database';
 import type { TokenVerifier } from './account-api.ts';
-import type { LiveRoom } from './room.ts';
+import { type LiveRoom, UnsafePublicPremiseError } from './room.ts';
 import type { RootDiagnostics } from './root-diagnostics.ts';
 import type { SuggestionModerator } from './suggestion-moderation.ts';
 
@@ -30,7 +31,11 @@ export function createAdminApi(
     >;
     room: Pick<
       LiveRoom,
-      'restartEpisode' | 'existingEpisodeRestart' | 'initialSetup'
+      | 'restartEpisode'
+      | 'existingEpisodeRestart'
+      | 'initialSetup'
+      | 'validatePublicPremise'
+      | 'publishPremise'
     >;
     diagnostics: RootDiagnostics;
     moderate?: SuggestionModerator;
@@ -56,6 +61,7 @@ export function createAdminApi(
       path !== '/api/root/simulation' &&
       path !== '/api/root/interventions' &&
       path !== '/api/root/restart' &&
+      path !== '/api/root/publish-premise' &&
       path !== '/api/root/initial-setup' &&
       path !== '/api/root/diagnostics'
     )
@@ -98,6 +104,47 @@ export function createAdminApi(
         return response
           .status(503)
           .json({ error: 'Initial setup unavailable' });
+      }
+    }
+    if (path === '/api/root/publish-premise') {
+      const parsed = PublishPremiseRequestSchema.safeParse(request.body);
+      if (!parsed.success)
+        return response.status(400).json({ error: 'Invalid public premise' });
+      if (!controls?.moderate)
+        return response
+          .status(503)
+          .json({ error: 'Suggestion moderation unavailable; retry' });
+      try {
+        await controls.room.validatePublicPremise(parsed.data);
+        try {
+          if (!(await controls.moderate(parsed.data.text)))
+            return response
+              .status(422)
+              .json({ error: 'Public premise rejected' });
+        } catch {
+          console.error('Suggestion moderation unavailable; request denied.');
+          return response
+            .status(503)
+            .json({ error: 'Suggestion moderation unavailable; retry' });
+        }
+        return response.json(
+          await controls.room.publishPremise(parsed.data, {
+            id: newId(),
+            actorId: identity.uid,
+            at: clock.now().toISOString(),
+          }),
+        );
+      } catch (error) {
+        if (error instanceof EpisodeRestartConflictError)
+          return response.status(409).json({ error: 'Episode changed' });
+        if (error instanceof UnsafePublicPremiseError)
+          return response
+            .status(422)
+            .json({ error: 'Public premise rejected' });
+        console.error('Public premise publication failed.');
+        return response
+          .status(503)
+          .json({ error: 'Public premise unavailable' });
       }
     }
     if (path === '/api/root/diagnostics') {

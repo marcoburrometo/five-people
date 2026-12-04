@@ -33,6 +33,7 @@ import {
 } from './history.js';
 import { followHistory } from './history-scroll.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
+import { createPremiseView } from './premise.js';
 import { initializeShareRoom } from './share.js';
 import { createStoryElapsedView } from './stats.js';
 import { createSuggestionCastView } from './suggestion-cast.js';
@@ -109,6 +110,7 @@ setInterval(() => void refreshSuggestions(), 2000);
 const parent = document.querySelector<HTMLElement>('#room');
 const placeholder = document.querySelector<HTMLElement>('#room-placeholder');
 const episodeLabel = document.querySelector<HTMLElement>('#episode');
+const premiseLabel = document.querySelector<HTMLElement>('#episode-premise');
 const status = document.querySelector<HTMLElement>('#status');
 const historyList = document.querySelector<HTMLOListElement>('#history-list');
 const historyReturnLive = document.querySelector<HTMLButtonElement>(
@@ -133,6 +135,7 @@ if (
   !parent ||
   !placeholder ||
   !episodeLabel ||
+  !premiseLabel ||
   !status ||
   !historyList ||
   !historyReturnLive ||
@@ -150,6 +153,12 @@ if (
 const roomElement = parent;
 const placeholderElement = placeholder;
 const episodeElement = episodeLabel;
+const premise = createPremiseView(
+  premiseLabel,
+  () => episodeElement.dataset.episodeId,
+);
+window.addEventListener('premise-published', () => void premise.refresh());
+setInterval(() => void premise.refresh(), 15_000);
 const statusElement = status;
 const historyElement = historyList;
 const historyFollowing = followHistory(historyElement, historyReturnLive);
@@ -183,6 +192,7 @@ async function run() {
       roomElement.style.aspectRatio = `${snapshot.map.width * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING} / ${snapshot.map.height * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING}`;
       episodeElement.dataset.episodeId = episode.id;
       episodeElement.textContent = `${episode.scenario} · ${snapshot.episodeId} · ends ${episode.endsAt}`;
+      void premise.refresh();
       historyElement.replaceChildren();
       historyFollowing.reset();
       recapDevelopmentsElement.replaceChildren();
@@ -493,6 +503,7 @@ async function run() {
       statusElement.dataset.state = 'error';
       episodeElement.textContent = 'Episode unavailable; reconnecting...';
       delete episodeElement.dataset.episodeId;
+      void premise.refresh();
       if (
         placeholderElement.hidden ||
         placeholderElement.firstElementChild?.textContent !==

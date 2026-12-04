@@ -233,6 +233,27 @@ app.use(
   },
 );
 app.use(
+  '/api/episode-premise',
+  async (
+    req: { method?: string },
+    res: {
+      setHeader(name: string, value: string): void;
+      json(value: unknown): void;
+      status(code: number): { json(value: unknown): void };
+    },
+  ) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method?.toUpperCase() !== 'GET')
+      return res.status(405).json({ error: 'Method not allowed' });
+    try {
+      return res.json(await room.publicPremise());
+    } catch {
+      console.error('Public premise unavailable.');
+      return res.status(503).json({ error: 'Public premise unavailable' });
+    }
+  },
+);
+app.use(
   '/api/room',
   async (
     _req: unknown,

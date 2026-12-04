@@ -1366,6 +1366,45 @@ test('initial setup is available only to verified local root without caching', a
   assert.deepEqual(response.result.agents[0].secrets, setup.agents[0].secrets);
 });
 
+test('only a verified root can publish a reviewed, moderated initial plot', async () => {
+  const publications = [];
+  const handler = createRootApiWithModeration(
+    {
+      async verifyIdToken(token) {
+        return { uid: token, root: token === 'root' };
+      },
+    },
+    {},
+    settings,
+    undefined,
+    {
+      async restartEpisode() {},
+      async validatePublicPremise(value) {
+        return value;
+      },
+      async publishPremise(value) {
+        publications.push(value);
+        return { episodeId: value.expectedEpisodeId, text: value.text };
+      },
+    },
+    async (text) => text !== 'reject',
+  );
+  const input = {
+    expectedEpisodeId: 'episode-2035-05-01',
+    text: 'Five colleagues plan a surprise.',
+  };
+  const path = '/api/root/publish-premise';
+  assert.equal((await dispatch(handler, null, input, path)).status, 401);
+  assert.equal((await dispatch(handler, 'viewer', input, path)).status, 403);
+  assert.equal(
+    (await dispatch(handler, 'root', { ...input, text: 'reject' }, path))
+      .status,
+    422,
+  );
+  assert.equal((await dispatch(handler, 'root', input, path)).status, 200);
+  assert.deepEqual(publications, [input]);
+});
+
 test(
   'generated restarts persist their setup, replay it, and retain fallback warnings',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },

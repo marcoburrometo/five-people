@@ -1320,6 +1320,20 @@ export type RootEpisodeRestartRequest = z.infer<
   typeof RootEpisodeRestartRequestSchema
 >;
 
+export const PublicPremiseTextSchema = z.string().trim().min(1).max(500);
+export const PublicPremiseSchema = z
+  .object({
+    episodeId: z.string().min(1).max(128),
+    text: PublicPremiseTextSchema.nullable(),
+  })
+  .strict();
+export const PublishPremiseRequestSchema = z
+  .object({
+    expectedEpisodeId: z.string().min(1).max(128),
+    text: PublicPremiseTextSchema,
+  })
+  .strict();
+
 export const WorldEventSchema = z.discriminatedUnion('type', [
   EventMetadataSchema.extend({
     type: z.literal('root.intervention'),

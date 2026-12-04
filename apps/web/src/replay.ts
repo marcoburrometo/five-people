@@ -16,6 +16,7 @@ import type {
 import { describePublicEvent, PublicEventCursor } from './history.js';
 import './live-firebase.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
+import { createPremiseView } from './premise.js';
 import { ReplayPlayer } from './replay-player.js';
 import { initializeTheme } from './theme.js';
 import './live.css';
@@ -32,6 +33,7 @@ function element<T extends HTMLElement>(selector: string): T {
 
 const room = element<HTMLElement>('#room');
 const episodeLabel = element<HTMLElement>('#episode');
+const premiseLabel = element<HTMLElement>('#episode-premise');
 const status = element<HTMLElement>('#status');
 const play = element<HTMLButtonElement>('#play');
 const timeline = element<HTMLInputElement>('#timeline');
@@ -103,6 +105,7 @@ async function main() {
     await response.json(),
   );
   episodeLabel.textContent = `${episode.scenario} · ${episode.id} · captured through event ${throughSequence}`;
+  void createPremiseView(premiseLabel, () => episode.id).refresh();
   room.style.aspectRatio = `${snapshot.map.width * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING} / ${snapshot.map.height * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING}`;
   const [events, sceneModule] = await Promise.all([
     loadEvents(episode.id, throughSequence),
