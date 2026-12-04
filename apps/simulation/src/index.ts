@@ -30,6 +30,7 @@ import {
   replayWorldEvents,
   type SimulationState,
 } from '@five-people/world-engine';
+import { measureActivity } from './activity.ts';
 
 const START_TIME = '2026-04-06T09:00:00.000Z';
 const EPISODE_MINUTES = 60;
@@ -83,6 +84,7 @@ export interface OfficeExperimentReport {
     byAgent: Record<string, TokenUsage & { requests: number }>;
   };
   evaluation: {
+    activity: ReturnType<typeof measureActivity>;
     groundedEffects: {
       claims: number;
       supportedClaims: number;
@@ -473,6 +475,7 @@ function makeReport(
       byAgent,
     },
     evaluation: {
+      activity: measureActivity(initialWorld, events),
       groundedEffects: {
         claims: groundedEffectClaims,
         supportedClaims: supportedEffectClaims,

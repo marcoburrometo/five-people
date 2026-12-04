@@ -12,6 +12,10 @@ export const ROOM_TILE_SIZE = 32;
 export const SCENE_HORIZONTAL_PADDING = 40;
 export const SCENE_VERTICAL_PADDING = 96;
 
+export function movementStepDuration(pathLength: number): number {
+  return pathLength > 0 ? Math.min(200, 4000 / pathLength) : 0;
+}
+
 export type CharacterMood =
   | 'calm'
   | 'positive'

@@ -1175,6 +1175,31 @@ test('concurrent reservations cannot overspend and are accounted on their origin
   assert.equal(ledger.total('2026-01-02'), 0);
 });
 
+test('agent decision records explicit speech delivery through public replay', async () => {
+  const initial = world();
+  const action = { type: 'SPEAK', text: 'Wait!', delivery: 'shouting' };
+  const { step, decision } = await stepWithAgent(
+    createSimulationState(initial),
+    {
+      ...deps(createFakeProvider({ action })),
+      random: { next: () => 0 },
+    },
+  );
+  assert.equal(decision.reason, 'accepted');
+  assert.deepEqual(
+    toPublicWorldEvent(step.result.event).payload.action,
+    action,
+  );
+  assert.deepEqual(
+    replayWorldEvents(initial, [step.result.event]),
+    step.state.world,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(toPublicWorldEvent(step.result.event)),
+    /secret-|memory-/,
+  );
+});
+
 test('whispers create isolated memories and replay survives checkpoint recovery', async () => {
   const initial = world();
   const state = createSimulationState(initial);

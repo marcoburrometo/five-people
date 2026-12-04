@@ -263,3 +263,48 @@ repetition, and replay equality. A null claim rate means there was no detectable
 claim, not perfect grounding. Seeded repeat-run regression tests compare actual
 events, usage and metrics. These offline fake-provider signals can reveal
 regressions but do not establish that one live model is better than another.
+
+### Dialogue and activity investigation
+
+For a reproducible baseline, run the command above with seed 42. The scripted
+60-minute run recorded 48 speeches, 12 waits and no moves or interactions;
+per-character mean gaps between recorded actions ranged from about 254 to 373
+seconds. This experiment schedules one decision per simulated minute, not the
+live four-second tick. Its zero movement is a consequence of its scripted
+provider's action selection, not evidence about live agents.
+
+In the first 18 turns, the characters had distinct work priorities (quality,
+credit, budget, audit and promotion), but often stated those priorities rather
+than answering each other. Noah twice said the launch could wait for a
+reliability check, and repeated a similar refusal to sign the estimate. The
+full run had 26 distinct normalized lines in 48 speeches (45.8% exact
+repetition). Exact matching misses paraphrases and cannot assess whether a
+repeated line is appropriate. The provider guidance now asks for recognizable
+voices and follow-up on unresolved questions, without prescribing a reply.
+The fixture does not exercise that prompt, so this is not proof of improvement
+in live-model dialogue.
+
+For a live evaluation, use consented, sanitized public event transcripts from
+multiple episodes and seeds, with no private memories or prompts. Have human
+reviewers independently sample consecutive turns, noting naturalness,
+repetition including paraphrases, continuity of questions and responses, and
+whether voices are distinguishable without names. Record sample sizes,
+disagreements, model configuration and examples; compare before and after on
+the same rubric. Do not equate heuristic scores with those judgments.
+
+The report's activity section counts committed actions by type, MOVE_TO actions
+and stationary moves, total Manhattan displacement, and each character's
+decision count and mean gap between committed actions. Displacement is a lower
+bound, not the actual path length. SIT updates the starting position for later
+movement. INTERACT and other visible actions appear in the action counts.
+Compare these with the configured decision cadence and actual screen
+recordings: event gaps omit failed or in-flight decisions and provider latency,
+while replay seeks and reduced-motion mode apply positions instantly.
+
+Normal playback previously spent 120 ms per tile: a one-tile move occupied
+only 0.6% of a 20-second per-character opportunity interval. It now spends up
+to 200 ms per tile, capped at four seconds per path to limit queue buildup.
+This only improves the visibility of recorded movement; it cannot remedy a
+lack of MOVE_TO decisions. Actual live action selection, playback backlog and
+screen visibility still require measurement before attributing stillness to
+one cause. Reduced-motion behavior remains unchanged.

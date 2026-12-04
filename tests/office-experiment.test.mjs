@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { measureActivity } from '../apps/simulation/src/activity.ts';
 import { runOfficeExperiment } from '../apps/simulation/src/index.ts';
 import { toPublicSnapshot } from '../packages/contracts/src/index.ts';
 import {
@@ -88,6 +89,9 @@ test('fixed-seed office narrative run is coherent, metered, and replayable', asy
   assert.equal(first.report.narrativeEvents.audienceInterventionMinute, 30);
   assert.equal(first.report.tokenUsage.provider, 'deterministic-fake');
   assert.equal(first.report.tokenUsage.requests, 60);
+  assert.equal(first.report.evaluation.activity.actionCounts.SPEAK, 48);
+  assert.equal(first.report.evaluation.activity.actionCounts.WAIT, 12);
+  assert.equal(first.report.evaluation.activity.movementActions, 0);
   assert.ok(first.report.tokenUsage.inputTokens > 0);
   assert.ok(first.report.tokenUsage.outputTokens > 0);
   assert.equal(first.report.coherence.score, 1);
@@ -115,4 +119,40 @@ test('fixed-seed office narrative run is coherent, metered, and replayable', asy
     JSON.stringify(toPublicSnapshot(first.replay.initialWorld)),
     /deadline forward|account that made the override|uncredited accessibility fix|drafted a resignation|vendor invoice/,
   );
+});
+
+test('activity metrics count recorded actions, displacement and decision gaps', () => {
+  const initial = createOfficeWorld('activity', '2026-01-01T00:00:00.000Z');
+  const agentId = initial.agents[0].id;
+  const start = initial.agents[0].position;
+  const event = (minute, action) => ({
+    type: 'action.applied',
+    occurredAt: `2026-01-01T00:0${minute}:00.000Z`,
+    payload: { agentId, action },
+  });
+  const result = measureActivity(initial, [
+    event(1, { type: 'MOVE_TO', position: { x: start.x + 2, y: start.y } }),
+    event(2, { type: 'SPEAK', text: 'Hello' }),
+    event(4, { type: 'MOVE_TO', position: { x: start.x + 2, y: start.y } }),
+    event(5, {
+      type: 'INTERACT',
+      targetAgentId: initial.agents[1].id,
+      interaction: 'wave',
+    }),
+  ]);
+  assert.deepEqual(result.actionCounts, { MOVE_TO: 2, SPEAK: 1, INTERACT: 1 });
+  assert.equal(result.movementActions, 2);
+  assert.equal(result.stationaryMoves, 1);
+  assert.equal(result.movementDisplacement, 2);
+  assert.equal(result.byAgent[agentId].meanIntervalMs, 80_000);
+  assert.equal(result.byAgent[initial.agents[1].id].meanIntervalMs, null);
+  const sitResult = measureActivity(initial, [
+    {
+      type: 'world.object_added',
+      payload: { object: { id: 'seat', position: { x: 4, y: 4 } } },
+    },
+    event(1, { type: 'SIT', objectId: 'seat' }),
+    event(2, { type: 'MOVE_TO', position: { x: 5, y: 4 } }),
+  ]);
+  assert.equal(sitResult.movementDisplacement, 1);
 });

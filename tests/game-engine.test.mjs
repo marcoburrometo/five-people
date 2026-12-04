@@ -5,10 +5,17 @@ import {
   getCharacterMood,
   getResponsiveCameraZoom,
   getSceneCameraZoom,
+  movementStepDuration,
   validatePublicReplay,
 } from '../packages/game-engine/src/index.ts';
 
 const timestamp = '2026-01-01T00:00:00.000Z';
+
+test('movement is visible while long paths have bounded playback time', () => {
+  assert.equal(movementStepDuration(0), 0);
+  assert.equal(movementStepDuration(5), 200);
+  assert.equal(movementStepDuration(40) * 40, 4000);
+});
 
 test('rendered moods use the same public condition thresholds as character details', () => {
   const mood = (valence, arousal) =>
