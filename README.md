@@ -68,15 +68,18 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - A verified local root can pause and resume the simulation without resetting
   the story or losing queued suggestions. In-flight model calls may finish and
   incur costs, but their results cannot commit after a pause.
-- On a root or administrator restart, Gemini can generate a fresh office cast
+- On a root or administrator restart, Gemini can generate a fresh cast
   and private story setup from the optional initial suggestion. Without text,
-  it proposes a new office story. The same text is also queued separately for
+  it proposes a new story. It selects a compatible room from the office,
+  cafe, studio, library and workshop themes. Furniture is rearranged on every
+  restart, even if a story calls for the same theme. The same text is also queued separately for
   follow-through; it is not proof that the requested event occurred. Model
   output and narrative coherence are fallible. If generation is unavailable
   or invalid, including with the offline fake provider, the restart uses the
   existing office setup and warns the administrator. The initial text and
   private setup are not included in public snapshots. See
-  [ADR 0036](docs/adr/0036-generated-office-restarts.md).
+  [ADR 0036](docs/adr/0036-generated-office-restarts.md) and
+  [ADR 0041](docs/adr/0041-restart-room-themes.md).
 - Verified root users and administrators can open the current episode's
   initial suggestion and character setup, including private goals and
   secrets, from the account controls. The view reads the stored initial

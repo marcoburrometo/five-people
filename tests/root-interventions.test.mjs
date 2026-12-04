@@ -1470,6 +1470,7 @@ test(
     let fail = false;
     const setup = {
       premise: 'A new fictional story.',
+      roomTheme: 'cafe',
       cast: ['Ava', 'Bea', 'Cora', 'Dara', 'Eva'].map((name, index) => ({
         name,
         age: 30 + index,
@@ -1506,9 +1507,26 @@ test(
           .private.setup.premise,
         setup.premise,
       );
+      const firstWorld = await repository.loadInitialCheckpoint(
+        generated.episodeId,
+      );
+      const second = await room.restartEpisode('root', {
+        expectedEpisodeId: generated.episodeId,
+        idempotencyKey: randomUUID(),
+      });
+      const secondWorld = await repository.loadInitialCheckpoint(
+        second.episodeId,
+      );
+      assert.match(secondWorld.map.id, /^room-cafe-/);
+      assert.notEqual(firstWorld.map.id, secondWorld.map.id);
+      assert.notDeepEqual(firstWorld.objects, secondWorld.objects);
+      assert.deepEqual(
+        (await room.replay()).snapshot.objects,
+        secondWorld.objects,
+      );
       fail = true;
       const fallbackRequest = {
-        expectedEpisodeId: generated.episodeId,
+        expectedEpisodeId: second.episodeId,
         idempotencyKey: randomUUID(),
         text: 'A fictional surprise.',
       };
@@ -3321,11 +3339,10 @@ test(
         ).length,
         0,
       );
+      const initial = await repository.loadInitialCheckpoint(restart.episodeId);
+      assert.ok(initial);
       assert.deepEqual(
-        replayWorldEvents(
-          createOfficeWorld(restart.episodeId, '2035-05-01T12:00:00.000Z'),
-          events,
-        ),
+        replayWorldEvents(initial, events),
         await repository.loadCurrentState(restart.episodeId),
       );
       const outcome = await getFirestore(app)

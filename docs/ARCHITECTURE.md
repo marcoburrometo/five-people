@@ -67,9 +67,12 @@ clients, including clients catching up from different cursors; this does not
 provide multi-replica presence or remove the need for production load testing.
 See [ADR 0004](adr/0004-local-live-room.md).
 
-Administrative restarts can generate a private office setup from the optional
+Administrative restarts can generate a private story setup from the optional
 initial suggestion. The validated initial world and fallback indicator are
 persisted with the restart; recovery and replay use the stored checkpoint.
+The generated story selects a bounded room theme and a seeded furniture layout;
+repeating a theme changes the previous arrangement. See
+[ADR 0041](adr/0041-restart-room-themes.md).
 Root and admin users can inspect the initial suggestion and setup through a
 separately authenticated endpoint. Public projections omit the generated
 private setup. See [ADR 0036](adr/0036-generated-office-restarts.md).

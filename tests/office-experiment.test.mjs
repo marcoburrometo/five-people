@@ -4,10 +4,83 @@ import { measureActivity } from '../apps/simulation/src/activity.ts';
 import { runOfficeExperiment } from '../apps/simulation/src/index.ts';
 import { toPublicSnapshot } from '../packages/contracts/src/index.ts';
 import {
+  findPresentationPath,
+  getRoomStyle,
+} from '../packages/game-engine/src/index.ts';
+import {
   createOfficeWorld,
   officeScenario,
+  restartRoomLayout,
 } from '../packages/scenarios/src/index.ts';
 import { createSeededRandom } from '../packages/world-engine/src/index.ts';
+
+test('restart room themes change arrangement without blocking the cast and are replayable', () => {
+  const themes = ['office', 'cafe', 'studio', 'library', 'workshop'];
+  const styles = new Set();
+  for (const theme of themes) {
+    let previous;
+    for (let index = 0; index < 30; index += 1) {
+      const episodeId = `restart-${theme}-${index}`;
+      const layout = restartRoomLayout(episodeId, theme, previous);
+      assert.deepEqual(layout, restartRoomLayout(episodeId, theme, previous));
+      if (previous) assert.notEqual(layout.map.id, previous);
+      const world = createOfficeWorld(episodeId, '2026-01-01T00:00:00.000Z', {
+        restartLayout: layout,
+      });
+      assert.deepEqual(toPublicSnapshot(world).objects, layout.objects);
+      const occupied = world.objects.map(({ position }) => position);
+      assert.equal(
+        new Set(occupied.map(({ x, y }) => `${x},${y}`)).size,
+        occupied.length,
+      );
+      assert.ok(
+        world.agents.every(
+          ({ position }) =>
+            !occupied.some(
+              (object) => object.x === position.x && object.y === position.y,
+            ),
+        ),
+      );
+      for (const agent of world.agents.slice(1)) {
+        assert.ok(
+          findPresentationPath(
+            world.map,
+            world.agents[0].position,
+            agent.position,
+            occupied,
+          ).length > 0,
+        );
+      }
+      for (const object of world.objects) {
+        const { x, y } = object.position;
+        const adjacent = [
+          { x: x - 1, y },
+          { x: x + 1, y },
+          { x, y: y - 1 },
+          { x, y: y + 1 },
+        ];
+        assert.ok(
+          adjacent.some(
+            (target) =>
+              (target.x === world.agents[0].position.x &&
+                target.y === world.agents[0].position.y) ||
+              findPresentationPath(
+                world.map,
+                world.agents[0].position,
+                target,
+                occupied,
+              ).length > 0,
+          ),
+        );
+      }
+      assert.ok(world.objects.some(({ kind }) => kind === 'power-switch'));
+      assert.ok(world.objects.some(({ kind }) => kind === 'extinguisher'));
+      previous = layout.map.id;
+    }
+    styles.add(JSON.stringify(getRoomStyle(previous)));
+  }
+  assert.equal(styles.size, themes.length);
+});
 
 test('new office backstories are sparse, varied and reproducible, never assigned to the whole cast', () => {
   const time = '2026-01-01T00:00:00.000Z';

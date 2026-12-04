@@ -107,6 +107,13 @@ captured credits are not refunded. Recorded partial effects remain in the
 old episode. UTC rollovers retain the existing durable recovery behavior.
 See [ADR 0038](adr/0038-restart-isolation-and-public-cast.md).
 
+Explicit restarts choose a story-compatible room theme from a bounded catalog
+and persist its seeded furniture arrangement. When the theme repeats, its
+arrangement differs from the previous initial layout. Failed setup generation
+keeps the authored office story and still rearranges the room. Restores and
+replay consume the saved map and objects without regenerating them. See
+[ADR 0041](adr/0041-restart-room-themes.md).
+
 Character roles, traits and histories can be published after administrator
 review. Approved profiles are stored per episode and included in live and
 replay snapshots. Existing episodes can have drafts generated from public
@@ -220,15 +227,16 @@ narrative quality with a live model still needs measurement.
 See [ADR 0031](adr/0031-episodic-backstory-influences.md).
 
 Root or administrator restarts can instead generate a fresh five-character
-office setup using the optional initial suggestion as a premise. The generated
+story and compatible room using the optional initial suggestion as a premise. The generated
 premise, goals and secrets remain private. The original suggestion is
 separately recorded for follow-through. The generated world is
 checkpointed before play, so replay and recovery never generate it again.
 Only allowlisted generated roles and traits that do not match the initial
 suggestion, goals or secrets are projected publicly; other generated details
 remain private. Older generated episodes use their stored initial checkpoint
-and restart text for the same projection. Public details are deliberately
-limited and do not include arbitrary model-generated prose.
+and restart text for the same projection. Additional profiles require explicit
+administrator review and publication as described in
+[ADR 0040](adr/0040-reviewed-public-cast.md).
 Root or administrators may review and publish a separate initial plot from
 the initial-setup control. It is moderated, checked for known private strings
 and credentials, and stored for its episode; semantic privacy still depends

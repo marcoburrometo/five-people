@@ -28,7 +28,11 @@ import {
   restoreFromRepository,
   type WorkerLease,
 } from '@five-people/database';
-import { createOfficeWorld, officeScenario } from '@five-people/scenarios';
+import {
+  createOfficeWorld,
+  officeScenario,
+  restartRoomLayout,
+} from '@five-people/scenarios';
 import {
   applyRootIntervention,
   applySceneChanges,
@@ -225,21 +229,26 @@ export class LiveRoom {
     }
     const now = this.clock.now();
     const day = episodeAt(now);
+    const previous = await this.repository.loadInitialCheckpoint(
+      request.expectedEpisodeId,
+    );
+    const roomLayout = restartRoomLayout(
+      `${day.id}-r-${request.idempotencyKey}`,
+      setup?.roomTheme ?? 'office',
+      previous?.map.id,
+    );
     const episode = {
       ...day,
       id: `${day.id}-r-${request.idempotencyKey}`,
       startsAt: now.toISOString(),
+      scenarioId: roomLayout.scenarioId,
+      scenario: roomLayout.title,
     };
-    const initial = createOfficeWorld(
-      episode.id,
-      episode.startsAt,
-      setup
-        ? {
-            setup,
-            ...(request.text ? { initialSuggestion: request.text } : {}),
-          }
-        : undefined,
-    );
+    const initial = createOfficeWorld(episode.id, episode.startsAt, {
+      restartLayout: roomLayout,
+      ...(setup ? { setup } : {}),
+      ...(request.text ? { initialSuggestion: request.text } : {}),
+    });
     const event =
       request.text === undefined
         ? undefined

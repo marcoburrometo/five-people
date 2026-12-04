@@ -139,6 +139,7 @@ test('office generator sends the premise as data and rejects invalid output', as
   let request;
   const setup = {
     premise: 'An office mystery.',
+    roomTheme: 'office',
     cast: ['Ava', 'Bea', 'Cora', 'Dara', 'Eva'].map((name, index) => ({
       name,
       age: 30,
@@ -175,6 +176,12 @@ test('office generator sends the premise as data and rejects invalid output', as
   });
   assert.deepEqual(usage, [[300, 200]]);
   assert.ok(settings.budget.total('2035-05-01') > 0);
+  delete setup.roomTheme;
+  await assert.rejects(
+    settings.officeSetupProvider(undefined, 'missing-theme'),
+    /room theme is missing/i,
+  );
+  setup.roomTheme = 'office';
   setup.cast[1].name = setup.cast[0].name;
   await assert.rejects(settings.officeSetupProvider(undefined, 'seed-2'));
 });

@@ -94,3 +94,5 @@ clearly readable below. Playback consumes recorded public events only and
 follows the viewer's theme. The Phaser scene uses original runtime-drawn pixel
 art, labelled characters and speaker-labelled subtitles. Character recaps and
 details contain public information only.
+Restarted rooms use theme-specific pixel-art floors, frames and furniture
+arrangements from the authoritative initial snapshot.

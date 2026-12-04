@@ -12,6 +12,70 @@ export const ROOM_TILE_SIZE = 32;
 export const SCENE_HORIZONTAL_PADDING = 40;
 export const SCENE_VERTICAL_PADDING = 96;
 
+const roomStyles = {
+  office: {
+    floor: 0xc5b99d,
+    light: 0xd0c4a8,
+    shade: 0xb9ac91,
+    line: 0xb5a98f,
+    wall: 0x51483e,
+    trim: 0x756958,
+    pattern: 'tile',
+  },
+  cafe: {
+    floor: 0xd1ae91,
+    light: 0xecd2b2,
+    shade: 0xaf816d,
+    line: 0x9a6f5c,
+    wall: 0x604535,
+    trim: 0xb78862,
+    pattern: 'checker',
+  },
+  studio: {
+    floor: 0x8e899f,
+    light: 0xb7aec3,
+    shade: 0x706b82,
+    line: 0x666278,
+    wall: 0x373a55,
+    trim: 0x777397,
+    pattern: 'tile',
+  },
+  library: {
+    floor: 0xa5815c,
+    light: 0xc49b70,
+    shade: 0x896849,
+    line: 0x785a40,
+    wall: 0x3e4c40,
+    trim: 0x849075,
+    pattern: 'plank',
+  },
+  workshop: {
+    floor: 0x9b9b8d,
+    light: 0xbab9a6,
+    shade: 0x7d8074,
+    line: 0x6a6d64,
+    wall: 0x384849,
+    trim: 0x899a8d,
+    pattern: 'plank',
+  },
+} as const;
+
+export function getRoomStyle(mapId: string) {
+  const match = /^room-(office|cafe|studio|library|workshop)-[0-2]$/.exec(
+    mapId,
+  );
+  const name = match?.[1];
+  switch (name) {
+    case 'cafe':
+    case 'studio':
+    case 'library':
+    case 'workshop':
+      return roomStyles[name];
+    default:
+      return roomStyles.office;
+  }
+}
+
 export function movementStepDuration(pathLength: number): number {
   return pathLength > 0 ? Math.min(200, 4000 / pathLength) : 0;
 }

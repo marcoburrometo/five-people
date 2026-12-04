@@ -152,6 +152,10 @@ test('restart persists the generated private setup and keeps the initial suggest
       const saved = results.get(request.idempotencyKey);
       return saved && { ...saved, duplicate: true };
     },
+    async loadInitialCheckpoint(id) {
+      return initialStates.find(({ initial }) => initial.episodeId === id)
+        ?.initial;
+    },
     async restartLiveEpisode(_user, request, episode, initial, state, event) {
       initialStates.push({ initial, state, event });
       const result = { episodeId: episode.id, duplicate: false };
@@ -161,6 +165,7 @@ test('restart persists the generated private setup and keeps the initial suggest
   };
   const makeSetup = (seed) => ({
     premise: `Private premise ${seed}`,
+    roomTheme: seed === 'first' ? 'cafe' : 'library',
     cast: Array.from({ length: 5 }, (_, i) => ({
       name: `${['Ava', 'Bea', 'Cora', 'Dara', 'Eva'][i]} ${seed === 'first' ? 'North' : 'South'}`,
       role: `Role ${i}`,
@@ -198,6 +203,8 @@ test('restart persists the generated private setup and keeps the initial suggest
   assert.equal(received[0].text, first.text);
   assert.equal(received[1].text, undefined);
   const firstWorld = initialStates[0].initial;
+  assert.match(firstWorld.map.id, /^room-cafe-/);
+  assert.match(initialStates[1].initial.map.id, /^room-library-/);
   const shuffled = createOfficeWorld('shuffle', date.toISOString(), {
     setup: makeSetup('first'),
     random: { next: () => 0 },
@@ -239,6 +246,7 @@ test('invalid generated setup explicitly falls back to the authored office', asy
   let saved;
   const repository = {
     async existingEpisodeRestart() {},
+    async loadInitialCheckpoint() {},
     async restartLiveEpisode(
       _user,
       _request,
@@ -274,6 +282,57 @@ test('invalid generated setup explicitly falls back to the authored office', asy
   });
   assert.equal(result.setupFallback, true);
   assert.equal(saved.agents[0].name, 'Mara Chen');
+});
+
+test('a repeated story theme changes its persisted room layout on each restart', async () => {
+  const date = new Date('2035-05-01T12:00:00.000Z');
+  const worlds = new Map();
+  const setup = {
+    roomTheme: 'cafe',
+    premise: 'Five colleagues work at a cafe.',
+    cast: ['Ava', 'Bea', 'Cora', 'Dara', 'Eva'].map((name, i) => ({
+      name,
+      age: 30,
+      role: 'Barista',
+      goal: `Goal ${i}`,
+      secret: `Secret ${i}`,
+      traits: ['Kind'],
+    })),
+  };
+  const repository = {
+    async existingEpisodeRestart() {},
+    async loadInitialCheckpoint(id) {
+      return worlds.get(id);
+    },
+    async restartLiveEpisode(_user, _request, episode, initial) {
+      worlds.set(episode.id, initial);
+      return { episodeId: episode.id, duplicate: false };
+    },
+  };
+  const room = new LiveRoom(
+    repository,
+    { now: () => date },
+    createFakeProvider(),
+    'worker',
+    {
+      episodeRestarts: true,
+      officeSetupProvider: async () => setup,
+    },
+  );
+  const first = await room.restartEpisode('root', {
+    expectedEpisodeId: 'episode-2035-05-01',
+    idempotencyKey: 'ad3276d2-8e27-47e0-8d3c-6e15de6c1f19',
+  });
+  const second = await room.restartEpisode('root', {
+    expectedEpisodeId: first.episodeId,
+    idempotencyKey: 'bc3276d2-8e27-47e0-8d3c-6e15de6c1f19',
+  });
+  const firstWorld = worlds.get(first.episodeId);
+  const secondWorld = worlds.get(second.episodeId);
+  assert.notEqual(firstWorld.map.id, secondWorld.map.id);
+  assert.notDeepEqual(firstWorld.objects, secondWorld.objects);
+  assert.ok(firstWorld.map.id.startsWith('room-cafe-'));
+  assert.ok(secondWorld.map.id.startsWith('room-cafe-'));
 });
 
 test('replay projects the stored initial checkpoint and fixes the public cursor', async () => {

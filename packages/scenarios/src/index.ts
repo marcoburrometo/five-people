@@ -9,7 +9,7 @@ import {
   type RandomSource,
 } from '@five-people/world-engine';
 import { sampleBackstories } from './backstories.ts';
-import { restartRoomLayout } from './room-layout.ts';
+import type { restartRoomLayout } from './room-layout.ts';
 
 export { restartRoomLayout } from './room-layout.ts';
 
@@ -238,7 +238,11 @@ export function createOfficeWorld(
     episodeId,
     sequence: 0,
     updatedAt,
-    map: options?.restartLayout?.map ?? { id: officeScenario.id, width: 18, height: 10 },
+    map: options?.restartLayout?.map ?? {
+      id: officeScenario.id,
+      width: 18,
+      height: 10,
+    },
     agents: (setup?.cast ?? officeScenario.cast).map((character, index) => {
       const position = positions[index];
       if (!position) throw new Error('Office cast position is missing');
@@ -284,28 +288,34 @@ export function createOfficeWorld(
         },
       };
     }),
-    objects: options?.restartLayout?.objects ?? [
-      { id: 'desk-mara', kind: 'desk', position: { x: 2, y: 3 } },
-      { id: 'desk-inez', kind: 'desk', position: { x: 5, y: 3 } },
-      { id: 'desk-jules', kind: 'desk', position: { x: 8, y: 3 } },
-      { id: 'desk-noah', kind: 'desk', position: { x: 11, y: 3 } },
-      { id: 'desk-leah', kind: 'desk', position: { x: 14, y: 3 } },
-      { id: 'meeting-table', kind: 'table', position: { x: 8, y: 7 } },
-      { id: 'office-phone', kind: 'phone', position: { x: 15, y: 7 } },
-      { id: 'office-printer', kind: 'printer', position: { x: 2, y: 7 } },
-      { id: 'office-plant', kind: 'plant', position: { x: 5, y: 7 } },
-      { id: 'office-power', kind: 'power-switch', position: { x: 10, y: 0 } },
-      {
-        id: 'office-extinguisher',
-        kind: 'extinguisher',
-        position: { x: 0, y: 4 },
-      },
-      { id: 'office-coffee', kind: 'coffee-machine', position: { x: 0, y: 2 } },
-      { id: 'office-radio', kind: 'radio', position: { x: 16, y: 3 } },
-      { id: 'office-sofa', kind: 'sofa', position: { x: 12, y: 7 } },
-    ].map((object, index) =>
-      setup && index < 5 ? { ...object, id: `desk-${index + 1}` } : object,
-    ),
+    objects:
+      options?.restartLayout?.objects ??
+      [
+        { id: 'desk-mara', kind: 'desk', position: { x: 2, y: 3 } },
+        { id: 'desk-inez', kind: 'desk', position: { x: 5, y: 3 } },
+        { id: 'desk-jules', kind: 'desk', position: { x: 8, y: 3 } },
+        { id: 'desk-noah', kind: 'desk', position: { x: 11, y: 3 } },
+        { id: 'desk-leah', kind: 'desk', position: { x: 14, y: 3 } },
+        { id: 'meeting-table', kind: 'table', position: { x: 8, y: 7 } },
+        { id: 'office-phone', kind: 'phone', position: { x: 15, y: 7 } },
+        { id: 'office-printer', kind: 'printer', position: { x: 2, y: 7 } },
+        { id: 'office-plant', kind: 'plant', position: { x: 5, y: 7 } },
+        { id: 'office-power', kind: 'power-switch', position: { x: 10, y: 0 } },
+        {
+          id: 'office-extinguisher',
+          kind: 'extinguisher',
+          position: { x: 0, y: 4 },
+        },
+        {
+          id: 'office-coffee',
+          kind: 'coffee-machine',
+          position: { x: 0, y: 2 },
+        },
+        { id: 'office-radio', kind: 'radio', position: { x: 16, y: 3 } },
+        { id: 'office-sofa', kind: 'sofa', position: { x: 12, y: 7 } },
+      ].map((object, index) =>
+        setup && index < 5 ? { ...object, id: `desk-${index + 1}` } : object,
+      ),
   });
   if (setup) {
     const profiles = publicGeneratedProfiles(world, options?.initialSuggestion);

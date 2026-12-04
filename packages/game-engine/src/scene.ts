@@ -16,6 +16,7 @@ import {
   describeReflection,
   findPresentationPath,
   getCharacterMood,
+  getRoomStyle,
   getSceneCameraZoom,
   movementStepDuration,
   ROOM_TILE_SIZE,
@@ -55,8 +56,6 @@ const ENVIRONMENT_DEPTH = 10_000;
 const LABEL_DEPTH = 10_100;
 const UI_DEPTH = 10_200;
 const ROOM_COLORS = {
-  floor: 0xc5b99d,
-  wall: 0x51483e,
   ink: 0x282b35,
   furniture: 0x795b43,
   wood: 0xa07850,
@@ -213,16 +212,26 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private createFloor() {
+    const style = getRoomStyle(this.initialSnapshot.map.id);
+    const texture = `${FLOOR_TEXTURE}-${this.initialSnapshot.map.id}`;
     const tile = this.makeGraphics();
-    tile.fillStyle(ROOM_COLORS.floor);
+    tile.fillStyle(style.floor);
     tile.fillRect(0, 0, ROOM_TILE_SIZE, ROOM_TILE_SIZE);
-    tile.fillStyle(0xd0c4a8);
-    tile.fillRect(0, 0, 16, 16);
-    tile.fillStyle(0xb9ac91);
-    tile.fillRect(20, 20, 8, 8);
-    tile.lineStyle(1, 0xb5a98f);
+    tile.fillStyle(style.light);
+    if (style.pattern === 'plank') {
+      tile.fillRect(0, 1, 32, 7);
+      tile.fillRect(0, 17, 32, 7);
+    } else {
+      tile.fillRect(0, 0, 16, 16);
+      if (style.pattern === 'checker') tile.fillRect(16, 16, 16, 16);
+    }
+    tile.fillStyle(style.shade);
+    if (style.pattern === 'plank') tile.fillRect(0, 15, 32, 2);
+    else if (style.pattern === 'tile') tile.fillRect(20, 20, 8, 8);
+    tile.lineStyle(1, style.line);
     tile.strokeRect(0.5, 0.5, ROOM_TILE_SIZE - 1, ROOM_TILE_SIZE - 1);
-    tile.generateTexture(FLOOR_TEXTURE, ROOM_TILE_SIZE, ROOM_TILE_SIZE);
+    if (!this.textures.exists(texture))
+      tile.generateTexture(texture, ROOM_TILE_SIZE, ROOM_TILE_SIZE);
     tile.destroy();
 
     this.add
@@ -231,7 +240,7 @@ export class RoomScene extends Phaser.Scene {
         0,
         this.initialSnapshot.map.width * ROOM_TILE_SIZE,
         this.initialSnapshot.map.height * ROOM_TILE_SIZE,
-        FLOOR_TEXTURE,
+        texture,
       )
       .setOrigin(0)
       .setDepth(0);
@@ -240,20 +249,29 @@ export class RoomScene extends Phaser.Scene {
   private createRoomFrame() {
     const width = this.initialSnapshot.map.width * ROOM_TILE_SIZE;
     const height = this.initialSnapshot.map.height * ROOM_TILE_SIZE;
+    const style = getRoomStyle(this.initialSnapshot.map.id);
     const frame = this.add.graphics().setDepth(2);
-    frame.fillStyle(ROOM_COLORS.wall);
+    frame.fillStyle(style.wall);
     frame.fillRect(0, 0, width, 8);
     frame.fillRect(0, 0, 8, height);
     frame.fillRect(width - 8, 0, 8, height);
     frame.fillRect(0, height - 8, width, 8);
-    frame.fillStyle(0x756958);
+    frame.fillStyle(style.trim);
     frame.fillRect(8, 8, width - 16, 3);
     this.add
-      .text(width / 2, 13, this.initialSnapshot.map.id, {
-        fontFamily: 'monospace',
-        fontSize: '10px',
-        color: '#f4e9d2',
-      })
+      .text(
+        width / 2,
+        13,
+        this.initialSnapshot.map.id.replace(
+          /^room-(office|cafe|studio|library|workshop)-[0-2]$/,
+          'the $1',
+        ),
+        {
+          fontFamily: 'monospace',
+          fontSize: '10px',
+          color: '#f4e9d2',
+        },
+      )
       .setOrigin(0.5, 0)
       .setDepth(3);
   }
