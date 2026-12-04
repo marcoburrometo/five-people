@@ -17,6 +17,7 @@ import {
   findPresentationPath,
   getCharacterMood,
   getSceneCameraZoom,
+  movementStepDuration,
   ROOM_TILE_SIZE,
   validatePublicReplay,
 } from './index.js';
@@ -1005,7 +1006,7 @@ export class RoomScene extends Phaser.Scene {
           targets: actor.sprite,
           x: this.tileCenter(position.x),
           y: this.tileCenter(position.y) + 6,
-          duration: 120,
+          duration: movementStepDuration(path.length),
           onUpdate: () => {
             actor.sprite.setDepth(actor.sprite.y + 6);
             this.positionAgentLabels(actor);
