@@ -86,6 +86,7 @@ server = await createProductionServer({
   repository: new FirestoreSimulationRepository(firestore, {
     enforceCurrentEpisode: true,
     requireViewers: true,
+    idleSimulation: settings.idleTickMs > 0,
     singleInstanceId: workerId,
   }),
   credits,
