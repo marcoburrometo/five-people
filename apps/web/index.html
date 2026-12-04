@@ -217,7 +217,7 @@
           <details class="wallet-details">
             <summary>Content, privacy and credit rules</summary>
             <p>Humor, light flirting, innuendo and non-graphic fictional conflict are welcome. We don't allow explicit sex, graphic violence, hate, targeted harassment, personal data, self-harm or instructions for real-world harm. AI moderation can make mistakes.</p>
-            <p>Credits are non-transferable and don't expire. They're held when a suggestion passes moderation and enters the queue, then spent when it's introduced into the story—not when a character follows it. Pending suggestions don't expire. Cancelled or undeliverable suggestions release their credits.</p>
+            <p>Credits are non-transferable and don't expire. They're held when a suggestion passes moderation and enters the queue, then spent when it's introduced into the story—even if the requested outcome later proves impossible or unsupported. Pending suggestions don't expire. Cancelled or undeliverable suggestions release their credits.</p>
             <p>Refunds or lost disputes may cancel pending suggestions or leave a credit deficit. New suggestions are blocked while a deficit remains; future top-ups and released credits cover it first. No automatic charge is made.</p>
             <p>Approved pending suggestions and applied text are public. Text is sent to Google for moderation and simulation. Use fictional details only.</p>
           </details>
@@ -331,6 +331,13 @@
               <button type="submit">Restart episode</button>
               <p id="root-restart-status" role="status"></p>
             </form>
+            <details id="root-initial-setup">
+              <summary>Initial episode setup</summary>
+              <p>Private: includes the initial suggestion and character secrets.</p>
+              <button id="root-initial-setup-refresh" type="button">Refresh setup</button>
+              <p id="root-initial-setup-status" role="status"></p>
+              <div id="root-initial-setup-content"></div>
+            </details>
           </div>
           <p id="account-status" role="status">
             Sign in to use a spectator credit wallet.

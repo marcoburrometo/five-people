@@ -68,6 +68,19 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - A verified local root can pause and resume the simulation without resetting
   the story or losing queued suggestions. In-flight model calls may finish and
   incur costs, but their results cannot commit after a pause.
+- On a root or administrator restart, Gemini can generate a fresh office cast
+  and private story setup from the optional initial suggestion. Without text,
+  it proposes a new office story. The same text is also queued separately for
+  follow-through; it is not proof that the requested event occurred. Model
+  output and narrative coherence are fallible. If generation is unavailable
+  or invalid, including with the offline fake provider, the restart uses the
+  existing office setup and warns the administrator. The initial text and
+  private setup are not included in public snapshots. See
+  [ADR 0036](docs/adr/0036-generated-office-restarts.md).
+- Verified root users and administrators can open the current episode's
+  initial suggestion and character setup, including private goals and
+  secrets, from the account controls. The view reads the stored initial
+  checkpoint and is not available to spectators.
 - The local worker also pauses with no connected viewers and resumes when a
   viewer returns, unless root paused it. Tabs count as separate connections;
   broken connections can take up to two 15-second heartbeats to detect.
@@ -117,14 +130,13 @@ exercise, work and relaxation affect bounded character conditions. Powered
 appliances cannot be used during an outage. New office episodes include a
 power switch, extinguisher, coffee machine, radio and sofa; existing episodes
 are not rewritten and can receive missing objects through suggestions.
-Compound physical suggestions commit together or remain unapplied; social
-follow-through stays pending separately, with physical progress visible in
-the queue. See [ADR 0032](docs/adr/0032-grounded-agent-decisions.md).
-Social suggestions can inspire an independent character response, including
-sharing fictional offscreen news. Nearby characters may then respond to the
-recorded speech. These responses and their relevance assessments are fallible;
-speech does not create physical world effects. See
-[ADR 0033](docs/adr/0033-social-suggestions-and-conversation.md).
+Supported suggestions are executed as validated, durable plans, including
+character gestures and compound scene/action sequences. Progress and completion
+refer to recorded events, not merely dialogue about an intended action. A
+partially completed plan can become impossible if the world changes.
+Interpretation and relevance assessment are fallible; speech does not create
+physical world effects. See
+[ADR 0035](docs/adr/0035-guaranteed-suggestion-follow-through.md).
 Private memories retain evidence provenance; relevant memories and advice
 derived from the character's own goals, personality and repeated behavior guide
 decisions without sharing private state. Offline experiments report grounding,
@@ -162,8 +174,8 @@ Example narrative:
 
 ## Audience interaction
 
-The local root can add suggestions to a public FIFO queue. The worker applies
-them at least 30 seconds apart, as untrusted observations rather than commands.
+The local root can add suggestions to a public FIFO queue. The worker introduces
+them at least 30 seconds apart, then interprets them as untrusted story data.
 New suggestions are AI-moderated before acceptance; this local test is not
 suitable for production.
 
@@ -173,12 +185,14 @@ suitable for production.
 | Trigger an event | "The power suddenly goes out." |
 | Change the environment | "An anonymous letter appears on the desk." |
 
-Characters may react rather than blindly executing a suggestion. The outcome
-remains unpredictable. The existing free-credit ledger is separate and is not
-used by the administrator queue. Non-root spectators can optionally use the separate
+Supported plans execute through the world engine; unsupported or impossible
+requests are reported explicitly and transient failures retry. Credits are
+captured when a suggestion enters the story, even if its requested outcome
+later proves unsupported or impossible. The existing free-credit ledger is
+separate and is not used by the administrator queue. Non-root spectators can optionally use the separate
 [Stripe test credit wallet](docs/STRIPE_TEST_SUGGESTIONS.md), with automatic
 moderation before reserving credits and signed server payment confirmation
-before crediting a top-up. Live payments remain disabled; see the
+before crediting a top-up. See the
 [production wallet runbook](docs/STRIPE_LIVE_WALLET.md) and
 [audience interaction](docs/AUCTIONS.md).
 
@@ -464,9 +478,8 @@ suggestion for the worker; it does not rewrite previous events. Pending
 suggestions, including those already queued before this change, are visible
 to every local viewer. They are processed FIFO at least 30 seconds apart.
 The first is eligible immediately; processing can take longer if the worker
-is busy. The offline fake
-director recognizes a small set of simple fire, blackout and weather phrases;
-other requests are reported as unsupported. With Gemini,
+is busy. The offline fake planner recognizes simple scene phrases and direct
+English gestures; other requests are reported as unsupported. With Gemini,
 the selected agent's private context, including its recent suggestions, is
 sent to Google as untrusted story data. Public snapshots omit the suggestion
 text; newly applied queued suggestions appear in public intervention events,
@@ -476,12 +489,14 @@ suggestions in dialogue: this is not a privacy or moderation guarantee. A
 visible environmental consequence can also reveal a private initial restart
 suggestion indirectly. Use
 only fictional test data. Root suggestions are replayable; AI moderation can
-make mistakes and does not moderate generated dialogue.
+make mistakes. Planned dialogue is separately moderated, but autonomous
+generated dialogue is not.
 See [ADR 0016](docs/adr/0016-public-local-suggestion-queue.md),
 [ADR 0008](docs/adr/0008-local-root-interventions.md) and
 [ADR 0009](docs/adr/0009-local-gemini-root-suggestions.md).
-The root-only **Restart episode** form starts a fresh Office story with the
-same authored cast until the next midnight UTC. Its optional initial
+The root-only **Restart episode** form starts a fresh Office story until the
+next midnight UTC, with a generated cast and setup when available and the
+authored cast as an explicitly reported fallback. Its optional initial
 suggestion follows the same privacy and provider rules. Pending queued
 suggestions remain queued for the new story. All viewers reconnect
 to the new episode. The previous episode remains in emulator storage, but
@@ -517,12 +532,11 @@ character's next opportunity. Reflections use already committed public context;
 results are discarded if the world changes after the decision was prepared.
 Sending dialogue and generating longer text can increase token costs.
 The most recent retained root suggestion is prioritized when fitting an agent
-context, but it can still be forgotten or omitted. Gemini may ignore it, and
-the current actions cannot directly create visitors. The event-driven director
-can propose supported environmental changes, subject to validation; it makes
-additional budgeted Gemini requests for root suggestions and occasional
-signalled public developments, so cost and latency can increase. It never
-receives private agent memories or whispers. See
+context, but it can still be forgotten or omitted. Suggestion planning and
+verification use additional budgeted Gemini requests and can increase cost
+and latency. The planner receives public world data rather than private agent
+memories or whispers. Occasional signalled public developments can also
+produce supported environmental changes. See
 [ADR 0011](docs/adr/0011-local-suggestion-context.md) and
 [ADR 0017](docs/adr/0017-authoritative-scene-context.md).
 

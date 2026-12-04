@@ -135,6 +135,50 @@ function reply(action) {
   );
 }
 
+test('office generator sends the premise as data and rejects invalid output', async () => {
+  let request;
+  const setup = {
+    premise: 'An office mystery.',
+    cast: ['Ava', 'Bea', 'Cora', 'Dara', 'Eva'].map((name, index) => ({
+      name,
+      age: 30,
+      role: `Role ${index}`,
+      goal: `Goal ${index}`,
+      secret: `Secret ${index}`,
+      traits: ['Curious'],
+    })),
+  };
+  const settings = createLiveProvider(
+    env,
+    async (_url, init) => {
+      request = JSON.parse(init.body);
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(setup) } }],
+          usage: { prompt_tokens: 300, completion_tokens: 200 },
+        }),
+      );
+    },
+    undefined,
+    clock,
+  );
+  const usage = [];
+  const result = await settings.officeSetupProvider(
+    'An office mystery.',
+    'seed-1',
+    (...tokens) => usage.push(tokens),
+  );
+  assert.deepEqual(result, setup);
+  assert.deepEqual(JSON.parse(request.messages[1].content), {
+    premise: 'An office mystery.',
+    seed: 'seed-1',
+  });
+  assert.deepEqual(usage, [[300, 200]]);
+  assert.ok(settings.budget.total('2035-05-01') > 0);
+  setup.cast[1].name = setup.cast[0].name;
+  await assert.rejects(settings.officeSetupProvider(undefined, 'seed-2'));
+});
+
 test('ordinary and hazardous decisions use the configured model and budget', async () => {
   const models = [];
   const settings = createLiveProvider(env, async (_url, init) => {

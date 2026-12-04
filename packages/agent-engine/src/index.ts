@@ -159,7 +159,7 @@ function buildDecisionGuidance(
   }
   return {
     goals: privateState.goals.slice(0, 5).map((goal) => goal.slice(0, 160)),
-    traits: (privateState.narrative?.traits ?? [])
+    traits: (privateState.setup?.traits ?? privateState.narrative?.traits ?? [])
       .slice(0, 5)
       .map((trait) => trait.slice(0, 120)),
     ...(condition ? { condition } : {}),

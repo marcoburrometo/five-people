@@ -45,12 +45,15 @@ export function createSuggestionQueueView() {
         const descriptions = {
           processing: 'Interpreting the suggestion',
           'awaiting-response': 'Waiting for an independent character response',
+          executing: 'Carrying out the suggestion',
           retrying:
             entry.reason === 'unrelated'
               ? 'Waiting for a relevant response'
               : 'Processing failed; will retry',
-          responded: 'Relevant response recorded',
+          responded: 'Relevant response or interaction recorded',
+          completed: 'Suggestion completed',
           unsupported: 'Could not interpret or support this suggestion',
+          impossible: 'The suggestion cannot be completed in this episode',
         };
         const label =
           entry.sequence !== undefined

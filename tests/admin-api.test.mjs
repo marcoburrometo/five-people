@@ -145,6 +145,61 @@ test('production suggestions and restarts require admin, moderation and audited 
   assert.equal(diagnostic.body.entries[0].detail, undefined);
 });
 
+test('production initial setup requires the admin claim', async () => {
+  let reads = 0;
+  let unavailable = false;
+  const setup = {
+    episode: {
+      id: 'episode-2035-05-01',
+      scenarioId: 'the-open-office',
+      scenario: 'The Open Office',
+      startsAt: '2035-05-01T00:00:00.000Z',
+      endsAt: '2035-05-02T00:00:00.000Z',
+    },
+    suggestion: 'A private suggestion.',
+    agents: Array.from({ length: 5 }, (_, i) => ({
+      id: `agent-${i}`,
+      name: `Character ${i}`,
+      goals: [`Goal ${i}`],
+      secrets: [`Secret ${i}`],
+    })),
+  };
+  const api = createAdminApi(
+    {
+      verifyIdToken: async (token) => ({
+        uid: token,
+        admin: token === 'admin',
+        root: true,
+      }),
+    },
+    { setSimulationRunningAsAdmin: async (running) => ({ running }) },
+    undefined,
+    undefined,
+    {
+      queue: {},
+      room: {
+        initialSetup: async () => {
+          reads += 1;
+          if (unavailable) throw new Error('unavailable');
+          return setup;
+        },
+      },
+      diagnostics: {},
+    },
+  );
+  const call = (token) =>
+    request(api, token, undefined, '/api/root/initial-setup', 'GET');
+  assert.equal((await call('Bearer root')).status, 403);
+  assert.equal(reads, 0);
+  const result = await call('Bearer admin');
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, setup);
+  assert.equal(result['Cache-Control'], 'no-store');
+  assert.equal(reads, 1);
+  unavailable = true;
+  assert.equal((await call('Bearer admin')).status, 503);
+});
+
 test('only an explicitly claimed, non-revoked administrator can control the simulation', async () => {
   const calls = [];
   const api = createAdminApi(

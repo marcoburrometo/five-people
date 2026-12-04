@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   RootEpisodeRestartRequestSchema,
+  RootInitialSetupSchema,
   RootInterventionRequestSchema,
   SimulationControlSchema,
 } from '@five-people/contracts';
@@ -27,7 +28,10 @@ export function createAdminApi(
       FirestoreSimulationRepository,
       'enqueueRootIntervention' | 'existingRootIntervention'
     >;
-    room: Pick<LiveRoom, 'restartEpisode' | 'existingEpisodeRestart'>;
+    room: Pick<
+      LiveRoom,
+      'restartEpisode' | 'existingEpisodeRestart' | 'initialSetup'
+    >;
     diagnostics: RootDiagnostics;
     moderate?: SuggestionModerator;
   },
@@ -52,13 +56,16 @@ export function createAdminApi(
       path !== '/api/root/simulation' &&
       path !== '/api/root/interventions' &&
       path !== '/api/root/restart' &&
+      path !== '/api/root/initial-setup' &&
       path !== '/api/root/diagnostics'
     )
       return next();
     response.setHeader?.('Cache-Control', 'no-store');
     if (
       request.method?.toUpperCase() !==
-      (path === '/api/root/diagnostics' ? 'GET' : 'POST')
+      (path === '/api/root/diagnostics' || path === '/api/root/initial-setup'
+        ? 'GET'
+        : 'POST')
     )
       return response.status(405).json({ error: 'Method not allowed' });
     const header = request.headers.authorization;
@@ -80,6 +87,19 @@ export function createAdminApi(
       return response
         .status(403)
         .json({ error: 'Administrator role required' });
+    if (path === '/api/root/initial-setup') {
+      try {
+        if (!controls) throw new Error('Initial setup unavailable');
+        return response.json(
+          RootInitialSetupSchema.parse(await controls.room.initialSetup()),
+        );
+      } catch {
+        console.error('Initial episode setup unavailable.');
+        return response
+          .status(503)
+          .json({ error: 'Initial setup unavailable' });
+      }
+    }
     if (path === '/api/root/diagnostics') {
       if (!controls)
         return response.status(503).json({ error: 'Diagnostics unavailable' });

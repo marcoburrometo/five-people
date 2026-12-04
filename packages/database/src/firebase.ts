@@ -10,7 +10,10 @@ import {
   type RootEpisodeRestartRequest,
   RootEpisodeRestartRequestSchema,
   RootInterventionRequestSchema,
+  SocialInteractionSchema,
   StoredSuggestionTextSchema,
+  type SuggestionPlan,
+  SuggestionPlanSchema,
   toPublicSnapshot,
   toPublicWorldEvent,
   type WorldEvent,
@@ -53,7 +56,16 @@ const DirectorJobSchema = z
     originEpisodeId: z.string().min(1).max(128).optional(),
     originEventId: z.string().min(1).max(128).optional(),
     queueSequence: z.number().int().positive().optional(),
-    phase: z.literal('social').optional(),
+    phase: z.enum(['social', 'plan']).optional(),
+    plan: SuggestionPlanSchema.optional(),
+    directInteraction: z
+      .object({
+        agentName: z.string().min(1).max(80),
+        targetName: z.string().min(1).max(80),
+        interaction: SocialInteractionSchema,
+      })
+      .strict()
+      .optional(),
     physicalConsequence: z
       .object({
         episodeId: z.string().min(1).max(128),
@@ -90,7 +102,7 @@ const DirectorOutcomeSchema = z.discriminatedUnion('outcome', [
     .strict(),
   z
     .object({
-      outcome: z.enum(['none', 'unsupported']),
+      outcome: z.enum(['none', 'unsupported', 'impossible']),
       at: z.number().int().nonnegative(),
     })
     .strict(),
@@ -122,6 +134,7 @@ const RestartOperationSchema = RootEpisodeRestartRequestSchema.extend({
   text: StoredSuggestionTextSchema.optional(),
   userId: z.string().min(1).max(128),
   episodeId: z.string().min(1).max(128),
+  setupFallback: z.literal(true).optional(),
 }).strict();
 
 export class EpisodeRestartConflictError extends Error {
@@ -164,7 +177,12 @@ export interface FencedSimulationRepository
     privateAgentStates?: Readonly<Record<string, unknown>>,
     now?: number,
     intervention?: QueuedIntervention,
-    director?: { job?: DirectorJob; signal?: string; compoundSocial?: boolean },
+    director?: {
+      job?: DirectorJob;
+      signal?: string;
+      compoundSocial?: boolean;
+      planAdvance?: boolean;
+    },
   ): Promise<boolean>;
   saveCheckpoint(
     checkpoint: SimulationCheckpoint<WorldState>,
@@ -561,7 +579,8 @@ export class FirestoreSimulationRepository
     eventValue?: WorldEvent,
     now = Date.now(),
     audit?: { id: string; actorId: string; at: string },
-  ): Promise<{ episodeId: string; duplicate: boolean }> {
+    setupFallback?: true,
+  ): Promise<{ episodeId: string; duplicate: boolean; setupFallback?: true }> {
     const request = RootEpisodeRestartRequestSchema.parse(requestValue);
     const episode = PublicEpisodeSchema.parse(episodeValue);
     const initial = WorldStateSchema.parse(initialValue);
@@ -647,7 +666,11 @@ export class FirestoreSimulationRepository
           existing.text !== request.text
         )
           throw new EpisodeRestartConflictError();
-        return { episodeId: existing.episodeId, duplicate: true };
+        return {
+          episodeId: existing.episodeId,
+          duplicate: true,
+          ...(existing.setupFallback ? { setupFallback: true as const } : {}),
+        };
       }
       if (liveEpisodeId(active.data(), now) !== request.expectedEpisodeId)
         throw new EpisodeRestartConflictError();
@@ -710,6 +733,7 @@ export class FirestoreSimulationRepository
         ...request,
         userId,
         episodeId: episode.id,
+        ...(setupFallback ? { setupFallback } : {}),
       });
       if (auditEntry)
         transaction.create(
@@ -809,7 +833,11 @@ export class FirestoreSimulationRepository
           .doc(checkpointId(state.sequence)),
         snapshot,
       );
-      return { episodeId: episode.id, duplicate: false };
+      return {
+        episodeId: episode.id,
+        duplicate: false,
+        ...(setupFallback ? { setupFallback } : {}),
+      };
     });
   }
 
@@ -825,6 +853,7 @@ export class FirestoreSimulationRepository
       job?: DirectorJob;
       signal?: string;
       compoundSocial?: boolean;
+      planAdvance?: boolean;
     },
   ): Promise<boolean> {
     const validEvent = WorldEventSchema.parse(event);
@@ -1027,14 +1056,115 @@ export class FirestoreSimulationRepository
               ? job.state !== 'pending'
               : queue.lastApplied + 1 !== job.sequence) ||
             !structurallyEqual(job, director.job) ||
-            (job.phase === 'social'
-              ? validEvent.type !== 'action.applied' ||
-                (validEvent.payload.action.type !== 'SPEAK' &&
-                  validEvent.payload.action.type !== 'INTERACT')
-              : validEvent.type !== 'world.context_changed')
+            (job.phase === 'plan'
+              ? !job.plan || job.plan.episodeId !== validEvent.episodeId
+              : job.phase === 'social'
+                ? validEvent.type !== 'action.applied' ||
+                  (validEvent.payload.action.type !== 'SPEAK' &&
+                    validEvent.payload.action.type !== 'INTERACT')
+                : validEvent.type !== 'world.context_changed')
           )
             throw new Error('Director job changed');
-          if (director.compoundSocial) {
+          if (job.directInteraction && job.phase !== 'plan') {
+            if (validEvent.type !== 'action.applied')
+              throw new Error('Direct interaction requires an action');
+            const action = validEvent.payload.action;
+            const actor = validState.agents.find(
+              (agent) => agent.id === validEvent.payload.agentId,
+            );
+            const target =
+              action.type === 'INTERACT'
+                ? validState.agents.find(
+                    (agent) => agent.id === action.targetAgentId,
+                  )
+                : undefined;
+            if (
+              action.type !== 'INTERACT' ||
+              actor?.name !== job.directInteraction.agentName ||
+              target?.name !== job.directInteraction.targetName ||
+              action.interaction !== job.directInteraction.interaction
+            )
+              throw new Error('Direct interaction does not match the job');
+          }
+          if (job.phase === 'plan' && job.plan) {
+            const step = job.plan.steps[job.plan.nextStep];
+            if (!step || director.planAdvance === undefined)
+              throw new Error('Missing suggestion plan step');
+            if (director.planAdvance) {
+              const matches =
+                step.type === 'scene'
+                  ? validEvent.type === 'world.context_changed' &&
+                    structurallyEqual(
+                      validEvent.payload.changes ?? [validEvent.payload.change],
+                      step.changes,
+                    )
+                  : validEvent.type === 'action.applied' &&
+                    validEvent.payload.agentId === step.command.agentId &&
+                    structurallyEqual(
+                      validEvent.payload.action,
+                      step.command.action,
+                    );
+              if (!matches)
+                throw new Error('Event does not match suggestion plan step');
+            } else if (
+              step.type !== 'action' ||
+              !['INTERACT', 'USE_OBJECT', 'SIT', 'SLEEP'].includes(
+                step.command.action.type,
+              ) ||
+              validEvent.type !== 'action.applied' ||
+              validEvent.payload.agentId !== step.command.agentId ||
+              validEvent.payload.action.type !== 'MOVE_TO'
+            ) {
+              throw new Error('Invalid suggestion approach movement');
+            }
+            if (!director.planAdvance) {
+              // Movement is recorded but the requested action remains pending.
+            } else if (job.plan.nextStep + 1 < job.plan.steps.length) {
+              const {
+                retryAfter: _retryAfter,
+                retryReason: _retryReason,
+                ...rest
+              } = job;
+              transaction.set(
+                directorRef.collection('jobs').doc(checkpointId(job.sequence)),
+                {
+                  ...rest,
+                  plan: { ...job.plan, nextStep: job.plan.nextStep + 1 },
+                  ...(validEvent.type === 'world.context_changed'
+                    ? {
+                        physicalConsequence: {
+                          episodeId: validEvent.episodeId,
+                          eventId: validEvent.eventId,
+                          eventSequence: validEvent.sequence,
+                          changeCount: validEvent.payload.changes?.length ?? 1,
+                        },
+                      }
+                    : {}),
+                },
+              );
+            } else {
+              transaction.set(directorRef, {
+                ...queue,
+                lastApplied: queue.lastApplied + 1,
+              });
+              transaction.update(
+                directorRef.collection('jobs').doc(checkpointId(job.sequence)),
+                { state: 'done' },
+              );
+              transaction.create(
+                directorRef
+                  .collection('outcomes')
+                  .doc(checkpointId(job.sequence)),
+                {
+                  outcome: 'applied',
+                  at: now,
+                  episodeId: validEvent.episodeId,
+                  eventId: validEvent.eventId,
+                  eventSequence: validEvent.sequence,
+                },
+              );
+            }
+          } else if (director.compoundSocial) {
             if (!job.durable || job.phase || job.source !== 'root')
               throw new Error('Invalid compound social suggestion job');
             const {
@@ -1291,7 +1421,9 @@ export class FirestoreSimulationRepository
   async existingEpisodeRestart(
     userId: string,
     value: unknown,
-  ): Promise<{ episodeId: string; duplicate: true } | undefined> {
+  ): Promise<
+    { episodeId: string; duplicate: true; setupFallback?: true } | undefined
+  > {
     const request = RootEpisodeRestartRequestSchema.parse(value);
     if (!userId || userId.length > 128) throw new TypeError('Invalid user ID');
     const operation = await this.firestore
@@ -1308,12 +1440,32 @@ export class FirestoreSimulationRepository
       existing.text !== request.text
     )
       throw new EpisodeRestartConflictError();
-    return { episodeId: existing.episodeId, duplicate: true };
+    return {
+      episodeId: existing.episodeId,
+      duplicate: true,
+      ...(existing.setupFallback ? { setupFallback: true as const } : {}),
+    };
+  }
+
+  async initialRestartSuggestion(episodeId: string): Promise<string | null> {
+    const match = /-r-([0-9a-f-]{36})$/i.exec(episodeId);
+    if (!match?.[1]) return null;
+    const operation = await this.firestore
+      .collection('liveRoom')
+      .doc('current')
+      .collection('restarts')
+      .doc(match[1])
+      .get();
+    if (!operation.exists) throw new Error('Restart record unavailable');
+    const restart = RestartOperationSchema.parse(operation.data());
+    if (restart.episodeId !== episodeId)
+      throw new Error('Restart record does not match episode');
+    return restart.text ?? null;
   }
 
   async nextDirectorJob(
     episodeId: string,
-    mode: 'any' | 'director' | 'social' = 'any',
+    mode: 'any' | 'director' | 'social' | 'planning' | 'plan' = 'any',
     now = Date.now(),
   ): Promise<DirectorJob | undefined> {
     const global = this.suggestionDirectorRef();
@@ -1324,7 +1476,9 @@ export class FirestoreSimulationRepository
     for (const document of pending.docs) {
       const job = DirectorJobSchema.parse(document.data());
       if (mode === 'social' && job.phase !== 'social') continue;
-      if (mode === 'director' && job.phase === 'social') continue;
+      if (mode === 'plan' && job.phase !== 'plan') continue;
+      if (mode === 'planning' && job.phase === 'plan') continue;
+      if (mode === 'director' && job.phase) continue;
       if (
         mode !== 'any' &&
         job.retryAfter !== undefined &&
@@ -1333,7 +1487,7 @@ export class FirestoreSimulationRepository
         continue;
       return job;
     }
-    if (mode === 'social') return undefined;
+    if (mode === 'social' || mode === 'plan') return undefined;
     const ref = this.episodeRef(episodeId).collection('director').doc('state');
     const snapshot = await ref.get();
     if (!snapshot.exists) return undefined;
@@ -1365,7 +1519,12 @@ export class FirestoreSimulationRepository
       | 'invalid-action'
       | 'unrelated'
       | 'waiting'
-      | 'social',
+      | 'social'
+      | 'plan'
+      | 'reset-plan'
+      | 'impossible',
+    directInteraction?: DirectorJob['directInteraction'],
+    planInput?: { plan: SuggestionPlan; worldSequence: number },
   ): Promise<void> {
     const job = DirectorJobSchema.parse(jobValue);
     const episode = this.episodeRef(episodeId);
@@ -1379,6 +1538,7 @@ export class FirestoreSimulationRepository
         leaseSnapshot,
         activeSnapshot,
         controlSnapshot,
+        episodeSnapshot,
       ] = await Promise.all([
         transaction.get(ref),
         transaction.get(ref.collection('jobs').doc(checkpointId(job.sequence))),
@@ -1393,6 +1553,7 @@ export class FirestoreSimulationRepository
               this.firestore.collection('liveRoom').doc('control'),
             )
           : Promise.resolve(undefined),
+        planInput ? transaction.get(episode) : Promise.resolve(undefined),
       ]);
       if (
         this.enforceCurrentEpisode &&
@@ -1415,8 +1576,49 @@ export class FirestoreSimulationRepository
         !structurallyEqual(DirectorJobSchema.parse(jobSnapshot.data()), job)
       )
         throw new Error('Director job changed');
+      if (outcome === 'plan') {
+        const plan = SuggestionPlanSchema.parse(planInput?.plan);
+        if (
+          !job.durable ||
+          job.source !== 'root' ||
+          job.phase === 'plan' ||
+          plan.episodeId !== episodeId ||
+          plan.nextStep !== 0 ||
+          (episodeSnapshot?.data()?.latestSequence ?? 0) !==
+            planInput?.worldSequence
+        )
+          throw new Error('Suggestion plan context changed');
+        const {
+          retryAfter: _retryAfter,
+          retryReason: _retryReason,
+          directInteraction: _directInteraction,
+          ...rest
+        } = job;
+        transaction.set(
+          ref.collection('jobs').doc(checkpointId(job.sequence)),
+          { ...rest, phase: 'plan', plan },
+        );
+        return;
+      }
+      if (outcome === 'reset-plan') {
+        if (!job.durable || job.phase !== 'plan' || job.plan?.nextStep !== 0)
+          throw new Error('Suggestion plan cannot be reset');
+        const { plan: _plan, phase: _phase, ...rest } = job;
+        transaction.set(
+          ref.collection('jobs').doc(checkpointId(job.sequence)),
+          rest,
+        );
+        return;
+      }
       if (outcome === 'social') {
-        if (!job.durable || job.source !== 'root' || job.phase)
+        if (
+          !job.durable ||
+          job.source !== 'root' ||
+          (job.phase &&
+            (!directInteraction ||
+              job.directInteraction ||
+              job.physicalConsequence))
+        )
           throw new Error('Invalid social suggestion job');
         const {
           retryAfter: _retryAfter,
@@ -1428,6 +1630,7 @@ export class FirestoreSimulationRepository
           {
             ...rest,
             phase: 'social',
+            ...(directInteraction ? { directInteraction } : {}),
           },
         );
         return;
@@ -1445,7 +1648,12 @@ export class FirestoreSimulationRepository
         );
         return;
       }
-      if (job.durable && outcome !== 'none' && outcome !== 'unsupported') {
+      if (
+        job.durable &&
+        outcome !== 'none' &&
+        outcome !== 'unsupported' &&
+        outcome !== 'impossible'
+      ) {
         transaction.update(
           ref.collection('jobs').doc(checkpointId(job.sequence)),
           { retryAfter: now + 30_000, retryReason: outcome },
@@ -1610,14 +1818,22 @@ export class FirestoreSimulationRepository
           return outcome.outcome === 'applied'
             ? {
                 ...identity,
-                status: 'responded' as const,
+                status: job.plan
+                  ? ('completed' as const)
+                  : ('responded' as const),
                 response: {
                   episodeId: outcome.episodeId,
                   eventId: outcome.eventId,
                   sequence: outcome.eventSequence,
                 },
               }
-            : { ...identity, status: 'unsupported' as const };
+            : {
+                ...identity,
+                status:
+                  outcome.outcome === 'impossible'
+                    ? ('impossible' as const)
+                    : ('unsupported' as const),
+              };
         }
         if (job.state !== 'pending')
           throw new Error('Completed suggestion has no outcome');
@@ -1625,9 +1841,11 @@ export class FirestoreSimulationRepository
           ...identity,
           status: job.retryReason
             ? ('retrying' as const)
-            : job.phase === 'social'
-              ? ('awaiting-response' as const)
-              : ('processing' as const),
+            : job.directInteraction || job.phase === 'plan'
+              ? ('executing' as const)
+              : job.phase === 'social'
+                ? ('awaiting-response' as const)
+                : ('processing' as const),
           ...(job.retryReason ? { reason: job.retryReason } : {}),
           ...(job.retryAfter
             ? { retryAt: new Date(job.retryAfter).toISOString() }

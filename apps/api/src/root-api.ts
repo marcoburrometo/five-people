@@ -1,6 +1,7 @@
 import {
   PublicSimulationStatusSchema,
   RootEpisodeRestartRequestSchema,
+  RootInitialSetupSchema,
   RootInterventionRequestSchema,
   SimulationControlSchema,
 } from '@five-people/contracts';
@@ -70,6 +71,7 @@ export function createRootApi(
       userId: string,
       value: unknown,
     ): Promise<{ episodeId: string; duplicate: boolean } | undefined>;
+    initialSetup?(): Promise<unknown>;
     simulationControl?(): Promise<{
       running: boolean;
       waitingForViewers: boolean;
@@ -139,6 +141,7 @@ export function createRootApi(
       path !== '/api/root/interventions' &&
       path !== '/api/root/diagnostics' &&
       path !== '/api/root/restart' &&
+      path !== '/api/root/initial-setup' &&
       path !== '/api/root/simulation'
     ) {
       next();
@@ -146,7 +149,9 @@ export function createRootApi(
     }
     if (
       request.method?.toUpperCase() !==
-      (path === '/api/root/diagnostics' ? 'GET' : 'POST')
+      (path === '/api/root/diagnostics' || path === '/api/root/initial-setup'
+        ? 'GET'
+        : 'POST')
     )
       return response.status(405).json({ error: 'Method not allowed' });
     const header = request.headers.authorization;
@@ -167,6 +172,20 @@ export function createRootApi(
     if (identity.root !== true)
       return response.status(403).json({ error: 'Root role required' });
     response.setHeader?.('Cache-Control', 'no-store');
+    if (path === '/api/root/initial-setup') {
+      try {
+        if (!restart?.initialSetup)
+          throw new Error('Initial setup unavailable');
+        return response.json(
+          RootInitialSetupSchema.parse(await restart.initialSetup()),
+        );
+      } catch {
+        console.error('Initial episode setup unavailable.');
+        return response
+          .status(503)
+          .json({ error: 'Initial setup unavailable' });
+      }
+    }
     if (path === '/api/root/diagnostics') {
       if (!diagnostics)
         return response.status(503).json({ error: 'Diagnostics unavailable' });

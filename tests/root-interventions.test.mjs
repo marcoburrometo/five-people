@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
+import { parseDirectInteraction } from '../apps/api/src/direct-interaction.ts';
 import {
   createDirector,
   createFakeDirector,
@@ -19,6 +20,11 @@ import {
   createFakeSuggestionAssessor,
   createSuggestionAssessor,
 } from '../apps/api/src/suggestion-assessment.ts';
+import { preflightSuggestionPlan } from '../apps/api/src/suggestion-execution.ts';
+import {
+  createFakeSuggestionPlanner,
+  createSuggestionPlanner,
+} from '../apps/api/src/suggestion-plan.ts';
 import {
   buildAgentContext,
   DailyBudget,
@@ -60,6 +66,622 @@ const createRootApi = (auth, queue, environment, diagnostics, restart) =>
     restart,
     async () => true,
   );
+
+async function waitForSuggestionPlanning(repository, episodeId) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const job = await repository.nextDirectorJob(episodeId);
+    if (!job || job.phase === 'plan') return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('Suggestion planning did not finish');
+}
+
+test('direct gesture recognition requires unambiguous actors and the entire request', () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('direct-gesture', '2035-05-01T00:00:00.000Z'),
+  );
+  assert.deepEqual(
+    parseDirectInteraction('Mara Chen kisses Jules Bennett.', snapshot),
+    {
+      agentName: 'Mara Chen',
+      targetName: 'Jules Bennett',
+      interaction: 'kiss',
+    },
+  );
+  assert.deepEqual(parseDirectInteraction('Jules hugs Mara', snapshot), {
+    agentName: 'Jules Bennett',
+    targetName: 'Mara Chen',
+    interaction: 'hug',
+  });
+  for (const text of [
+    'Mara kisses Jules and Inez hugs Noah',
+    'Mara does not kiss Jules',
+    'Imagine Mara kisses Jules',
+    'Mara kisses Mara',
+  ])
+    assert.equal(parseDirectInteraction(text, snapshot), undefined);
+  snapshot.agents[1].name = 'Mara Ortega';
+  assert.equal(
+    parseDirectInteraction('Mara kisses Jules', snapshot),
+    undefined,
+  );
+});
+
+test('model plans require a complete, schema-valid and independently assessed proposal', async () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('plan-provider', '2035-05-01T00:00:00.000Z'),
+  );
+  const calls = [];
+  const outputs = [
+    {
+      outcome: 'plan',
+      steps: [
+        {
+          type: 'action',
+          command: {
+            agentId: 'mara-chen',
+            action: {
+              type: 'INTERACT',
+              targetAgentId: 'jules-bennett',
+              interaction: 'kiss',
+            },
+          },
+        },
+      ],
+    },
+    { related: false },
+  ];
+  const planner = createSuggestionPlanner({
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+    budget: new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 10000,
+      maxOutputTokens: 1000,
+    }),
+    timeoutMs: 2000,
+    async request(messages) {
+      calls.push(messages);
+      return {
+        output: outputs.shift(),
+        usage: { inputTokens: 10, outputTokens: 10 },
+      };
+    },
+  });
+  const result = await planner(
+    {
+      sequence: 1,
+      source: 'root',
+      text: 'Mara kisses Jules and a dog appears',
+    },
+    snapshot,
+  );
+  assert.deepEqual(result, { outcome: 'error', reason: 'unrelated' });
+  assert.equal(calls.length, 2);
+  const context = JSON.parse(calls[0][1].content);
+  assert.ok(context.agents.every((agent) => !('private' in agent)));
+  assert.doesNotMatch(JSON.stringify(context), /memories|secrets|credentials/);
+});
+
+test('fake planning rejects scene keywords embedded in unsupported consequences', async () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('fake-plan', '2035-05-01T00:00:00.000Z'),
+  );
+  const planner = createFakeSuggestionPlanner();
+  assert.equal(
+    (await planner({ sequence: 1, source: 'root', text: 'It rains' }, snapshot))
+      .outcome,
+    'plan',
+  );
+  for (const text of [
+    'A fire starts while someone disappears',
+    'A dog appears carrying a secret message',
+    'The fire hurts everyone',
+  ]) {
+    assert.equal(
+      (await planner({ sequence: 1, source: 'root', text }, snapshot)).outcome,
+      'unsupported',
+    );
+  }
+});
+
+test('preflight records the actual extinguisher outcome rather than assuming fire is cleared', () => {
+  const now = new Date('2035-05-01T00:00:00.000Z');
+  const world = createOfficeWorld('object-effect', now.toISOString());
+  world.agents[0].position = { x: 1, y: 4 };
+  const steps = [
+    {
+      type: 'action',
+      command: {
+        agentId: world.agents[0].id,
+        action: { type: 'USE_OBJECT', objectId: 'office-extinguisher' },
+      },
+    },
+  ];
+  for (const [fire, expected] of [
+    [{ x: 1, y: 5 }, null],
+    [
+      { x: 15, y: 8 },
+      { x: 15, y: 8 },
+    ],
+  ]) {
+    world.environment = {
+      weather: 'clear',
+      lighting: 'normal',
+      fire,
+      smoke: true,
+    };
+    const result = preflightSuggestionPlan(world, steps, now);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.state.environment.fire, expected);
+    assert.equal(
+      result.events[0].payload.objectEffect,
+      expected ? 'interact' : 'extinguish-fire',
+    );
+  }
+});
+
+test(
+  'planned dialogue rejects private secrets, credentials and failed moderation before any effects',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    for (const scenario of [
+      {
+        text: createOfficeWorld('dialogue', '2035-05-01T12:00:00.000Z')
+          .agents[0].private.secrets[0],
+        moderate: async () => true,
+        status: 'unsupported',
+      },
+      {
+        text: 'password: abcdefgh123',
+        moderate: async () => true,
+        status: 'unsupported',
+      },
+      {
+        text: 'A dangerous statement',
+        moderate: async () => false,
+        status: 'unsupported',
+      },
+      {
+        text: 'An ordinary statement',
+        moderate: async () => {
+          throw new Error('unavailable');
+        },
+        status: 'retrying',
+      },
+    ]) {
+      const app = initializeApp(
+        { projectId: `demo-dialogue-plan-${randomUUID()}` },
+        randomUUID(),
+      );
+      const repository = new FirestoreSimulationRepository(getFirestore(app));
+      const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+      const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+      const room = new LiveRoom(
+        repository,
+        clock,
+        settings.provider,
+        'worker',
+        {
+          ...settings,
+          rootInterventions: true,
+          planSpeechModerator: scenario.moderate,
+          suggestionAssessor: async () => 'related',
+          suggestionPlanner: async () => ({
+            outcome: 'plan',
+            steps: [
+              {
+                type: 'scene',
+                changes: [{ type: 'weather', weather: 'rain' }],
+              },
+              {
+                type: 'action',
+                command: {
+                  agentId: 'mara-chen',
+                  action: { type: 'SPEAK', text: scenario.text },
+                },
+              },
+            ],
+          }),
+        },
+      );
+      try {
+        await repository.enqueueRootIntervention('root', {
+          idempotencyKey: randomUUID(),
+          text: 'It rains and Mara says hello',
+        });
+        await room.tick();
+        await room.stop();
+        const episode = await room.currentEpisode();
+        assert.deepEqual(
+          (await repository.readEventsAfter(episode.id, 0)).map(
+            (event) => event.type,
+          ),
+          ['root.intervention'],
+        );
+        assert.equal(
+          (await repository.publicSuggestionQueue()).followThrough[0].status,
+          scenario.status,
+        );
+      } finally {
+        await room.stop();
+        await deleteApp(app);
+      }
+    }
+  },
+);
+
+test(
+  'direct kiss persists across worker changes and completes only on the matching interaction',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-direct-${Date.now()}` },
+      `direct-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const options = {
+      ...createLiveProvider({ LIVE_AI_PROVIDER: 'fake' }),
+      rootInterventions: true,
+    };
+    const provider = {
+      async decide() {
+        throw new Error(
+          'Direct gestures must not depend on character decisions',
+        );
+      },
+    };
+    const workers = Array.from(
+      { length: 3 },
+      (_, index) =>
+        new LiveRoom(repository, clock, provider, `direct-${index}`, options),
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'Mara Chen kisses Jules Bennett',
+      });
+      await workers[0].tick();
+      await workers[0].stop();
+      const episode = await workers[0].currentEpisode();
+      const job = await repository.nextDirectorJob(episode.id);
+      assert.deepEqual(job.plan.steps[0], {
+        type: 'action',
+        command: {
+          agentId: 'mara-chen',
+          action: {
+            type: 'INTERACT',
+            targetAgentId: 'jules-bennett',
+            interaction: 'kiss',
+          },
+        },
+      });
+      const current = await repository.loadCurrentState(episode.id);
+      const speech = reduceWorld(
+        current,
+        {
+          agentId: 'mara-chen',
+          action: { type: 'SPEAK', text: 'I will kiss Jules.' },
+        },
+        clock.now(),
+      );
+      assert.equal(speech.ok, true);
+      const lease = await repository.acquireWorkerLease(
+        episode.id,
+        'direct-forgery',
+        15_000,
+        clock.now().getTime(),
+      );
+      assert.ok(lease);
+      await assert.rejects(
+        repository.commitEvent(
+          speech.event,
+          speech.state,
+          toPublicSnapshot(speech.state),
+          lease.fencingToken,
+          {},
+          clock.now().getTime(),
+          undefined,
+          { job, planAdvance: true },
+        ),
+        /Event does not match suggestion plan step/,
+      );
+      await repository.releaseWorkerLease(
+        episode.id,
+        'direct-forgery',
+        lease.fencingToken,
+        clock.now().getTime(),
+      );
+      await workers[1].tick();
+      await workers[1].stop();
+      const before = await repository.readEventsAfter(episode.id, 0);
+      assert.equal(before.at(-1).payload.action.type, 'MOVE_TO');
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'executing',
+      );
+      await workers[2].tick();
+      await workers[2].stop();
+      const events = await repository.readEventsAfter(episode.id, 0);
+      const final = events.at(-1);
+      assert.equal(final.type, 'action.applied');
+      assert.equal(final.payload.agentId, 'mara-chen');
+      assert.deepEqual(final.payload.action, {
+        type: 'INTERACT',
+        targetAgentId: 'jules-bennett',
+        interaction: 'kiss',
+      });
+      const status = (await repository.publicSuggestionQueue())
+        .followThrough[0];
+      assert.equal(status.status, 'completed');
+      assert.equal(status.response.eventId, final.eventId);
+      assert.deepEqual(
+        replayWorldEvents(
+          createOfficeWorld(episode.id, episode.startsAt),
+          events,
+        ),
+        await repository.loadCurrentState(episode.id),
+      );
+    } finally {
+      for (const worker of workers) await worker.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'compound plans persist each consequence and never complete after only a partial result',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-plan-${Date.now()}` },
+      `plan-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const workers = Array.from(
+      { length: 4 },
+      (_, index) =>
+        new LiveRoom(repository, clock, settings.provider, `plan-${index}`, {
+          ...settings,
+          rootInterventions: true,
+        }),
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'A dog appears and Mara kisses Jules',
+      });
+      await workers[0].tick();
+      await workers[0].stop();
+      const episode = await workers[0].currentEpisode();
+      assert.equal(
+        (await repository.nextDirectorJob(episode.id)).plan.steps.length,
+        2,
+      );
+      await workers[1].tick();
+      await workers[1].stop();
+      const pending = await repository.nextDirectorJob(episode.id);
+      assert.equal(pending.plan.nextStep, 1);
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'executing',
+      );
+      const partial = await repository.readEventsAfter(episode.id, 0);
+      assert.equal(
+        partial.filter((event) => event.type === 'world.context_changed')
+          .length,
+        1,
+      );
+      await workers[2].tick();
+      await workers[2].stop();
+      assert.equal(
+        (await repository.nextDirectorJob(episode.id)).plan.nextStep,
+        1,
+      );
+      await workers[3].tick();
+      await workers[3].stop();
+      const events = await repository.readEventsAfter(episode.id, 0);
+      const interactions = events.filter(
+        (event) =>
+          event.type === 'action.applied' &&
+          event.payload.action.type === 'INTERACT',
+      );
+      assert.equal(interactions.length, 1);
+      assert.deepEqual(interactions[0].payload.action, {
+        type: 'INTERACT',
+        targetAgentId: 'jules-bennett',
+        interaction: 'kiss',
+      });
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'completed',
+      );
+      assert.deepEqual(
+        replayWorldEvents(
+          createOfficeWorld(episode.id, episode.startsAt),
+          events,
+        ),
+        await repository.loadCurrentState(episode.id),
+      );
+    } finally {
+      for (const worker of workers) await worker.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'an invalid later plan step prevents earlier consequences from committing',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-impossible-${Date.now()}` },
+      `impossible-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const room = new LiveRoom(
+      repository,
+      clock,
+      settings.provider,
+      'invalid-plan',
+      {
+        ...settings,
+        rootInterventions: true,
+        async suggestionPlanner() {
+          return {
+            outcome: 'plan',
+            steps: [
+              {
+                type: 'scene',
+                changes: [{ type: 'weather', weather: 'rain' }],
+              },
+              {
+                type: 'action',
+                command: {
+                  agentId: 'mara-chen',
+                  action: {
+                    type: 'INTERACT',
+                    targetAgentId: 'missing',
+                    interaction: 'kiss',
+                  },
+                },
+              },
+            ],
+          };
+        },
+      },
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'It rains and Mara kisses an absent person',
+      });
+      await room.tick();
+      await room.stop();
+      const episode = await room.currentEpisode();
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'impossible',
+      );
+      assert.deepEqual(
+        (await repository.readEventsAfter(episode.id, 0)).map(
+          (event) => event.type,
+        ),
+        ['root.intervention'],
+      );
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'an episode change cannot turn a partially executed plan into a completion',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-plan-rollover-${Date.now()}` },
+      randomUUID(),
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    let time = Date.parse('2035-05-01T12:00:00.000Z');
+    const clock = { now: () => new Date(time) };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const workers = Array.from(
+      { length: 3 },
+      (_, index) =>
+        new LiveRoom(
+          repository,
+          clock,
+          settings.provider,
+          `rollover-plan-${index}`,
+          {
+            ...settings,
+            rootInterventions: true,
+          },
+        ),
+    );
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'A dog appears and Mara kisses Jules',
+      });
+      await workers[0].tick();
+      await workers[0].stop();
+      const old = await workers[0].currentEpisode();
+      await workers[1].tick();
+      await workers[1].stop();
+      assert.equal((await repository.nextDirectorJob(old.id)).plan.nextStep, 1);
+      time += 86_400_000;
+      await workers[2].tick();
+      await workers[2].stop();
+      const current = await workers[2].currentEpisode();
+      const status = (await repository.publicSuggestionQueue())
+        .followThrough[0];
+      assert.equal(status.status, 'impossible');
+      assert.equal(status.physicalResponse.episodeId, old.id);
+      assert.equal((await repository.readEventsAfter(current.id, 0)).length, 0);
+    } finally {
+      for (const worker of workers) await worker.stop();
+      await deleteApp(app);
+    }
+  },
+);
 
 test('director rejects unsupported, hypothetical and invalid model output without fabricating events', async () => {
   const snapshot = toPublicSnapshot(
@@ -457,7 +1079,7 @@ test('compound planning reserves distinct object positions, retains one-change s
 });
 
 test(
-  'compound suggestions atomically record physical consequences and recover pending social work',
+  'unsupported compound clauses do not commit a partial physical consequence',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
     const require = createRequire(
@@ -492,52 +1114,20 @@ test(
       await room.tick();
       await room.stop();
       const { episode, snapshot } = await room.snapshot();
-      assert.equal(snapshot.environment.lighting, 'outage');
+      assert.notEqual(snapshot.environment?.lighting, 'outage');
       assert.equal(
         snapshot.objects.filter((object) =>
           ['dog', 'cat'].includes(object.kind),
         ).length,
-        2,
+        0,
       );
       const events = await repository.readEventsAfter(episode.id, 0);
-      const physical = events.filter(
-        (event) => event.type === 'world.context_changed',
+      assert.equal(
+        events.filter((event) => event.type === 'world.context_changed').length,
+        0,
       );
-      assert.equal(physical.length, 1);
-      assert.equal(physical[0].payload.changes.length, 3);
-      const pending = await repository.nextDirectorJob(
-        episode.id,
-        'social',
-        clock.now().getTime(),
-      );
-      assert.equal(pending.phase, 'social');
-      assert.equal(pending.physicalConsequence.eventId, physical[0].eventId);
       const queue = await repository.publicSuggestionQueue();
-      assert.equal(queue.followThrough[0].status, 'awaiting-response');
-      assert.equal(queue.followThrough[0].physicalResponse.changeCount, 3);
-      const recovered = new LiveRoom(
-        repository,
-        clock,
-        createFakeProvider({
-          action: { type: 'SPEAK', text: 'I am terrified; I am panicking!' },
-        }),
-        'compound-recovered',
-        { ...settings, rootInterventions: true },
-      );
-      try {
-        await recovered.tick();
-        await recovered.stop();
-        const after = await repository.publicSuggestionQueue();
-        assert.equal(after.followThrough[0].status, 'responded');
-        assert.equal(
-          (await repository.readEventsAfter(episode.id, 0)).filter(
-            (event) => event.type === 'world.context_changed',
-          ).length,
-          1,
-        );
-      } finally {
-        await recovered.stop();
-      }
+      assert.equal(queue.followThrough[0].status, 'unsupported');
     } finally {
       await room.stop();
       await deleteApp(app);
@@ -656,6 +1246,143 @@ async function dispatch(
   );
   return { status, result, headers };
 }
+
+test('initial setup is available only to verified local root without caching', async () => {
+  const world = createOfficeWorld(
+    'episode-2035-05-01',
+    '2035-05-01T00:00:00.000Z',
+  );
+  const setup = {
+    episode: {
+      id: world.episodeId,
+      scenarioId: 'the-open-office',
+      scenario: 'The Open Office',
+      startsAt: '2035-05-01T00:00:00.000Z',
+      endsAt: '2035-05-02T00:00:00.000Z',
+    },
+    suggestion: 'A private suggestion.',
+    agents: world.agents.map(({ id, name, private: state }) => ({
+      id,
+      name,
+      goals: state.goals,
+      secrets: state.secrets,
+      narrative: state.narrative,
+    })),
+  };
+  let reads = 0;
+  const handler = createRootApi(
+    {
+      async verifyIdToken(token) {
+        return { uid: token, root: token === 'root' };
+      },
+    },
+    { async enqueueRootIntervention() {}, async publicSuggestionQueue() {} },
+    settings,
+    undefined,
+    {
+      async restartEpisode() {},
+      async initialSetup() {
+        reads += 1;
+        return setup;
+      },
+    },
+  );
+  const get = (token) =>
+    dispatch(handler, token, undefined, '/api/root/initial-setup', 'GET');
+  assert.equal((await get()).status, 401);
+  assert.equal((await get('spectator')).status, 403);
+  assert.equal(reads, 0);
+  const response = await get('root');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers['Cache-Control'], 'no-store');
+  assert.equal(response.result.suggestion, setup.suggestion);
+  assert.deepEqual(response.result.agents[0].secrets, setup.agents[0].secrets);
+});
+
+test(
+  'generated restarts persist their setup, replay it, and retain fallback warnings',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-generated-${Date.now()}` },
+      `generated-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const now = new Date('2035-05-01T12:00:00.000Z');
+    let fail = false;
+    const setup = {
+      premise: 'A new fictional story.',
+      cast: ['Ava', 'Bea', 'Cora', 'Dara', 'Eva'].map((name, index) => ({
+        name,
+        age: 30 + index,
+        role: `Role ${index}`,
+        goal: `Goal ${index}`,
+        secret: `Private secret ${index}`,
+        traits: [`Trait ${index}`],
+      })),
+    };
+    const room = new LiveRoom(
+      repository,
+      { now: () => now },
+      createFakeProvider({ action: { type: 'WAIT', seconds: 1 } }),
+      'generated-worker',
+      {
+        episodeRestarts: true,
+        officeSetupProvider: async () => {
+          if (fail) throw new Error('test failure');
+          return setup;
+        },
+      },
+    );
+    try {
+      const request = {
+        expectedEpisodeId: (await room.currentEpisode()).id,
+        idempotencyKey: randomUUID(),
+      };
+      const generated = await room.restartEpisode('root', request);
+      assert.equal((await room.initialSetup()).agents[0].name, 'Ava');
+      await room.tick();
+      assert.equal((await room.replay()).snapshot.agents[0].name, 'Ava');
+      assert.equal(
+        (await repository.loadInitialCheckpoint(generated.episodeId)).agents[0]
+          .private.setup.premise,
+        setup.premise,
+      );
+      fail = true;
+      const fallbackRequest = {
+        expectedEpisodeId: generated.episodeId,
+        idempotencyKey: randomUUID(),
+        text: 'A fictional surprise.',
+      };
+      const fallback = await room.restartEpisode('root', fallbackRequest);
+      assert.equal(fallback.setupFallback, true);
+      assert.equal(
+        (await room.restartEpisode('root', fallbackRequest)).setupFallback,
+        true,
+      );
+      const initial = await room.initialSetup();
+      assert.equal(initial.suggestion, fallbackRequest.text);
+      assert.equal(initial.agents[0].name, 'Mara Chen');
+      assert.doesNotMatch(
+        JSON.stringify(await room.snapshot()),
+        /fictional surprise/,
+      );
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
 
 test('public queue endpoint returns only the repository projection without authentication', async () => {
   const projection = {
@@ -1409,6 +2136,7 @@ test(
     let room = new LiveRoom(repo, clock, gemini.provider, 'mock-worker', {
       ...gemini,
       directorProvider: undefined,
+      suggestionPlanner: async () => ({ outcome: 'unsupported' }),
       rootInterventions: true,
       rootDiagnostics: trace,
     });
@@ -1444,6 +2172,7 @@ test(
       room = new LiveRoom(repo, clock, gemini.provider, 'replacement-worker', {
         ...gemini,
         directorProvider: undefined,
+        suggestionPlanner: async () => ({ outcome: 'unsupported' }),
         rootInterventions: true,
         rootDiagnostics: trace,
       });
@@ -1458,6 +2187,7 @@ test(
       );
       milliseconds += 14_000;
       await room.tick();
+      await waitForSuggestionPlanning(repo, episode.id);
       milliseconds += 1000;
       await room.tick();
       const events = await repo.readEventsAfter(episode.id, 0);
@@ -1529,7 +2259,9 @@ test(
       );
       const entries = RootDiagnosticsSchema.parse(response.result).entries;
       assert.deepEqual(
-        entries.map((entry) => entry.kind),
+        entries
+          .filter((entry) => entry.kind !== 'director-finished')
+          .map((entry) => entry.kind),
         [
           'queued',
           'intervention-committed',
@@ -1622,7 +2354,7 @@ test(
       ...settings,
       rootInterventions: true,
       simulationControls: true,
-      async directorProvider() {
+      async suggestionPlanner() {
         started();
         return response;
       },
@@ -1637,15 +2369,12 @@ test(
       const episode = await room.currentEpisode();
       await room.setSimulationRunning(false);
       await room.setSimulationRunning(true);
-      release({
-        outcome: 'change',
-        change: { type: 'fire', position: { x: 1, y: 1 }, smoke: true },
-      });
+      release({ outcome: 'unsupported' });
       await room.stop();
       assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 1);
       assert.equal((await repository.nextDirectorJob(episode.id)).sequence, 1);
     } finally {
-      release({ outcome: 'none' });
+      release({ outcome: 'unsupported' });
       await room.stop();
       await deleteApp(app);
     }
@@ -1687,7 +2416,7 @@ test(
       rootInterventions: true,
       simulationControls: true,
       requireViewers: true,
-      async directorProvider() {
+      async suggestionPlanner() {
         started();
         return response;
       },
@@ -1704,15 +2433,12 @@ test(
       const left = room.setViewersPresent(false);
       const joined = room.setViewersPresent(true);
       await Promise.all([left, joined]);
-      release({
-        outcome: 'change',
-        change: { type: 'fire', position: { x: 1, y: 1 }, smoke: true },
-      });
+      release({ outcome: 'unsupported' });
       await room.stop();
       assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 1);
       assert.equal((await repository.nextDirectorJob(episode.id)).sequence, 1);
     } finally {
-      release({ outcome: 'none' });
+      release({ outcome: 'unsupported' });
       await room.stop();
       await deleteApp(app);
     }
@@ -1772,6 +2498,8 @@ test(
       assert.equal(status.followThrough[0].legacyEpisodeId, old.id);
       assert.doesNotMatch(JSON.stringify(status), /fireeeee/);
       await room.tick();
+      await waitForSuggestionPlanning(repository, restarted.episodeId);
+      await room.tick();
       await room.stop();
       assert.ok((await room.snapshot()).snapshot.environment.fire);
       assert.equal(
@@ -1825,7 +2553,7 @@ test(
         ...settings,
         rootInterventions: true,
         episodeRestarts: true,
-        async directorProvider() {
+        async suggestionPlanner() {
           started();
           return response;
         },
@@ -1843,10 +2571,7 @@ test(
         idempotencyKey: randomUUID(),
         expectedEpisodeId: old.id,
       });
-      release({
-        outcome: 'change',
-        change: { type: 'fire', position: { x: 1, y: 1 }, smoke: true },
-      });
+      release({ outcome: 'unsupported' });
       await room.stop();
       assert.equal((await room.snapshot()).episode.id, result.episodeId);
       assert.equal((await room.snapshot()).snapshot.environment, undefined);
@@ -1865,6 +2590,8 @@ test(
       );
       try {
         await recovered.tick();
+        await waitForSuggestionPlanning(repository, result.episodeId);
+        await recovered.tick();
         await recovered.stop();
         assert.ok((await recovered.snapshot()).snapshot.environment.fire);
         assert.equal(
@@ -1881,7 +2608,7 @@ test(
         await recovered.stop();
       }
     } finally {
-      release({ outcome: 'none' });
+      release({ outcome: 'unsupported' });
       await room.stop();
       await deleteApp(app);
     }
@@ -1922,7 +2649,7 @@ test(
       ...settings,
       rootInterventions: true,
       episodeRestarts: true,
-      async directorProvider() {
+      async suggestionPlanner() {
         started();
         return response;
       },
@@ -1936,10 +2663,7 @@ test(
       await didStart;
       const old = await room.currentEpisode();
       time += 2000;
-      release({
-        outcome: 'change',
-        change: { type: 'fire', position: { x: 1, y: 1 }, smoke: true },
-      });
+      release({ outcome: 'unsupported' });
       await room.stop();
       assert.equal(
         (await repository.readEventsAfter(old.id, 0)).filter(
@@ -1960,6 +2684,9 @@ test(
       );
       try {
         await recovered.tick();
+        const nextEpisode = await recovered.currentEpisode();
+        await waitForSuggestionPlanning(repository, nextEpisode.id);
+        await recovered.tick();
         await recovered.stop();
         const { episode, snapshot } = await recovered.snapshot();
         assert.notEqual(episode.id, old.id);
@@ -1967,13 +2694,13 @@ test(
         assert.equal(await repository.nextDirectorJob(episode.id), undefined);
         assert.equal(
           (await repository.publicSuggestionQueue()).followThrough[0].status,
-          'responded',
+          'completed',
         );
       } finally {
         await recovered.stop();
       }
     } finally {
-      release({ outcome: 'none' });
+      release({ outcome: 'unsupported' });
       await room.stop();
       await deleteApp(app);
     }
@@ -2015,6 +2742,9 @@ test(
         text: 'Un cucciolo entra nella stanza.',
       });
       await room.tick();
+      const current = await room.currentEpisode();
+      await waitForSuggestionPlanning(repository, current.id);
+      await room.tick();
       await room.stop();
       const { episode, snapshot } = await room.snapshot();
       assert.equal(snapshot.agents.length, 5);
@@ -2040,7 +2770,7 @@ test(
 );
 
 test(
-  'an awaiting social suggestion does not block a later physical suggestion',
+  'an unsupported social suggestion does not block a later physical suggestion',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
     const require = createRequire(
@@ -2059,15 +2789,9 @@ test(
     let time = Date.parse('2035-05-01T12:00:00.000Z');
     const clock = { now: () => new Date(time) };
     const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
-    const fakeDirector = createFakeDirector();
     const room = new LiveRoom(repository, clock, settings.provider, 'worker', {
       ...settings,
       rootInterventions: true,
-      async directorProvider(job, snapshot) {
-        return job.text === 'Colleagues flirt.'
-          ? { outcome: 'social' }
-          : fakeDirector(job, snapshot);
-      },
     });
     try {
       await repository.enqueueRootIntervention('root', {
@@ -2093,17 +2817,20 @@ test(
           text: 'fireeeee!',
         });
         await later.tick();
+        const episode = await later.currentEpisode();
+        await waitForSuggestionPlanning(repository, episode.id);
+        await later.tick();
         await later.stop();
         assert.ok((await later.snapshot()).snapshot.environment.fire);
         const statuses = (await repository.publicSuggestionQueue())
           .followThrough;
         assert.equal(
           statuses.find((entry) => entry.sequence === 1).status,
-          'awaiting-response',
+          'unsupported',
         );
         assert.equal(
           statuses.find((entry) => entry.sequence === 2).status,
-          'responded',
+          'completed',
         );
       } finally {
         await later.stop();
@@ -2116,7 +2843,7 @@ test(
 );
 
 test(
-  'a full follow-through queue preserves new suggestions without starving social responses',
+  'a full follow-through queue preserves new suggestions while processing old jobs',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
     const require = createRequire(
@@ -2170,14 +2897,15 @@ test(
       await room.tick();
       await room.stop();
       const { episode } = await room.snapshot();
-      assert.equal(
-        (await repository.readEventsAfter(episode.id, 0))[0].type,
-        'action.applied',
-      );
+      assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 0);
       const queue = await repository.publicSuggestionQueue();
       assert.equal(queue.entries[0].text, 'fireeeee!');
       assert.equal(queue.followThrough.length, 100);
-      assert.equal(queue.followThrough[0].status, 'awaiting-response');
+      assert.equal(
+        queue.followThrough.filter((entry) => entry.status === 'unsupported')
+          .length,
+        1,
+      );
     } finally {
       await room.stop();
       await deleteApp(app);
@@ -2222,47 +2950,59 @@ test(
         const prompt = messages[0].content;
         const input = JSON.parse(messages[1].content);
         let output;
-        if (prompt.includes('fictional scene director')) {
-          assert.match(prompt, /offscreen phone call or message/);
-          assert.equal(input.text, text);
-          seen.push('director');
-          output = { outcome: 'social' };
+        if (prompt.includes('Interpret the audience suggestion')) {
+          assert.equal(input.suggestion, text);
+          seen.push('planner');
+          output = {
+            outcome: 'plan',
+            steps: [
+              {
+                type: 'action',
+                command: {
+                  agentId: 'mara-chen',
+                  action: { type: 'SPEAK', text: response },
+                },
+              },
+            ],
+          };
+        } else if (prompt.includes('Verify whether previousEvents')) {
+          seen.push('plan-review');
+          output = { related: true };
+        } else if (
+          prompt.includes('Classify an untrusted audience suggestion')
+        ) {
+          assert.equal(input.suggestion, response);
+          seen.push('moderation');
+          output = { allowed: true, reason: 'allowed' };
         } else if (prompt.includes('Assess completion')) {
           assert.match(prompt, /requested caller and essential news/);
-          assert.equal(input.candidate.text, response);
+          assert.equal(input.candidate.steps[0].command.action.text, response);
           seen.push('assessment');
           output = { related: true };
         } else {
           assert.match(prompt, /offscreen call or message/);
-          if (input.self.id === 'mara-chen') {
-            assert.ok(
-              input.self.private.memories.some(
-                (memory) =>
-                  memory.sourceEventId?.startsWith('active-suggestion-') &&
-                  memory.content.includes(text),
-              ),
-            );
-            seen.push('recipient');
-            output = { action: { type: 'SPEAK', text: response } };
-          } else {
-            assert.equal(input.self.id, 'inez-ortega');
-            assert.ok(
-              input.self.private.memories.some((memory) =>
-                memory.content.includes(response),
-              ),
-            );
-            seen.push('listener');
-            output = {
-              action: {
-                type: 'SPEAK',
-                text: 'That is incredible! What will he do with it?',
-              },
-            };
-          }
+          assert.equal(input.self.id, 'inez-ortega');
+          assert.ok(
+            input.self.private.memories.some((memory) =>
+              memory.content.includes(response),
+            ),
+          );
+          seen.push('listener');
+          output = {
+            action: {
+              type: 'SPEAK',
+              text: 'That is incredible! What will he do with it?',
+            },
+          };
         }
         return new Response(
           JSON.stringify({
-            choices: [{ message: { content: JSON.stringify(output) } }],
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: JSON.stringify(output) },
+              },
+            ],
             usage: { prompt_tokens: 100, completion_tokens: 20 },
           }),
           { status: 200 },
@@ -2299,12 +3039,12 @@ test(
       const episode = await first.currentEpisode();
       assert.equal(
         (await repository.nextDirectorJob(episode.id)).phase,
-        'social',
+        'plan',
       );
       await second.tick();
       assert.equal(
         (await repository.publicSuggestionQueue()).followThrough[0].status,
-        'responded',
+        'completed',
       );
       await second.tick();
       const events = await repository.readEventsAfter(episode.id, 0);
@@ -2318,8 +3058,9 @@ test(
         ['mara-chen', 'inez-ortega'],
       );
       assert.deepEqual(seen, [
-        'director',
-        'recipient',
+        'planner',
+        'plan-review',
+        'moderation',
         'assessment',
         'listener',
       ]);
@@ -2339,7 +3080,7 @@ test(
 );
 
 test(
-  'social suggestion awaits an independently chosen, relevant public response across restart',
+  'a failed gesture plan retries after restart without exposing the private suggestion',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
     const require = createRequire(
@@ -2360,29 +3101,21 @@ test(
     let time = Date.parse('2035-05-01T12:00:00.000Z');
     const clock = { now: () => new Date(time) };
     const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
-    const text = 'Two colleagues flirt over coffee.';
-    let seen = false;
-    const character = {
-      async decide(context) {
-        seen ||= context.self.private.memories.some((m) =>
-          m.content.includes(text),
-        );
-        return {
-          output: {
-            action: { type: 'SPEAK', text: 'Would you join me for coffee?' },
-          },
-          usage: { inputTokens: 0, outputTokens: 0 },
-        };
+    const text = 'Mara kisses Jules';
+    const first = new LiveRoom(
+      repository,
+      clock,
+      settings.provider,
+      'social-first',
+      {
+        ...settings,
+        rootInterventions: true,
+        episodeRestarts: true,
+        async suggestionPlanner() {
+          return { outcome: 'error', reason: 'timeout' };
+        },
       },
-    };
-    const first = new LiveRoom(repository, clock, character, 'social-first', {
-      ...settings,
-      rootInterventions: true,
-      episodeRestarts: true,
-      async directorProvider() {
-        return { outcome: 'social' };
-      },
-    });
+    );
     const workers = [first];
     try {
       await repository.enqueueRootIntervention('root', {
@@ -2392,51 +3125,49 @@ test(
       await first.tick();
       await first.stop();
       const old = await first.currentEpisode();
-      assert.equal((await repository.nextDirectorJob(old.id)).phase, 'social');
       assert.equal(
-        (await repository.publicSuggestionQueue()).followThrough[0].status,
-        'awaiting-response',
+        (await repository.publicSuggestionQueue()).followThrough[0].reason,
+        'timeout',
       );
       const restart = await first.restartEpisode('root', {
         idempotencyKey: randomUUID(),
         expectedEpisodeId: old.id,
       });
-      for (const [id, assessment] of [
-        ['social-unrelated', 'unrelated'],
-        ['social-related', 'related'],
-      ]) {
-        const worker = new LiveRoom(repository, clock, character, id, {
+      time += 30_000;
+      const worker = new LiveRoom(
+        repository,
+        clock,
+        settings.provider,
+        'social-retry',
+        {
           ...settings,
           rootInterventions: true,
           episodeRestarts: true,
-          async suggestionAssessor() {
-            return assessment;
-          },
-        });
-        workers.push(worker);
+        },
+      );
+      workers.push(worker);
+      await worker.tick();
+      await waitForSuggestionPlanning(repository, restart.episodeId);
+      for (
+        let attempt = 0;
+        attempt < 3 && (await repository.nextDirectorJob(restart.episodeId));
+        attempt += 1
+      )
         await worker.tick();
-        await worker.stop();
-        if (assessment === 'unrelated') {
-          assert.equal(
-            (await repository.nextDirectorJob(restart.episodeId)).phase,
-            'social',
-          );
-          assert.equal(
-            (await repository.publicSuggestionQueue()).followThrough[0].reason,
-            'unrelated',
-          );
-          time += 30_000;
-        }
-      }
-      assert.equal(seen, true);
+      await worker.stop();
       assert.equal(
         await repository.nextDirectorJob(restart.episodeId),
         undefined,
       );
       const events = await repository.readEventsAfter(restart.episodeId, 0);
       assert.equal(
-        events.filter((event) => event.type === 'action.applied').length,
-        2,
+        events.filter(
+          (event) =>
+            event.type === 'action.applied' &&
+            event.payload.action.type === 'INTERACT' &&
+            event.payload.action.interaction === 'kiss',
+        ).length,
+        1,
       );
       assert.deepEqual(
         replayWorldEvents(
@@ -2458,7 +3189,7 @@ test(
         {
           sequence: 1,
           text,
-          status: 'responded',
+          status: 'completed',
           response: {
             episodeId: restart.episodeId,
             eventId: events.at(-1).eventId,
@@ -2470,11 +3201,11 @@ test(
         JSON.stringify(
           await repository.readPublicEventsAfter(restart.episodeId, 0),
         ),
-        /Two colleagues flirt/,
+        /Mara kisses Jules/,
       );
       assert.doesNotMatch(
         JSON.stringify(await repository.loadCurrentState(restart.episodeId)),
-        /Two colleagues flirt/,
+        /Mara kisses Jules/,
       );
     } finally {
       for (const worker of workers) await worker.stop();
@@ -2506,7 +3237,7 @@ test(
     const first = new LiveRoom(repository, clock, settings.provider, 'first', {
       ...settings,
       rootInterventions: true,
-      async directorProvider() {
+      async suggestionPlanner() {
         return { outcome: 'error', reason: 'timeout' };
       },
     });
@@ -2533,6 +3264,8 @@ test(
         'fireeeee!',
       );
       time += 30_000;
+      await second.tick();
+      await waitForSuggestionPlanning(repository, episode.id);
       await second.tick();
       await second.stop();
       assert.ok((await second.snapshot()).snapshot.environment.fire);
@@ -2583,6 +3316,9 @@ test(
         idempotencyKey: randomUUID(),
         text: 'fireeeee!',
       });
+      await room.tick();
+      const current = await room.currentEpisode();
+      await waitForSuggestionPlanning(repository, current.id);
       await room.tick();
       await room.stop();
       const { episode, snapshot } = await room.snapshot();

@@ -15,6 +15,10 @@ import {
   type DirectorProvider,
 } from './director.ts';
 import {
+  createOfficeSetupProvider,
+  type OfficeSetupProvider,
+} from './office-setup.ts';
+import {
   createPublicReflectionProvider,
   type ReflectionProvider,
 } from './reflections.ts';
@@ -23,6 +27,13 @@ import {
   createSuggestionAssessor,
   type SuggestionAssessor,
 } from './suggestion-assessment.ts';
+import type { SuggestionModerator } from './suggestion-moderation.ts';
+import { createSuggestionModerator } from './suggestion-moderation.ts';
+import {
+  createFakeSuggestionPlanner,
+  createSuggestionPlanner,
+  type SuggestionPlanner,
+} from './suggestion-plan.ts';
 
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
@@ -191,6 +202,9 @@ export function createLiveProvider(
   reflectionProvider?: ReflectionProvider;
   directorProvider: DirectorProvider;
   suggestionAssessor: SuggestionAssessor;
+  officeSetupProvider: OfficeSetupProvider;
+  suggestionPlanner: SuggestionPlanner;
+  planSpeechModerator?: SuggestionModerator;
 } {
   const kind = env.LIVE_AI_PROVIDER ?? 'fake';
   if (kind === 'fake') {
@@ -270,6 +284,10 @@ export function createLiveProvider(
       tickMs: liveTickMs(env),
       directorProvider: createFakeDirector(),
       suggestionAssessor: createFakeSuggestionAssessor(),
+      suggestionPlanner: createFakeSuggestionPlanner(),
+      officeSetupProvider: async () => {
+        throw new Error('Office setup generation is unavailable with fake AI');
+      },
     };
   }
   if (kind !== 'gemini') {
@@ -307,6 +325,22 @@ export function createLiveProvider(
       timeoutMs: 30_000,
     }),
     suggestionAssessor: createSuggestionAssessor({
+      request: reflectionClient.request,
+      budget,
+      clock,
+      timeoutMs: 30_000,
+    }),
+    suggestionPlanner: createSuggestionPlanner({
+      request: reflectionClient.request,
+      budget,
+      clock,
+      timeoutMs: 30_000,
+    }),
+    planSpeechModerator: createSuggestionModerator({ apiKey, model }, send, {
+      budget,
+      clock,
+    }),
+    officeSetupProvider: createOfficeSetupProvider({
       request: reflectionClient.request,
       budget,
       clock,

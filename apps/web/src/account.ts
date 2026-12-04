@@ -4,6 +4,7 @@ import {
   PublicSimulationStatusSchema,
   RootDiagnosticsSchema,
   RootEpisodeRestartRequestSchema,
+  RootInitialSetupSchema,
   SimulationControlSchema,
 } from '@five-people/contracts';
 import {
@@ -85,6 +86,17 @@ export function initializeAccountUi() {
   const restartForm = requiredElement<HTMLFormElement>('root-restart-form');
   const restartText = requiredElement<HTMLInputElement>('root-restart-text');
   const restartStatus = requiredElement<HTMLElement>('root-restart-status');
+  const initialSetup =
+    requiredElement<HTMLDetailsElement>('root-initial-setup');
+  const initialSetupRefresh = requiredElement<HTMLButtonElement>(
+    'root-initial-setup-refresh',
+  );
+  const initialSetupStatus = requiredElement<HTMLElement>(
+    'root-initial-setup-status',
+  );
+  const initialSetupContent = requiredElement<HTMLElement>(
+    'root-initial-setup-content',
+  );
   const episodeLabel = requiredElement<HTMLElement>('episode');
   const rootDiagnostics = requiredElement<HTMLElement>('root-diagnostics');
   const diagnosticsStatus = requiredElement<HTMLElement>(
@@ -117,6 +129,96 @@ export function initializeAccountUi() {
   let controlBusy = false;
   let controlRevision = 0;
   let controlLoading = false;
+  let initialSetupRevision = 0;
+  const clearInitialSetup = () => {
+    initialSetupRevision += 1;
+    initialSetupContent.replaceChildren();
+    initialSetupStatus.textContent = '';
+  };
+  const loadInitialSetup = async () => {
+    const user = auth.currentUser;
+    if (!user || rootControls.hidden || !initialSetup.open) return;
+    const currentRevision = revision;
+    const requestRevision = ++initialSetupRevision;
+    initialSetupContent.replaceChildren();
+    initialSetupStatus.textContent = 'Loading initial setup...';
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(apiUrl('/api/root/initial-setup'), {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error('Initial setup request failed');
+      const data = RootInitialSetupSchema.parse(await response.json());
+      if (
+        revision !== currentRevision ||
+        initialSetupRevision !== requestRevision ||
+        !initialSetup.open
+      )
+        return;
+      const paragraph = (text: string) => {
+        const element = document.createElement('p');
+        element.textContent = text;
+        return element;
+      };
+      initialSetupContent.append(
+        paragraph(`Episode: ${data.episode.id}`),
+        paragraph(`Scenario: ${data.episode.scenario}`),
+        paragraph(`Initial suggestion: ${data.suggestion ?? 'None'}`),
+      );
+      for (const agent of data.agents) {
+        const section = document.createElement('section');
+        const heading = document.createElement('h4');
+        heading.textContent = agent.name;
+        section.append(heading);
+        if (agent.setup) {
+          section.append(
+            paragraph(`Premise: ${agent.setup.premise}`),
+            paragraph(`Role: ${agent.setup.role}`),
+            ...(agent.setup.age ? [paragraph(`Age: ${agent.setup.age}`)] : []),
+            paragraph(`Traits: ${agent.setup.traits.join(', ')}`),
+          );
+        } else if (agent.narrative) {
+          section.append(
+            paragraph('Role and age: not stored in this episode.'),
+            paragraph(`Traits: ${agent.narrative.traits.join(', ')}`),
+            paragraph(`Needs: ${agent.narrative.needs.join(', ')}`),
+            paragraph(
+              `Initial thoughts: ${agent.narrative.thoughts.join('; ')}`,
+            ),
+            paragraph(`Background: ${agent.narrative.history}`),
+          );
+        }
+        section.append(
+          paragraph(`Goals: ${agent.goals.join('; ') || 'None'}`),
+          paragraph(`Secrets: ${agent.secrets.join('; ') || 'None'}`),
+        );
+        if (agent.backgroundInfluence)
+          section.append(
+            paragraph(`Private history: ${agent.backgroundInfluence.past}`),
+            paragraph(
+              `Influence: ${agent.backgroundInfluence.tendency} (${agent.backgroundInfluence.strength})`,
+            ),
+          );
+        initialSetupContent.append(section);
+      }
+      initialSetupStatus.textContent = 'Initial setup loaded.';
+    } catch {
+      if (
+        revision !== currentRevision ||
+        initialSetupRevision !== requestRevision
+      )
+        return;
+      console.error('Initial episode setup unavailable.');
+      initialSetupStatus.textContent =
+        'Initial setup unavailable; try refreshing.';
+    }
+  };
+  initialSetup.addEventListener('toggle', () => {
+    if (initialSetup.open) void loadInitialSetup();
+    else clearInitialSetup();
+  });
+  initialSetupRefresh.addEventListener('click', () => void loadInitialSetup());
   const renderControl = () => {
     simulationState.textContent =
       running === undefined
@@ -207,6 +309,8 @@ export function initializeAccountUi() {
   });
 
   const stopDiagnostics = () => {
+    clearInitialSetup();
+    initialSetup.open = false;
     if (diagnosticsTimer !== undefined) clearTimeout(diagnosticsTimer);
     diagnosticsTimer = undefined;
     diagnosticsAbort?.abort();
@@ -510,10 +614,17 @@ export function initializeAccountUi() {
           }
         }
         if (!response.ok) throw new Error(`Restart HTTP ${response.status}`);
+        const result: unknown = await response.json();
         pendingRestart = undefined;
         restartForm.reset();
         restartStatus.textContent =
-          'New episode started. Viewers will reconnect.';
+          typeof result === 'object' &&
+          result !== null &&
+          'setupFallback' in result &&
+          result.setupFallback === true
+            ? 'New episode started with the existing office setup: story generation was unavailable or invalid. Viewers will reconnect.'
+            : 'New episode started. Viewers will reconnect.';
+        if (initialSetup.open) void loadInitialSetup();
       } catch (error) {
         if (revision !== currentRevision) return;
         console.error('Episode restart failed:', error);

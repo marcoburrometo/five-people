@@ -6,7 +6,7 @@ Exactly five fictional agents per episode. The invisible director can propose bo
 1. Select the next eligible agent or scheduled event using clock and cooldown.
 2. Build its context from visible world, personal memories and allowed actions.
 3. Obtain structured proposal from LLM or deterministic fake.
-4. Validate schema, target, permissions, availability, collision/path and timing; moderate dialogue before it becomes public.
+4. Validate schema, target, permissions, availability, collision/path and timing. Planned suggestion dialogue is separately moderated; autonomous dialogue is not.
 5. Apply world reducer; persist event, checkpoint and affected observations.
 6. Publish sanitized event; continue even on timeout or refusal using bounded fallback.
 
@@ -53,15 +53,17 @@ whispers. Its output is validated against current world rules, and unsupported
 or failed requests are reported in root diagnostics. Agents perceive the
 resulting environment; snapshots and event replay reconstruct it without an
 LLM. Existing episodes without an environment use the default clear, lit room.
-Each root trigger can apply up to five physical consequences atomically in one
-ordered event, including its durable job association. The full plan is
-validated before any consequence is committed; invalid or stale plans retry
-without partial effects. Social consequences remain pending separately, with
-the physical event reference persisted and projected in the suggestion queue.
+Each moderated suggestion can produce a durable plan of up to eight typed
+scene or character-action steps. The worker preflights the entire plan and
+assesses its relevance before committing any step. Each step is recorded in
+order; its progress and the final outcome are committed transactionally with
+the corresponding event. A later world change can make the remaining steps
+impossible, in which case any earlier recorded effects remain visible but the
+suggestion is not marked complete.
 Effects persist until another supported
-change clears them or the episode restarts. The offline fake director recognizes
-simple fire, blackout, weather and a limited vocabulary of scene entities; it
-does not interpret arbitrary text.
+change clears them or the episode restarts. The offline fake planner recognizes
+only unambiguous direct English gestures and simple scene phrases; it does not
+interpret arbitrary text.
 Public conversation signals can propose only optional object additions, never
 establish that a repair, extinguishing or weather change occurred. Such novelty
 is sampled separately; authoritative object effects are not. Signals are
@@ -90,14 +92,25 @@ simulations. Unmodeled props retain generic interaction. Electrical appliances
 require normal lighting/power. Action events record environment and condition
 outcomes; both the renderer and replay consume those outcomes. Historical
 generic uses are not reinterpreted with new condition effects.
-Suggestions are limited to 120 characters. Compound suggestions may commit up
-to five grounded scene changes; character reactions remain separate bounded
-social follow-through jobs. Each episode allows
+Suggestions are limited to 120 characters. A scene step can contain up to five
+changes, and a plan can combine scene changes with character actions. Each episode allows
 at most 24 intervention-created extra objects. Rare scene signals may trigger
 one supported extra change, with seeded deterministic replay and no model calls
 during rendering or replay. See [ADR 0019](adr/0019-visible-scene-entities.md).
 The limit applies to new submissions, not historical stored jobs, events or
 spoken signals, which retain their 500-character compatibility.
+
+The planner interprets moderated suggestions as untrusted data using public
+world context, without private agent memories or tools. Gemini's proposal is
+schema-checked, independently assessed and simulated against world rules.
+Planned dialogue is moderated before execution and screened for recognizable
+credentials and known private secrets. These checks are fallible. Unsupported
+requests are reported rather than silently completed. Provider failures retry.
+For a gesture, the requested actor moves within range when necessary and the
+step completes only with the matching recorded interaction. A partially executed
+plan cannot be completed across episodes; it is reported impossible. An
+unstarted plan is replanned after an episode change. Replay uses recorded events
+and never calls a model. See [ADR 0035](adr/0035-guaranteed-suggestion-follow-through.md).
 
 The `@five-people/world-engine` package provides a pure `reduceWorld` transition
 for validated actions, including map bounds, occupied positions and nearby object
@@ -120,7 +133,7 @@ punch or kick. Contact gestures require one Manhattan tile; wave, nod and point
 allow five. The event is authoritative and replayable, while the renderer
 returns both sprites to their canonical positions. Conflict gestures are brief,
 non-graphic presentation only; there are no injury, damage or health effects.
-Suggestions remain optional cues, and the character can decline. See
+Supported suggestions can direct these actions through validated plans. See
 [ADR 0034](adr/0034-social-gesture-actions.md).
 
 The database workspace defines a `SimulationRepository` for ordered episode
@@ -192,13 +205,24 @@ calls; replay applies recorded actions without reactivating influences. Actual
 narrative quality with a live model still needs measurement.
 See [ADR 0031](adr/0031-episodic-backstory-influences.md).
 
+Root or administrator restarts can instead generate a fresh five-character
+office setup using the optional initial suggestion as a premise. The generated
+premise, roles, goals, secrets and traits are private to each character; public
+snapshots include only names and other normal public state. The original
+suggestion is separately recorded for follow-through. The generated world is
+checkpointed before play, so replay and recovery never generate it again.
+Failed or invalid generation explicitly falls back to the authored office and
+reports the fallback to the administrator; the offline fake provider also
+uses this fallback. Model interpretation and narrative coherence remain
+fallible. See [ADR 0036](adr/0036-generated-office-restarts.md).
+
 Public projections omit the recording marker and
 whisper contents. The underlying private event log must remain server-only.
 Firestore commits observation-marked events and all corresponding private
 agent states together, so private-agent reads remain consistent with the world.
 
-For social suggestions, the selected character may incorporate fictional
-offscreen news, such as a phone call, into an independent public response.
+Planned social suggestions may include a fictional public response conveying
+offscreen news, such as a phone call.
 That speech is a character's account, not a committed external event or
 physical change; generic acknowledgements do not complete the suggestion.
 Major, unexpected personal news should noticeably interrupt attention and

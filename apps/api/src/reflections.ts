@@ -23,6 +23,15 @@ export type ReflectionProvider = (
   actorId?: string,
 ) => Promise<ReflectionDecision | undefined>;
 
+export function containsCredential(text: string, apiKey?: string): boolean {
+  return (
+    (apiKey !== undefined && apiKey.length > 0 && text.includes(apiKey)) ||
+    /\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{20,}|gh[pousr]_[0-9A-Za-z_]{20,}|Bearer\s+[0-9A-Za-z._~+/-]{12,}|(?:api[_ -]?key|password|token|secret)\s*[:=]\s*\S{8,})\b/i.test(
+      text,
+    )
+  );
+}
+
 export function publicSignals(events: PublicWorldEvent[]): string[] {
   const signals = new Set<string>();
   for (const event of events) {
@@ -63,13 +72,6 @@ export function createPublicReflectionProvider(options: {
     if (environment?.lighting === 'outage')
       signals.push('confirmed-power-outage');
     if (environment?.weather === 'storm') signals.push('confirmed-storm');
-    const containsCredential = (text: string) =>
-      (options.apiKey !== undefined &&
-        options.apiKey.length > 0 &&
-        text.includes(options.apiKey)) ||
-      /\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{20,}|gh[pousr]_[0-9A-Za-z_]{20,}|Bearer\s+[0-9A-Za-z._~+/-]{12,}|(?:api[_ -]?key|password|token|secret)\s*[:=]\s*\S{8,})\b/i.test(
-        text,
-      );
     const dialogue = events
       .filter(
         (event) =>
@@ -80,7 +82,7 @@ export function createPublicReflectionProvider(options: {
         if (
           event.type !== 'action.applied' ||
           event.payload.action.type !== 'SPEAK' ||
-          containsCredential(event.payload.action.text)
+          containsCredential(event.payload.action.text, options.apiKey)
         )
           return [];
         return [
@@ -153,7 +155,7 @@ export function createPublicReflectionProvider(options: {
         )
           throw new Error('Usage exceeds limit');
         const reflection = PublicReflectionDecisionSchema.parse(result.output);
-        if (containsCredential(reflection.text))
+        if (containsCredential(reflection.text, options.apiKey))
           throw new Error('Reflection contains a credential');
         return reflection;
       };

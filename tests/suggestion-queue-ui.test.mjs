@@ -87,11 +87,16 @@ test('queue failure clears stale entries and counts instead of claiming there ar
     ...pending,
     followThrough: [
       { sequence: 7, text: 'A rain shower begins.', status: 'responded' },
+      { sequence: 8, text: 'Mara hugs Jules.', status: 'executing' },
     ],
   });
   assert.match(
     node('suggestion-follow-through').children[0].textContent,
-    /Relevant response recorded/,
+    /Relevant response or interaction recorded/,
+  );
+  assert.match(
+    node('suggestion-follow-through').children[1].textContent,
+    /Carrying out the suggestion/,
   );
   view.unavailable();
   assert.equal(node('queue-count').textContent, 'Unavailable');

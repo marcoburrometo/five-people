@@ -5,14 +5,20 @@ import {
 } from '@five-people/agent-engine';
 import type { DecisionProvider } from '@five-people/ai-provider';
 import {
+  OfficeSetupSchema,
   type PublicEpisode,
   type PublicSnapshot,
+  type PublicWorldEvent,
   RootEpisodeRestartRequestSchema,
+  RootInitialSetupSchema,
+  SuggestionPlanStepSchema,
   toPublicSnapshot,
+  toPublicWorldEvent,
   type WorldEvent,
   type WorldState,
 } from '@five-people/contracts';
 import {
+  type DirectorJob,
   type FirestoreSimulationRepository,
   restoreFromRepository,
   type WorkerLease,
@@ -23,15 +29,22 @@ import {
   applySceneChanges,
   type Clock,
   type RandomSource,
-  ROOT_SUGGESTION_PREFIX,
   reduceWorld,
   replayWorldEvents,
 } from '@five-people/world-engine';
 import type { LiveDiagnostics } from './diagnostics.ts';
 import type { DirectorProvider } from './director.ts';
-import type { ReflectionProvider } from './reflections.ts';
+import type { OfficeSetupProvider } from './office-setup.ts';
+import { containsCredential, type ReflectionProvider } from './reflections.ts';
 import type { RootDiagnostics } from './root-diagnostics.ts';
 import type { SuggestionAssessor } from './suggestion-assessment.ts';
+import {
+  applySuggestionStep,
+  normalizeSuggestionPlan,
+  preflightSuggestionPlan,
+} from './suggestion-execution.ts';
+import type { SuggestionModerator } from './suggestion-moderation.ts';
+import type { SuggestionPlanner } from './suggestion-plan.ts';
 
 const DAY_MS = 86_400_000;
 const RESPONSE_BIAS = 0.7;
@@ -60,7 +73,6 @@ export class LiveRoom {
   private operation: Promise<void> = Promise.resolve();
   private readonly running = new Set<Promise<void>>();
   private readonly inFlight = new Set<string>();
-  private readonly socialInFlight = new Set<number>();
   private nextAgent = 0;
   private preparing = false;
   private stopping = false;
@@ -82,7 +94,11 @@ export class LiveRoom {
   private pendingDepartures = 0;
   private readonly directorProvider: DirectorProvider | undefined;
   private directorInFlight = false;
+  private suggestionPlanning = false;
   private readonly suggestionAssessor: SuggestionAssessor | undefined;
+  private readonly suggestionPlanner: SuggestionPlanner | undefined;
+  private readonly planSpeechModerator: SuggestionModerator | undefined;
+  private readonly officeSetupProvider: OfficeSetupProvider | undefined;
   private readonly random: RandomSource | undefined;
   private lastSpontaneousSceneSequence = -50;
 
@@ -105,6 +121,9 @@ export class LiveRoom {
       sharedPresence?: boolean;
       directorProvider?: DirectorProvider;
       suggestionAssessor?: SuggestionAssessor;
+      suggestionPlanner?: SuggestionPlanner;
+      planSpeechModerator?: SuggestionModerator;
+      officeSetupProvider?: OfficeSetupProvider;
       random?: RandomSource;
     },
   ) {
@@ -136,6 +155,9 @@ export class LiveRoom {
       throw new TypeError('Shared presence requires viewer gating');
     this.directorProvider = options?.directorProvider;
     this.suggestionAssessor = options?.suggestionAssessor;
+    this.suggestionPlanner = options?.suggestionPlanner;
+    this.planSpeechModerator = options?.planSpeechModerator;
+    this.officeSetupProvider = options?.officeSetupProvider;
     this.random = options?.random;
   }
 
@@ -153,6 +175,39 @@ export class LiveRoom {
   ) {
     if (!this.episodeRestarts) throw new Error('Episode restart unavailable');
     const request = RootEpisodeRestartRequestSchema.parse(value);
+    let setup: ReturnType<typeof OfficeSetupSchema.parse> | undefined;
+    let setupFallback: true | undefined;
+    if (this.officeSetupProvider) {
+      const existing = await this.repository.existingEpisodeRestart(
+        userId,
+        request,
+      );
+      if (existing) return existing;
+      try {
+        setup = OfficeSetupSchema.parse(
+          await this.officeSetupProvider(
+            request.text,
+            request.idempotencyKey,
+            (inputTokens, outputTokens) =>
+              this.rootDiagnostics?.record({
+                kind: 'provider-usage',
+                purpose: 'office-setup',
+                provider: this.providerKind,
+                inputTokens,
+                outputTokens,
+                estimatedCost:
+                  inputTokens * this.budget.options.inputCostPerToken +
+                  outputTokens * this.budget.options.outputCostPerToken,
+              }),
+          ),
+        );
+      } catch {
+        console.error(
+          'Office setup generation failed; using the authored setup.',
+        );
+        setupFallback = true;
+      }
+    }
     const now = this.clock.now();
     const day = episodeAt(now);
     const episode = {
@@ -160,7 +215,11 @@ export class LiveRoom {
       id: `${day.id}-r-${request.idempotencyKey}`,
       startsAt: now.toISOString(),
     };
-    const initial = createOfficeWorld(episode.id, episode.startsAt);
+    const initial = createOfficeWorld(
+      episode.id,
+      episode.startsAt,
+      setup ? { setup } : undefined,
+    );
     const event =
       request.text === undefined
         ? undefined
@@ -183,12 +242,39 @@ export class LiveRoom {
       event,
       now.getTime(),
       audit,
+      setupFallback,
     );
   }
 
   async existingEpisodeRestart(userId: string, value: unknown) {
     if (!this.episodeRestarts) throw new Error('Episode restart unavailable');
     return this.repository.existingEpisodeRestart(userId, value);
+  }
+
+  async initialSetup() {
+    const episode = await this.currentEpisode();
+    const [initial, suggestion] = await Promise.all([
+      this.repository.loadInitialCheckpoint(episode.id),
+      this.repository.initialRestartSuggestion(episode.id),
+    ]);
+    if (!initial) throw new Error('Initial checkpoint unavailable');
+    if ((await this.currentEpisode()).id !== episode.id)
+      throw new Error('Episode changed while reading initial setup');
+    return RootInitialSetupSchema.parse({
+      episode,
+      suggestion,
+      agents: initial.agents.map(({ id, name, private: state }) => ({
+        id,
+        name,
+        goals: state.goals,
+        secrets: state.secrets,
+        ...(state.narrative ? { narrative: state.narrative } : {}),
+        ...(state.setup ? { setup: state.setup } : {}),
+        ...(state.backgroundInfluence
+          ? { backgroundInfluence: state.backgroundInfluence }
+          : {}),
+      })),
+    });
   }
 
   async snapshot(): Promise<{
@@ -305,25 +391,6 @@ export class LiveRoom {
     return task;
   }
 
-  private pickAgentForSuggestion(
-    world: WorldState,
-    suggestion: string,
-  ): WorldState['agents'][number] | undefined {
-    const normalized = suggestion.normalize('NFKC').toLowerCase();
-    return world.agents.find((agent) => {
-      const names = [agent.name, ...agent.name.toLowerCase().split(/\s+/)]
-        .filter((name) => name.trim().length > 1)
-        .map((name) => name.normalize('NFKC').toLowerCase());
-      return names.some((name) => {
-        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        return new RegExp(
-          `(?:^|[^\\p{L}\\p{N}_])${escaped}(?:[^\\p{L}\\p{N}_]|$)`,
-          'iu',
-        ).test(normalized);
-      });
-    });
-  }
-
   private pickAgent(
     world: WorldState,
   ): WorldState['agents'][number] | undefined {
@@ -366,7 +433,6 @@ export class LiveRoom {
 
   private async runTick(): Promise<void> {
     let agentId: string | undefined;
-    let socialSequence: number | undefined;
     try {
       const prepared = await this.exclusive(async () => {
         if (this.requireViewers) {
@@ -424,8 +490,8 @@ export class LiveRoom {
               version: 1,
               episodeId: episode.id,
               sequence: 0,
-              capturedAt: initial.updatedAt,
-              state: initial,
+              capturedAt: world.updatedAt,
+              state: world,
             },
             lease.fencingToken,
             this.clock.now().getTime(),
@@ -467,29 +533,77 @@ export class LiveRoom {
           });
           return;
         }
-        const nextJob =
-          this.rootInterventions && this.suggestionAssessor
-            ? await this.repository.nextDirectorJob(
+        if (this.suggestionPlanning) return;
+        if (this.rootInterventions && this.suggestionPlanner) {
+          const planned = await this.repository.nextDirectorJob(
+            episode.id,
+            'plan',
+            now.getTime(),
+          );
+          if (planned?.plan) {
+            if (planned.plan.episodeId !== episode.id) {
+              await this.repository.finishDirectorJob(
                 episode.id,
-                'social',
+                planned,
+                lease.fencingToken,
                 now.getTime(),
-              )
-            : undefined;
-        const socialJob =
-          nextJob?.durable &&
-          nextJob.phase === 'social' &&
-          !this.socialInFlight.has(nextJob.sequence)
-            ? nextJob
-            : undefined;
-        const selected = socialJob
-          ? (this.pickAgentForSuggestion(world, socialJob.text) ??
-            this.pickAgent(world))
-          : this.pickAgent(world);
-        if (!selected || this.inFlight.has(selected.id)) return;
-        if (socialJob) {
-          socialSequence = socialJob.sequence;
-          this.socialInFlight.add(socialJob.sequence);
+                planned.plan.nextStep === 0 ? 'reset-plan' : 'impossible',
+              );
+              return;
+            }
+            const remaining = planned.plan.steps.slice(planned.plan.nextStep);
+            const checked = preflightSuggestionPlan(world, remaining, now);
+            const step = remaining[0];
+            if (!checked.ok || !step) {
+              await this.repository.finishDirectorJob(
+                episode.id,
+                planned,
+                lease.fencingToken,
+                now.getTime(),
+                'impossible',
+              );
+              return;
+            }
+            const applied = applySuggestionStep(
+              world,
+              step,
+              now,
+              `suggestion-${planned.sequence}-${planned.plan.nextStep}-${world.sequence + 1}`,
+            );
+            if (!applied.ok)
+              throw new Error('Preflighted suggestion step failed');
+            await this.repository.commitEvent(
+              applied.event,
+              applied.state,
+              toPublicSnapshot(applied.state),
+              lease.fencingToken,
+              {},
+              now.getTime(),
+              undefined,
+              { job: planned, planAdvance: applied.advance },
+            );
+            await this.repository.saveCheckpoint(
+              {
+                version: 1,
+                episodeId: episode.id,
+                sequence: applied.state.sequence,
+                capturedAt: applied.state.updatedAt,
+                state: applied.state,
+              },
+              lease.fencingToken,
+              this.clock.now().getTime(),
+            );
+            return;
+          }
+          const awaitingPlan = await this.repository.nextDirectorJob(
+            episode.id,
+            'planning',
+            now.getTime(),
+          );
+          if (awaitingPlan?.durable) return;
         }
+        const selected = this.pickAgent(world);
+        if (!selected || this.inFlight.has(selected.id)) return;
         agentId = selected.id;
         this.inFlight.add(agentId);
         return {
@@ -497,14 +611,13 @@ export class LiveRoom {
           world,
           agentId,
           fencingToken: lease.fencingToken,
-          socialJob,
         };
       }).finally(() => {
         this.preparing = false;
         this.startDirector();
       });
       if (!prepared) return;
-      const { episode, world, fencingToken, socialJob } = prepared;
+      const { episode, world, fencingToken } = prepared;
       const selectedId = prepared.agentId;
       if (
         this.lease?.fencingToken !== fencingToken ||
@@ -513,15 +626,7 @@ export class LiveRoom {
           (!this.viewersPresent || !this.viewersSynchronized))
       )
         return;
-      const perceivedWorld = socialJob
-        ? this.withSuggestion(
-            world,
-            selectedId,
-            socialJob.text,
-            socialJob.sequence,
-          )
-        : world;
-      let decision = await decideAgentAction(perceivedWorld, selectedId, {
+      let decision = await decideAgentAction(world, selectedId, {
         clock: this.clock,
         provider: this.provider,
         budget: this.budget,
@@ -544,42 +649,6 @@ export class LiveRoom {
           !(await this.repository.simulationControl()).running)
       )
         return;
-      const assessedSpeech =
-        socialJob &&
-        decision.reason === 'accepted' &&
-        decision.action.type === 'SPEAK'
-          ? decision.action.text
-          : undefined;
-      const assessedInteraction =
-        socialJob &&
-        decision.reason === 'accepted' &&
-        decision.action.type === 'INTERACT'
-          ? {
-              type: 'interaction' as const,
-              agentId: selectedId,
-              targetAgentId: decision.action.targetAgentId,
-              interaction: decision.action.interaction,
-            }
-          : undefined;
-      const socialCandidate =
-        assessedInteraction ??
-        (assessedSpeech !== undefined
-          ? {
-              type: 'speech' as const,
-              agentId: selectedId,
-              text: assessedSpeech,
-            }
-          : undefined);
-      const socialAssessment =
-        socialJob && socialCandidate
-          ? await this.suggestionAssessor?.(
-              socialJob,
-              toPublicSnapshot(world),
-              socialCandidate,
-              (inputTokens, outputTokens) =>
-                this.recordAssessmentUsage(inputTokens, outputTokens),
-            )
-          : undefined;
       let reflection: Awaited<ReturnType<ReflectionProvider>>;
       if (this.reflectionProvider && decision.action.type !== 'WHISPER') {
         const candidate = reduceWorld(
@@ -677,14 +746,7 @@ export class LiveRoom {
             this.lastSpontaneousSceneSequence = world.sequence;
           }
           decision = validateAgentAction(
-            socialJob
-              ? this.withSuggestion(
-                  current,
-                  selectedId,
-                  socialJob.text,
-                  socialJob.sequence,
-                )
-              : current,
+            current,
             selectedId,
             decision.action,
             now,
@@ -750,21 +812,6 @@ export class LiveRoom {
           actor.dynamics = structuredClone(update.dynamics);
         }
         if (viewerRevision !== this.viewersRevision) return;
-        const matchingSpeech =
-          assessedSpeech !== undefined &&
-          event.payload.action.type === 'SPEAK' &&
-          event.payload.action.text === assessedSpeech;
-        const matchingInteraction =
-          assessedInteraction !== undefined &&
-          event.payload.action.type === 'INTERACT' &&
-          event.payload.action.targetAgentId ===
-            assessedInteraction.targetAgentId &&
-          event.payload.action.interaction === assessedInteraction.interaction;
-        const responded =
-          socialJob !== undefined &&
-          socialAssessment === 'related' &&
-          decision.reason === 'accepted' &&
-          (matchingSpeech || matchingInteraction);
         await this.repository.commitEvent(
           event,
           state,
@@ -773,33 +820,10 @@ export class LiveRoom {
           {},
           this.clock.now().getTime(),
           undefined,
-          responded && socialJob
-            ? {
-                job: socialJob,
-                ...(decision.sceneSignal &&
-                event.payload.action.type === 'SPEAK'
-                  ? { signal: event.payload.action.text }
-                  : {}),
-              }
-            : decision.sceneSignal && event.payload.action.type === 'SPEAK'
-              ? { signal: event.payload.action.text }
-              : undefined,
+          decision.sceneSignal && event.payload.action.type === 'SPEAK'
+            ? { signal: event.payload.action.text }
+            : undefined,
         );
-        if (socialJob && !responded) {
-          await this.repository.finishDirectorJob(
-            episode.id,
-            socialJob,
-            renewed.fencingToken,
-            this.clock.now().getTime(),
-            (assessedSpeech !== undefined ||
-              assessedInteraction !== undefined) &&
-              socialAssessment !== 'related'
-              ? socialAssessment === 'unrelated'
-                ? 'unrelated'
-                : 'provider-error'
-              : 'waiting',
-          );
-        }
         this.rootDiagnostics?.record({
           kind: 'action-committed',
           episodeId: episode.id,
@@ -832,8 +856,6 @@ export class LiveRoom {
       throw error;
     } finally {
       if (agentId) this.inFlight.delete(agentId);
-      if (socialSequence !== undefined)
-        this.socialInFlight.delete(socialSequence);
       this.startDirector();
     }
   }
@@ -841,7 +863,7 @@ export class LiveRoom {
   private startDirector() {
     if (
       !this.rootInterventions ||
-      !this.directorProvider ||
+      (!this.directorProvider && !this.suggestionPlanner) ||
       this.directorInFlight ||
       this.stopping
     )
@@ -886,12 +908,11 @@ export class LiveRoom {
       if (episode.id !== this.episodeId) return;
       const job = await this.repository.nextDirectorJob(
         episode.id,
-        'director',
+        'planning',
         now.getTime(),
       );
       if (
         !job ||
-        job.phase === 'social' ||
         (job.retryAfter !== undefined && now.getTime() < job.retryAfter)
       )
         return;
@@ -906,11 +927,46 @@ export class LiveRoom {
       return {
         episode,
         job,
+        world,
         snapshot: toPublicSnapshot(world),
         fencingToken: lease.fencingToken,
       };
     });
-    if (!prepared || !this.directorProvider) return;
+    if (!prepared) return;
+    if (prepared.job.durable && this.suggestionPlanner) {
+      this.suggestionPlanning = true;
+      try {
+        await this.planSuggestion(prepared);
+      } finally {
+        this.suggestionPlanning = false;
+      }
+      return;
+    }
+    if (prepared.job.durable) {
+      await this.exclusive(async () => {
+        const now = this.clock.now();
+        if (
+          this.episodeId !== prepared.episode.id ||
+          (await this.currentEpisode(now)).id !== prepared.episode.id ||
+          this.lease?.fencingToken !== prepared.fencingToken
+        )
+          return;
+        await this.repository.finishDirectorJob(
+          prepared.episode.id,
+          prepared.job,
+          prepared.fencingToken,
+          now.getTime(),
+          'provider-error',
+        );
+        this.rootDiagnostics?.record({
+          kind: 'director-finished',
+          reason: 'provider-error',
+          detail: 'Suggestion planner unavailable; retrying',
+        });
+      });
+      return;
+    }
+    if (!this.directorProvider) return;
     const result = await this.directorProvider(
       prepared.job,
       prepared.snapshot,
@@ -976,9 +1032,7 @@ export class LiveRoom {
           prepared.job,
           lease.fencingToken,
           now.getTime(),
-          prepared.job.durable && prepared.job.source === 'root'
-            ? 'social'
-            : 'none',
+          'none',
         );
         return;
       }
@@ -1148,28 +1202,195 @@ export class LiveRoom {
     });
   }
 
-  private withSuggestion(
-    world: WorldState,
-    agentId: string,
-    text: string,
-    sequence: number,
-  ) {
-    const perceived = structuredClone(world);
-    const agent = perceived.agents.find((item) => item.id === agentId);
-    if (!agent) throw new Error('Suggestion recipient is missing');
-    agent.private.memories = [
-      ...agent.private.memories,
-      {
-        recordedAt: world.updatedAt,
-        content: `${ROOT_SUGGESTION_PREFIX}${text}`,
-        provenance: 'root-suggestion' as const,
-        sourceSequence: world.sequence,
-        sourceEventId: `active-suggestion-${sequence}`,
-        importance: 100,
-        certainty: 0,
-      },
-    ].slice(-100);
-    return perceived;
+  private async planSuggestion(prepared: {
+    episode: PublicEpisode;
+    job: DirectorJob;
+    world: WorldState;
+    snapshot: PublicSnapshot;
+    fencingToken: number;
+  }) {
+    if (!this.suggestionPlanner) return;
+    const previousEvents: PublicWorldEvent[] = [];
+    let previousUnavailable = false;
+    if (prepared.job.physicalConsequence) {
+      const previous = prepared.job.physicalConsequence;
+      if (previous.episodeId !== prepared.episode.id) {
+        previousUnavailable = true;
+      } else {
+        const [event] = await this.repository.readPublicEventsAfter(
+          previous.episodeId,
+          previous.eventSequence - 1,
+          1,
+        );
+        if (!event || event.eventId !== previous.eventId)
+          throw new Error('Previous suggestion consequence is unavailable');
+        previousEvents.push(event);
+      }
+    }
+    let result = previousUnavailable
+      ? { outcome: 'impossible' as const }
+      : await this.suggestionPlanner(
+          prepared.job,
+          prepared.snapshot,
+          (inputTokens, outputTokens) =>
+            this.rootDiagnostics?.record({
+              kind: 'provider-usage',
+              purpose: 'director',
+              provider: this.providerKind,
+              episodeId: prepared.episode.id,
+              worldSequence: prepared.world.sequence,
+              inputTokens,
+              outputTokens,
+              estimatedCost:
+                inputTokens * this.budget.options.inputCostPerToken +
+                outputTokens * this.budget.options.outputCostPerToken,
+            }),
+          previousEvents,
+        );
+    let steps: ReturnType<typeof normalizeSuggestionPlan> | undefined;
+    if (result.outcome === 'plan') {
+      const parsed = SuggestionPlanStepSchema.array()
+        .min(1)
+        .max(8)
+        .safeParse(result.steps);
+      if (!parsed.success)
+        result = { outcome: 'error', reason: 'invalid-output' };
+    }
+    if (result.outcome === 'plan') {
+      try {
+        steps = normalizeSuggestionPlan(result.steps, prepared.job.sequence);
+      } catch {
+        result = { outcome: 'error', reason: 'invalid-output' };
+      }
+    }
+    if (result.outcome === 'plan' && steps) {
+      const dialogue = steps.flatMap((step) =>
+        step.type === 'action' &&
+        (step.command.action.type === 'SPEAK' ||
+          step.command.action.type === 'WHISPER')
+          ? [step.command.action.text]
+          : [],
+      );
+      for (const text of dialogue) {
+        const normalized = (value: string) =>
+          value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+        if (
+          containsCredential(text) ||
+          normalized(text).includes(normalized(prepared.job.text)) ||
+          prepared.world.agents.some((agent) =>
+            agent.private.secrets.some(
+              (secret) =>
+                normalized(secret).length >= 8 &&
+                normalized(text).includes(normalized(secret)),
+            ),
+          )
+        ) {
+          result = { outcome: 'unsupported' };
+          break;
+        }
+        if (!this.planSpeechModerator) {
+          result = { outcome: 'error', reason: 'provider-error' };
+          break;
+        }
+        try {
+          if (!(await this.planSpeechModerator(text))) {
+            result = { outcome: 'unsupported' };
+            break;
+          }
+        } catch {
+          result = { outcome: 'error', reason: 'provider-error' };
+          break;
+        }
+      }
+    }
+    if (result.outcome === 'plan' && steps) {
+      const checked = preflightSuggestionPlan(
+        prepared.world,
+        steps,
+        this.clock.now(),
+      );
+      if (!checked.ok) {
+        result = { outcome: 'impossible' };
+      } else {
+        const assessment = await this.suggestionAssessor?.(
+          prepared.job,
+          prepared.snapshot,
+          {
+            type: 'plan',
+            steps: result.steps,
+            events: checked.events.map(toPublicWorldEvent),
+            previousEvents,
+            finalSnapshot: toPublicSnapshot(checked.state),
+          },
+          (inputTokens, outputTokens) =>
+            this.recordAssessmentUsage(inputTokens, outputTokens),
+        );
+        if (assessment !== 'related')
+          result = {
+            outcome: 'error',
+            reason: assessment === 'unrelated' ? 'unrelated' : 'provider-error',
+          };
+      }
+    }
+    await this.exclusive(async () => {
+      const revision = this.viewersRevision;
+      const now = this.clock.now();
+      if (
+        this.episodeId !== prepared.episode.id ||
+        (await this.currentEpisode(now)).id !== prepared.episode.id ||
+        this.lease?.fencingToken !== prepared.fencingToken
+      )
+        return;
+      const lease = await this.repository.renewWorkerLease(
+        prepared.episode.id,
+        this.workerId,
+        prepared.fencingToken,
+        this.leaseMs,
+        now.getTime(),
+      );
+      if (revision !== this.viewersRevision || !lease) return;
+      this.lease = lease;
+      const current = await restoreFromRepository<WorldState, WorldEvent>(
+        this.repository,
+        prepared.episode.id,
+        createOfficeWorld(prepared.episode.id, prepared.episode.startsAt),
+        replayWorldEvents,
+      );
+      if (current.sequence !== prepared.world.sequence) return;
+      if (result.outcome === 'plan' && steps) {
+        await this.repository.finishDirectorJob(
+          prepared.episode.id,
+          prepared.job,
+          lease.fencingToken,
+          now.getTime(),
+          'plan',
+          undefined,
+          {
+            plan: { episodeId: prepared.episode.id, steps, nextStep: 0 },
+            worldSequence: current.sequence,
+          },
+        );
+      } else {
+        await this.repository.finishDirectorJob(
+          prepared.episode.id,
+          prepared.job,
+          lease.fencingToken,
+          now.getTime(),
+          result.outcome === 'error' ? result.reason : result.outcome,
+        );
+        this.rootDiagnostics?.record({
+          kind: 'director-finished',
+          reason:
+            result.outcome === 'error' && result.reason !== 'unrelated'
+              ? result.reason
+              : 'unsupported',
+          detail:
+            result.outcome === 'impossible'
+              ? 'Suggestion cannot be completed'
+              : undefined,
+        });
+      }
+    });
   }
 
   private recordAssessmentUsage(inputTokens: number, outputTokens: number) {

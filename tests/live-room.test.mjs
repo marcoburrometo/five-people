@@ -6,7 +6,10 @@ import { createPublicReflectionProvider } from '../apps/api/src/reflections.ts';
 import { episodeAt, LiveRoom } from '../apps/api/src/room.ts';
 import { createRootDiagnostics } from '../apps/api/src/root-diagnostics.ts';
 import { describeCondition } from '../apps/web/src/characters.ts';
-import { DailyBudget } from '../packages/agent-engine/src/index.ts';
+import {
+  buildAgentContext,
+  DailyBudget,
+} from '../packages/agent-engine/src/index.ts';
 import {
   createFakeProvider,
   createScriptedFakeProvider,
@@ -33,6 +36,140 @@ test('episodes switch at UTC midnight and last exactly 24 hours', () => {
   assert.equal(Date.parse(first.endsAt) - Date.parse(first.startsAt), 86400000);
   assert.notEqual(first.id, second.id);
   assert.equal(first.scenarioId, 'the-open-office');
+});
+
+test('restart persists the generated private setup and keeps the initial suggestion separate', async () => {
+  const date = new Date('2035-05-01T12:00:00.000Z');
+  const results = new Map();
+  const initialStates = [];
+  const received = [];
+  const repository = {
+    async existingEpisodeRestart(_user, request) {
+      const saved = results.get(request.idempotencyKey);
+      return saved && { ...saved, duplicate: true };
+    },
+    async restartLiveEpisode(_user, request, episode, initial, state, event) {
+      initialStates.push({ initial, state, event });
+      const result = { episodeId: episode.id, duplicate: false };
+      results.set(request.idempotencyKey, result);
+      return result;
+    },
+  };
+  const makeSetup = (seed) => ({
+    premise: `Private premise ${seed}`,
+    cast: Array.from({ length: 5 }, (_, i) => ({
+      name: `${['Ava', 'Bea', 'Cora', 'Dara', 'Eva'][i]} ${seed === 'first' ? 'North' : 'South'}`,
+      role: `Role ${i}`,
+      age: 30 + i,
+      goal: `Goal ${i}`,
+      secret: `Private secret ${i}`,
+      traits: [`Trait ${i}`],
+    })),
+  });
+  const room = new LiveRoom(
+    repository,
+    { now: () => date },
+    createFakeProvider(),
+    'worker',
+    {
+      episodeRestarts: true,
+      officeSetupProvider: async (text, seed) => {
+        received.push({ text, seed });
+        return makeSetup(received.length === 1 ? 'first' : 'second');
+      },
+    },
+  );
+  const first = {
+    expectedEpisodeId: 'episode-2035-05-01',
+    idempotencyKey: 'ad3276d2-8e27-47e0-8d3c-6e15de6c1f19',
+    text: 'A secret fictional premise.',
+  };
+  const result = await room.restartEpisode('root', first);
+  assert.equal((await room.restartEpisode('root', first)).duplicate, true);
+  await room.restartEpisode('root', {
+    expectedEpisodeId: result.episodeId,
+    idempotencyKey: 'bc3276d2-8e27-47e0-8d3c-6e15de6c1f19',
+  });
+  assert.equal(received.length, 2);
+  assert.equal(received[0].text, first.text);
+  assert.equal(received[1].text, undefined);
+  const firstWorld = initialStates[0].initial;
+  const shuffled = createOfficeWorld('shuffle', date.toISOString(), {
+    setup: makeSetup('first'),
+    random: { next: () => 0 },
+  });
+  const otherOrder = createOfficeWorld('shuffle', date.toISOString(), {
+    setup: makeSetup('first'),
+    random: { next: () => 0.99 },
+  });
+  assert.notDeepEqual(
+    shuffled.agents.map((agent) => agent.position),
+    otherOrder.agents.map((agent) => agent.position),
+  );
+  assert.equal(
+    new Set(shuffled.agents.map(({ position }) => JSON.stringify(position)))
+      .size,
+    5,
+  );
+  assert.notDeepEqual(
+    firstWorld.agents.map((agent) => agent.name),
+    initialStates[1].initial.agents.map((agent) => agent.name),
+  );
+  assert.equal(initialStates[0].event.payload.text, first.text);
+  assert.equal(
+    firstWorld.agents[0].private.setup.premise,
+    'Private premise first',
+  );
+  assert.equal(firstWorld.agents[0].private.goals[0], 'Goal 0');
+  const context = buildAgentContext(firstWorld, firstWorld.agents[0].id);
+  assert.deepEqual(context.decisionGuidance.traits, ['Trait 0']);
+  assert.doesNotMatch(JSON.stringify(context), /Private secret 1|Role 1/);
+  assert.doesNotMatch(
+    JSON.stringify(toPublicSnapshot(firstWorld)),
+    /Private premise|Private secret|Trait 0/,
+  );
+});
+
+test('invalid generated setup explicitly falls back to the authored office', async () => {
+  const date = new Date('2035-05-01T12:00:00.000Z');
+  let saved;
+  const repository = {
+    async existingEpisodeRestart() {},
+    async restartLiveEpisode(
+      _user,
+      _request,
+      episode,
+      initial,
+      _state,
+      _event,
+      _now,
+      _audit,
+      fallback,
+    ) {
+      saved = initial;
+      return {
+        episodeId: episode.id,
+        duplicate: false,
+        setupFallback: fallback,
+      };
+    },
+  };
+  const room = new LiveRoom(
+    repository,
+    { now: () => date },
+    createFakeProvider(),
+    'worker',
+    {
+      episodeRestarts: true,
+      officeSetupProvider: async () => ({ premise: 'invalid', cast: [] }),
+    },
+  );
+  const result = await room.restartEpisode('root', {
+    expectedEpisodeId: 'episode-2035-05-01',
+    idempotencyKey: 'ad3276d2-8e27-47e0-8d3c-6e15de6c1f19',
+  });
+  assert.equal(result.setupFallback, true);
+  assert.equal(saved.agents[0].name, 'Mara Chen');
 });
 
 test('replay projects the stored initial checkpoint and fixes the public cursor', async () => {

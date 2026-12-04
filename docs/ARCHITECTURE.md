@@ -28,9 +28,9 @@ AI provider.
 Compound scene plans are validated against the current world and recorded in a
 single `world.context_changed` event with an optional ordered `changes` list.
 The existing primary `change` remains for historical compatibility. All
-consumers apply the whole list; the event, checkpoint and suggestion outcome
-share one Firestore transaction. Mixed social requests persist the physical
-event reference before independently awaiting a character response.
+consumers apply the whole list. Suggestion plans may combine multiple scene
+and action events; each event and its plan progress or final outcome share a
+Firestore transaction.
 
 Useful object interactions record their environment and condition results in
 `action.applied`. The browser never derives fire suppression or power repairs
@@ -66,6 +66,13 @@ episode change. A gateway shares paginated event reads across its connected
 clients, including clients catching up from different cursors; this does not
 provide multi-replica presence or remove the need for production load testing.
 See [ADR 0004](adr/0004-local-live-room.md).
+
+Administrative restarts can generate a private office setup from the optional
+initial suggestion. The validated initial world and fallback indicator are
+persisted with the restart; recovery and replay use the stored checkpoint.
+Root and admin users can inspect the initial suggestion and setup through a
+separately authenticated endpoint. Public projections omit the generated
+private setup. See [ADR 0036](adr/0036-generated-office-restarts.md).
 
 A root can pause or resume the worker via a persisted local control. Lease
 revisions fence decisions already in flight; reads and the queue remain
@@ -113,12 +120,13 @@ the shared budget, and replay never calls a model. See
 
 New suggestion follow-through jobs live outside episodes, survive restarts and
 rollovers, and link validated consequences to recorded events atomically.
-Social jobs await an independently chosen public response and use a fallible,
-budgeted relevance assessment. Capacity backpressure preserves the FIFO
-submission queue while agents continue to run. The public queue reports
-processing, waiting, retry, response and unsupported states without exposing
-private initial prompts. See [ADR 0025](adr/0025-suggestion-follow-through.md)
-for provider and legacy-migration limitations.
+The worker validates and preflights bounded plans against authoritative world
+rules, then executes their steps with durable transactional progress. It reports
+completion only after the required events; unsupported, impossible and retry
+states are distinct. Model interpretation and semantic checks are fallible.
+Replay consumes recorded events without model calls. See
+[ADR 0035](adr/0035-guaranteed-suggestion-follow-through.md) and
+[ADR 0025](adr/0025-suggestion-follow-through.md) for historical behavior.
 
 The local statistics API reports worker process uptime, active WebSocket
 connections, and a count of distinct local suggestion contributors derived

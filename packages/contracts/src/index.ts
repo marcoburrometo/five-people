@@ -61,7 +61,13 @@ export const RootDiagnosticSchema = z
     agentId: AgentIdSchema.optional(),
     provider: z.enum(['fake', 'gemini']).optional(),
     purpose: z
-      .enum(['reflection', 'director', 'moderation', 'suggestion-assessment'])
+      .enum([
+        'reflection',
+        'director',
+        'moderation',
+        'suggestion-assessment',
+        'office-setup',
+      ])
       .optional(),
     suggestionsInContext: z.number().int().min(0).max(100).optional(),
     reason: z
@@ -293,6 +299,15 @@ export const AgentPrivateStateSchema = z
   .object({
     goals: z.array(z.string().min(1).max(240)).max(20),
     secrets: z.array(z.string().min(1).max(500)).max(20),
+    setup: z
+      .object({
+        premise: z.string().min(1).max(500),
+        role: z.string().min(1).max(120),
+        age: z.number().int().min(18).max(99).optional(),
+        traits: z.array(z.string().min(1).max(120)).min(1).max(5),
+      })
+      .strict()
+      .optional(),
     memories: z
       .array(
         z
@@ -320,6 +335,55 @@ export const AgentPrivateStateSchema = z
     backgroundInfluence: BackgroundInfluenceSchema.optional(),
   })
   .strict();
+
+export const OfficeSetupSchema = z
+  .object({
+    premise: z.string().trim().min(1).max(500),
+    cast: z
+      .array(
+        z
+          .object({
+            name: z
+              .string()
+              .trim()
+              .min(1)
+              .max(80)
+              .regex(/^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u),
+            role: z.string().trim().min(1).max(120),
+            age: z.number().int().min(18).max(99),
+            goal: z.string().trim().min(1).max(240),
+            secret: z.string().trim().min(1).max(500),
+            traits: z.array(z.string().trim().min(1).max(120)).min(1).max(5),
+          })
+          .strict(),
+      )
+      .length(5),
+  })
+  .strict()
+  .refine(
+    ({ cast }) =>
+      new Set(cast.map(({ name }) => name.normalize('NFKC').toLowerCase()))
+        .size === 5,
+    'Character names must be distinct',
+  )
+  .refine(
+    ({ premise, cast }) =>
+      cast.every((agent, index) => {
+        const secret = agent.secret.normalize('NFKC').toLowerCase();
+        if (secret.length < 8) return true;
+        const otherContext = cast.flatMap((other, otherIndex) => [
+          other.name,
+          ...(otherIndex === index
+            ? []
+            : [other.role, other.goal, ...other.traits]),
+        ]);
+        return [premise, ...otherContext].every(
+          (text) => !text.normalize('NFKC').toLowerCase().includes(secret),
+        );
+      }),
+    'Private secrets must not be copied into shared or other character setup',
+  );
+export type OfficeSetup = z.infer<typeof OfficeSetupSchema>;
 
 export const AgentStateSchema = z
   .object({
@@ -793,6 +857,31 @@ export const AgentActionCommandSchema = z
   })
   .strict();
 
+export const SuggestionPlanStepSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('scene'),
+      changes: z.array(SceneChangeSchema).min(1).max(5),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('action'),
+      command: AgentActionCommandSchema,
+    })
+    .strict(),
+]);
+export const SuggestionPlanSchema = z
+  .object({
+    episodeId: z.string().min(1).max(128),
+    steps: z.array(SuggestionPlanStepSchema).min(1).max(8),
+    nextStep: z.number().int().nonnegative(),
+  })
+  .strict()
+  .refine((plan) => plan.nextStep < plan.steps.length);
+export type SuggestionPlanStep = z.infer<typeof SuggestionPlanStepSchema>;
+export type SuggestionPlan = z.infer<typeof SuggestionPlanSchema>;
+
 export function createActionCommandSchema(world: WorldState) {
   return AgentActionCommandSchema.superRefine((command, context) => {
     const actorExists = world.agents.some(
@@ -1074,9 +1163,12 @@ export const PublicSuggestionQueueSchema = z
             status: z.enum([
               'processing',
               'awaiting-response',
+              'executing',
               'retrying',
               'responded',
+              'completed',
               'unsupported',
+              'impossible',
             ]),
             reason: z
               .enum([
@@ -1518,6 +1610,27 @@ export type PublicSnapshot = z.infer<typeof PublicSnapshotSchema>;
 export type PrivateSnapshot = z.infer<typeof PrivateSnapshotSchema>;
 export type WorldEvent = z.infer<typeof WorldEventSchema>;
 export type PublicWorldEvent = z.infer<typeof PublicWorldEventSchema>;
+
+export const RootInitialSetupSchema = z
+  .object({
+    episode: PublicEpisodeSchema,
+    suggestion: StoredSuggestionTextSchema.nullable(),
+    agents: z
+      .array(
+        AgentPrivateStateSchema.pick({
+          goals: true,
+          secrets: true,
+          narrative: true,
+          setup: true,
+          backgroundInfluence: true,
+        }).extend({
+          id: AgentIdSchema,
+          name: z.string().min(1).max(80),
+        }),
+      )
+      .length(5),
+  })
+  .strict();
 export {
   type CreditBalance,
   CreditBalanceSchema,

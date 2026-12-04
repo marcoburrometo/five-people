@@ -1,5 +1,5 @@
-import type { WorldState } from '@five-people/contracts';
-import { WorldStateSchema } from '@five-people/contracts';
+import type { OfficeSetup, WorldState } from '@five-people/contracts';
+import { OfficeSetupSchema, WorldStateSchema } from '@five-people/contracts';
 import {
   createKeyedRandom,
   type RandomSource,
@@ -190,22 +190,69 @@ const officePositions = [
 export function createOfficeWorld(
   episodeId: string,
   updatedAt: string,
-  options?: { random?: RandomSource },
+  options?: { random?: RandomSource; setup?: OfficeSetup },
 ): WorldState {
-  const backgrounds = sampleBackstories(
-    officeScenario.cast.map(({ id }) => id),
-    options?.random ??
-      createKeyedRandom(JSON.stringify(['office-background-v1', episodeId])),
-  );
+  const setup = options?.setup
+    ? OfficeSetupSchema.parse(options.setup)
+    : undefined;
+  const backgrounds = setup
+    ? undefined
+    : sampleBackstories(
+        officeScenario.cast.map(({ id }) => id),
+        options?.random ??
+          createKeyedRandom(
+            JSON.stringify(['office-background-v1', episodeId]),
+          ),
+      );
+  const positions = [...officePositions];
+  if (setup) {
+    const random =
+      options?.random ??
+      createKeyedRandom(JSON.stringify(['office-positions-v1', episodeId]));
+    for (let index = positions.length - 1; index > 0; index -= 1) {
+      const value = random.next();
+      if (!Number.isFinite(value) || value < 0 || value >= 1)
+        throw new RangeError('Office randomness must be in [0, 1)');
+      const target = Math.floor(value * (index + 1));
+      const current = positions[index];
+      const swap = positions[target];
+      if (!current || !swap) throw new Error('Office position is missing');
+      positions[index] = swap;
+      positions[target] = current;
+    }
+  }
   return WorldStateSchema.parse({
     version: 1,
     episodeId,
     sequence: 0,
     updatedAt,
     map: { id: officeScenario.id, width: 18, height: 10 },
-    agents: officeScenario.cast.map((character, index) => {
-      const position = officePositions[index];
+    agents: (setup?.cast ?? officeScenario.cast).map((character, index) => {
+      const position = positions[index];
       if (!position) throw new Error('Office cast position is missing');
+      if (setup) {
+        const generated = setup.cast[index];
+        if (!generated) throw new Error('Generated office cast is missing');
+        return {
+          id: `agent-${index + 1}`,
+          name: generated.name,
+          position,
+          status: 'idle',
+          private: {
+            goals: [generated.goal],
+            secrets: [generated.secret],
+            memories: [],
+            setup: {
+              premise: setup.premise,
+              role: generated.role,
+              age: generated.age,
+              traits: generated.traits,
+            },
+          },
+        };
+      }
+      if (!('id' in character))
+        throw new Error('Authored office cast is missing an ID');
       return {
         id: character.id,
         name: character.name,
@@ -216,7 +263,7 @@ export function createOfficeWorld(
           secrets: [character.secret],
           memories: [],
           narrative: character.narrative,
-          ...(backgrounds.has(character.id)
+          ...(backgrounds?.has(character.id)
             ? { backgroundInfluence: backgrounds.get(character.id) }
             : {}),
         },
@@ -241,6 +288,8 @@ export function createOfficeWorld(
       { id: 'office-coffee', kind: 'coffee-machine', position: { x: 0, y: 2 } },
       { id: 'office-radio', kind: 'radio', position: { x: 16, y: 3 } },
       { id: 'office-sofa', kind: 'sofa', position: { x: 12, y: 7 } },
-    ],
+    ].map((object, index) =>
+      setup && index < 5 ? { ...object, id: `desk-${index + 1}` } : object,
+    ),
   });
 }

@@ -192,6 +192,30 @@ const fakeSceneKinds: readonly {
   { kind: 'umbrella', words: /\b(umbrella|ombrello)\b/i },
 ];
 
+export function isUnambiguousFakeSceneClause(text: string): boolean {
+  const clause = text
+    .trim()
+    .replace(/[.!?]$/, '')
+    .trim()
+    .toLowerCase();
+  if (
+    /^(?:(?:a |the )?fire+(?: starts| breaks out| is out| is extinguished)?|no fire+|(?:a )?(?:blackout|power outage)|lights go out|(?:the )?power is restored|power restored|power is back|electricity is back|lights are back|lights come back|it rains|rain|storm|snow)$/.test(
+      clause,
+    )
+  )
+    return true;
+  const match = clause.match(
+    /^(?:a |an |the |un |una |il |la )?(.+?) (?:arrives|enters|appears|leaves|arriva|entra|appare|esce)(?: nella stanza)?$/,
+  );
+  const name = match?.[1];
+  return (
+    name !== undefined &&
+    fakeSceneKinds.some(({ words }) =>
+      new RegExp(`^(?:${words.source})$`, words.flags).test(name),
+    )
+  );
+}
+
 export function createFakeDirector(): DirectorProvider {
   const interpret: DirectorProvider = async (job, snapshot) => {
     const text = job.text.toLowerCase();
@@ -328,7 +352,7 @@ export function createFakeDirector(): DirectorProvider {
         outcome: 'change',
         change: { type: 'lighting', lighting: 'normal' },
       };
-    if (/\b(rain|storm|snow)\b/.test(text)) {
+    if (/\b(rain(?:s|ing)?|storm|snow)\b/.test(text)) {
       const weather = text.includes('storm')
         ? 'storm'
         : text.includes('snow')
