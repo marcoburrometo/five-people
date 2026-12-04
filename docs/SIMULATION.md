@@ -100,6 +100,13 @@ during rendering or replay. See [ADR 0019](adr/0019-visible-scene-entities.md).
 The limit applies to new submissions, not historical stored jobs, events or
 spoken signals, which retain their 500-character compatibility.
 
+Explicit administrator restarts discard queued suggestions and unfinished
+follow-through from the old story. Reserved credits for suggestions not yet
+introduced are released using the existing settlement process; previously
+captured credits are not refunded. Recorded partial effects remain in the
+old episode. UTC rollovers retain the existing durable recovery behavior.
+See [ADR 0038](adr/0038-restart-isolation-and-public-cast.md).
+
 The planner interprets moderated suggestions as untrusted data using public
 world context, without private agent memories or tools. Gemini's proposal is
 schema-checked, independently assessed and simulated against world rules.
@@ -207,10 +214,14 @@ See [ADR 0031](adr/0031-episodic-backstory-influences.md).
 
 Root or administrator restarts can instead generate a fresh five-character
 office setup using the optional initial suggestion as a premise. The generated
-premise, roles, goals, secrets and traits are private to each character; public
-snapshots include only names and other normal public state. The original
-suggestion is separately recorded for follow-through. The generated world is
+premise, goals and secrets remain private. The original suggestion is
+separately recorded for follow-through. The generated world is
 checkpointed before play, so replay and recovery never generate it again.
+Only allowlisted generated roles and traits that do not match the initial
+suggestion, goals or secrets are projected publicly; other generated details
+remain private. Older generated episodes use their stored initial checkpoint
+and restart text for the same projection. Public details are deliberately
+limited and do not include arbitrary model-generated prose.
 Failed or invalid generation explicitly falls back to the authored office and
 reports the fallback to the administrator; the offline fake provider also
 uses this fallback. Model interpretation and narrative coherence remain

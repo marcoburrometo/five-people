@@ -9,6 +9,7 @@ import {
   type PublicEpisode,
   type PublicSnapshot,
   type PublicWorldEvent,
+  publicGeneratedProfiles,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
   SuggestionPlanStepSchema,
@@ -218,7 +219,12 @@ export class LiveRoom {
     const initial = createOfficeWorld(
       episode.id,
       episode.startsAt,
-      setup ? { setup } : undefined,
+      setup
+        ? {
+            setup,
+            ...(request.text ? { initialSuggestion: request.text } : {}),
+          }
+        : undefined,
     );
     const event =
       request.text === undefined
@@ -283,11 +289,28 @@ export class LiveRoom {
   }> {
     const episode = await this.currentEpisode();
     const snapshot = await this.repository.loadLatestPublicSnapshot(episode.id);
+    const publicSnapshot =
+      snapshot ??
+      toPublicSnapshot(createOfficeWorld(episode.id, episode.startsAt));
+    if (
+      episode.id.includes('-r-') &&
+      publicSnapshot.agents.some((agent) => !agent.narrative && !agent.profile)
+    ) {
+      const initial = await this.repository.loadInitialCheckpoint(episode.id);
+      if (initial) {
+        const prompt = await this.repository.initialRestartSuggestion(
+          episode.id,
+        );
+        const profiles = publicGeneratedProfiles(initial, prompt);
+        for (const agent of publicSnapshot.agents) {
+          const profile = profiles.get(agent.id);
+          if (!agent.profile && profile) agent.profile = profile;
+        }
+      }
+    }
     return {
       episode,
-      snapshot:
-        snapshot ??
-        toPublicSnapshot(createOfficeWorld(episode.id, episode.startsAt)),
+      snapshot: publicSnapshot,
     };
   }
 
@@ -300,11 +323,20 @@ export class LiveRoom {
     const initial = await this.repository.loadInitialCheckpoint(episode.id);
     if (!initial && snapshot.sequence !== 0)
       throw new Error('Initial checkpoint unavailable');
+    const replaySnapshot = toPublicSnapshot(
+      initial ?? createOfficeWorld(episode.id, episode.startsAt),
+    );
+    if (initial && episode.id.includes('-r-')) {
+      const prompt = await this.repository.initialRestartSuggestion(episode.id);
+      const profiles = publicGeneratedProfiles(initial, prompt);
+      for (const agent of replaySnapshot.agents) {
+        const profile = profiles.get(agent.id);
+        if (!agent.profile && profile) agent.profile = profile;
+      }
+    }
     return {
       episode,
-      snapshot: toPublicSnapshot(
-        initial ?? createOfficeWorld(episode.id, episode.startsAt),
-      ),
+      snapshot: replaySnapshot,
       throughSequence: snapshot.sequence,
     };
   }

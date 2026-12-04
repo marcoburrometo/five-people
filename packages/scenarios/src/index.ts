@@ -1,5 +1,9 @@
 import type { OfficeSetup, WorldState } from '@five-people/contracts';
-import { OfficeSetupSchema, WorldStateSchema } from '@five-people/contracts';
+import {
+  OfficeSetupSchema,
+  publicGeneratedProfiles,
+  WorldStateSchema,
+} from '@five-people/contracts';
 import {
   createKeyedRandom,
   type RandomSource,
@@ -190,7 +194,11 @@ const officePositions = [
 export function createOfficeWorld(
   episodeId: string,
   updatedAt: string,
-  options?: { random?: RandomSource; setup?: OfficeSetup },
+  options?: {
+    random?: RandomSource;
+    setup?: OfficeSetup;
+    initialSuggestion?: string;
+  },
 ): WorldState {
   const setup = options?.setup
     ? OfficeSetupSchema.parse(options.setup)
@@ -221,7 +229,7 @@ export function createOfficeWorld(
       positions[target] = current;
     }
   }
-  return WorldStateSchema.parse({
+  const world = WorldStateSchema.parse({
     version: 1,
     episodeId,
     sequence: 0,
@@ -292,4 +300,13 @@ export function createOfficeWorld(
       setup && index < 5 ? { ...object, id: `desk-${index + 1}` } : object,
     ),
   });
+  if (setup) {
+    const profiles = publicGeneratedProfiles(world, options?.initialSuggestion);
+    for (const agent of world.agents) {
+      const profile = profiles.get(agent.id);
+      if (profile && agent.private.setup)
+        agent.private.setup.publicProfile = profile;
+    }
+  }
+  return world;
 }

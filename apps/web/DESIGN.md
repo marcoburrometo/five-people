@@ -49,8 +49,10 @@ After queue confirmation, the drawer closes and a live status message confirms
 the result without interrupting the story.
 The episode bar links to replay, while scene context,
 cast and account controls follow the show. Cast cards lead to
-public character details. The account and root controls retain their existing
-behavior and factual privacy and test-mode copy.
+public character details. The account's initial-setup disclosure groups the private story
+premise and initial cast into a compact overview and individually expandable
+character records. Restart copy explains the fate of unfinished suggestions
+and reserved or spent credits before confirmation.
 Guests see the two-free-credit offer beside the suggestion action, in the
 suggestion drawer and next to account registration. The toolbar offer links
 directly to registration and disappears after sign-in.

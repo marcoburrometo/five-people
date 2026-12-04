@@ -38,6 +38,102 @@ test('episodes switch at UTC midnight and last exactly 24 hours', () => {
   assert.equal(first.scenarioId, 'the-open-office');
 });
 
+test('generated public profiles use only allowlisted details and exclude initial prompts and private facts', () => {
+  const setup = {
+    premise: 'A new team gathers.',
+    cast: ['Ava', 'Bea', 'Cora', 'Dara', 'Eva'].map((name, index) => ({
+      name,
+      role: [
+        'designer',
+        'doctor',
+        'manager',
+        'invented private role',
+        'engineer',
+      ][index],
+      age: 30,
+      goal: `Finish task ${index}`,
+      secret: index === 1 ? 'The doctor hid a file.' : `Private fact ${index}`,
+      traits: index === 0 ? ['curious', 'password: abcdefgh123'] : ['friendly'],
+    })),
+  };
+  const world = createOfficeWorld('generated', '2035-05-01T12:00:00.000Z', {
+    setup,
+    initialSuggestion: 'A manager arrives',
+  });
+  const snapshot = toPublicSnapshot(world);
+  assert.deepEqual(snapshot.agents[0].profile, {
+    role: 'designer',
+    traits: ['curious'],
+  });
+  assert.equal(snapshot.agents[1].profile.role, undefined);
+  assert.equal(snapshot.agents[2].profile.role, undefined);
+  assert.equal(snapshot.agents[3].profile.role, undefined);
+  assert.doesNotMatch(
+    JSON.stringify(snapshot),
+    /A manager arrives|Private fact|hid a file|password:/,
+  );
+  world.agents[0].private.memories.push({
+    recordedAt: world.updatedAt,
+    content: 'Unrelated memory',
+  });
+  assert.deepEqual(
+    toPublicSnapshot(world).agents[0].profile,
+    snapshot.agents[0].profile,
+  );
+});
+
+test('older generated episodes get safe public details without changing their checkpoint', async () => {
+  const episode = {
+    ...episodeAt(new Date('2035-05-01T12:00:00.000Z')),
+    id: 'episode-2035-05-01-r-ad3276d2-8e27-47e0-8d3c-6e15de6c1f19',
+  };
+  const world = createOfficeWorld(episode.id, episode.startsAt, {
+    setup: {
+      premise: 'A team arrives.',
+      cast: ['Ava', 'Bea', 'Cora', 'Dara', 'Eva'].map((name, i) => ({
+        name,
+        role: 'designer',
+        age: 30,
+        goal: `Finish ${i}`,
+        secret: `Private secret ${i}`,
+        traits: ['curious'],
+      })),
+    },
+  });
+  for (const agent of world.agents) delete agent.private.setup.publicProfile;
+  const before = structuredClone(world);
+  const repository = {
+    async currentLiveEpisode() {
+      return episode;
+    },
+    async loadLatestPublicSnapshot() {
+      return toPublicSnapshot(world);
+    },
+    async loadInitialCheckpoint() {
+      return world;
+    },
+    async initialRestartSuggestion() {
+      return 'A designer arrives';
+    },
+  };
+  const room = new LiveRoom(
+    repository,
+    { now: () => new Date(episode.startsAt) },
+    createFakeProvider(),
+    'legacy',
+    { episodeRestarts: true },
+  );
+  const live = await room.snapshot();
+  const replay = await room.replay();
+  assert.deepEqual(live.snapshot.agents[0].profile, { traits: ['curious'] });
+  assert.deepEqual(replay.snapshot.agents[0].profile, { traits: ['curious'] });
+  assert.deepEqual(world, before);
+  assert.doesNotMatch(
+    JSON.stringify({ live, replay }),
+    /A designer arrives|Private secret/,
+  );
+});
+
 test('restart persists the generated private setup and keeps the initial suggestion separate', async () => {
   const date = new Date('2035-05-01T12:00:00.000Z');
   const results = new Map();

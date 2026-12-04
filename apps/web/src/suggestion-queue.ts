@@ -54,6 +54,7 @@ export function createSuggestionQueueView() {
           completed: 'Suggestion completed',
           unsupported: 'Could not interpret or support this suggestion',
           impossible: 'The suggestion cannot be completed in this episode',
+          discarded: 'Discarded when a new episode started',
         };
         const label =
           entry.sequence !== undefined

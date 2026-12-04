@@ -80,7 +80,12 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - Verified root users and administrators can open the current episode's
   initial suggestion and character setup, including private goals and
   secrets, from the account controls. The view reads the stored initial
-  checkpoint and is not available to spectators.
+  checkpoint and is not available to spectators. Generated casts can show a
+  limited, safety-filtered public role and traits; private setup stays private.
+- An explicit restart discards unfinished suggestions from the old story.
+  Reserved credits for suggestions not yet introduced are released; credits
+  already spent when a suggestion entered the story are not refunded. Past
+  events and partial effects remain in the old episode.
 - The local worker also pauses with no connected viewers and resumes when a
   viewer returns, unless root paused it. Tabs count as separate connections;
   broken connections can take up to two 15-second heartbeats to detect.
@@ -497,8 +502,8 @@ See [ADR 0016](docs/adr/0016-public-local-suggestion-queue.md),
 The root-only **Restart episode** form starts a fresh Office story until the
 next midnight UTC, with a generated cast and setup when available and the
 authored cast as an explicitly reported fallback. Its optional initial
-suggestion follows the same privacy and provider rules. Pending queued
-suggestions remain queued for the new story. All viewers reconnect
+suggestion follows the same privacy and provider rules. Unfinished queued
+and follow-through suggestions are discarded on restart. All viewers reconnect
 to the new episode. The previous episode remains in emulator storage, but
 there is no archive browser and emulator data is lost when the emulator stops.
 The restart does not reset the provider budget. See
@@ -698,8 +703,8 @@ Firebase token with the boolean `admin` custom claim enables pause/resume,
 moderated suggestions, episode restart and process-local diagnostics in the
 account panel. The separate local-only `root` claim does not grant production
 access. Suggestion and restart text must pass Gemini moderation; approved
-queued and applied suggestions are public, and unfinished suggestions remain
-pending across restarts. Administrative mutations and private audit records
+queued and applied suggestions are public, and unfinished suggestions are
+discarded on an explicit restart. Administrative mutations and private audit records
 commit together. Use fictional data only; moderation can make mistakes.
 See [ADR 0028](docs/adr/0028-production-admin-controls.md).
 

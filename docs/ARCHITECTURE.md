@@ -118,8 +118,11 @@ commits allow recovery without reapplying a completed change. Model calls use
 the shared budget, and replay never calls a model. See
 [ADR 0017](adr/0017-authoritative-scene-context.md).
 
-New suggestion follow-through jobs live outside episodes, survive restarts and
-rollovers, and link validated consequences to recorded events atomically.
+Suggestion follow-through jobs live outside episodes, survive worker restarts
+and UTC rollovers, and link validated consequences to recorded events
+atomically. Explicit administrative episode restarts discard unfinished work
+from the previous story and release unused credit reservations through the
+existing settlement mechanism.
 The worker validates and preflights bounded plans against authoritative world
 rules, then executes their steps with durable transactional progress. It reports
 completion only after the required events; unsupported, impossible and retry
@@ -127,6 +130,8 @@ states are distinct. Model interpretation and semantic checks are fallible.
 Replay consumes recorded events without model calls. See
 [ADR 0035](adr/0035-guaranteed-suggestion-follow-through.md) and
 [ADR 0025](adr/0025-suggestion-follow-through.md) for historical behavior.
+See [ADR 0038](adr/0038-restart-isolation-and-public-cast.md) for restart
+isolation and generated public profiles.
 
 The local statistics API reports worker process uptime, active WebSocket
 connections, and a count of distinct local suggestion contributors derived

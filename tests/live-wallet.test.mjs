@@ -437,6 +437,62 @@ function fixture() {
 }
 
 test(
+  'episode restart releases unintroduced suggestions but keeps captured credits for applied suggestions',
+  emulator,
+  async () => {
+    const f = fixture();
+    const room = new LiveRoom(
+      f.repo,
+      clock,
+      createFakeProvider(),
+      'restart-wallet',
+      {
+        rootInterventions: true,
+        episodeRestarts: true,
+      },
+    );
+    try {
+      await f.fund(2);
+      const applied = await f.suggest();
+      const pending = await f.suggest();
+      await room.tick();
+      const old = await room.currentEpisode();
+      const request = {
+        idempotencyKey: randomUUID(),
+        expectedEpisodeId: old.id,
+      };
+      await room.restartEpisode('root', request);
+      await f.wallet.settlePending(100, f.now);
+      assert.equal(
+        (await f.wallet.findSuggestion(applied.id)).outcome,
+        'applied',
+      );
+      assert.equal(
+        (await f.wallet.findSuggestion(pending.id)).outcome,
+        'released',
+      );
+      const balance = await f.wallet.balance('viewer');
+      assert.equal(balance.availableCredits, 1);
+      assert.equal(balance.reservedCredits, 0);
+      assert.equal(
+        (await f.repo.publicSuggestionQueue()).followThrough[0].status,
+        'discarded',
+      );
+      assert.deepEqual((await f.repo.publicSuggestionQueue()).entries, []);
+      assert.equal(
+        (await room.restartEpisode('root', request)).duplicate,
+        true,
+      );
+      await f.wallet.settlePending(100, f.now);
+      assert.equal((await f.wallet.balance('viewer')).availableCredits, 1);
+    } finally {
+      await room.stop();
+      await deleteApp(f.app);
+    }
+  },
+);
+
+test(
   'new live credit accounts receive two credits once and can spend them on suggestions',
   emulator,
   async () => {

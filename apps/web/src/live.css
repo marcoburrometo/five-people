@@ -1216,6 +1216,84 @@ html.suggestions-open {
   border-color: var(--live);
 }
 
+.initial-setup {
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.initial-setup > summary,
+.initial-setup-cast summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.initial-setup > summary small,
+.initial-setup-cast summary small {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--cream-dim);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.initial-setup > p {
+  max-width: 65ch;
+  margin: 0.75rem 0;
+  color: var(--cream-dim);
+}
+
+.initial-setup-content {
+  margin-top: 1.25rem;
+  max-width: 65rem;
+}
+
+.initial-setup dl {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.initial-setup dt {
+  color: var(--cream-dim);
+  font-size: 0.85rem;
+}
+
+.initial-setup dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.initial-setup-cast {
+  margin-top: 1.5rem;
+}
+
+.initial-setup-cast h4 {
+  margin-bottom: 0.5rem;
+}
+
+.initial-setup-cast details {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.initial-setup-cast dl {
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 36rem) {
+  .initial-setup dl {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+
+  .initial-setup dd + dt {
+    margin-top: 0.6rem;
+  }
+}
+
 #root-text,
 #paid-suggestion-text {
   min-height: 5rem;

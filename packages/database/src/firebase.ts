@@ -102,7 +102,7 @@ const DirectorOutcomeSchema = z.discriminatedUnion('outcome', [
     .strict(),
   z
     .object({
-      outcome: z.enum(['none', 'unsupported', 'impossible']),
+      outcome: z.enum(['none', 'unsupported', 'impossible', 'discarded']),
       at: z.number().int().nonnegative(),
     })
     .strict(),
@@ -631,6 +631,9 @@ export class FirestoreSimulationRepository
       .doc('simulation');
     const episodeRef = this.episodeRef(episode.id);
     const directorRef = this.suggestionDirectorRef();
+    const submissionRef = this.firestore
+      .collection('rootInterventionQueue')
+      .doc('state');
     const oldDirectorRef = this.episodeRef(request.expectedEpisodeId)
       .collection('director')
       .doc('state');
@@ -642,6 +645,8 @@ export class FirestoreSimulationRepository
         directorSnapshot,
         oldDirectorSnapshot,
         controlSnapshot,
+        submissionSnapshot,
+        pendingDirectorJobs,
       ] = await Promise.all([
         transaction.get(activeRef),
         transaction.get(operationRef),
@@ -653,6 +658,10 @@ export class FirestoreSimulationRepository
               this.firestore.collection('liveRoom').doc('control'),
             )
           : Promise.resolve(undefined),
+        transaction.get(submissionRef),
+        transaction.get(
+          directorRef.collection('jobs').where('state', '==', 'pending'),
+        ),
       ]);
       if (auditEntry)
         this.assertControlOwner(
@@ -682,41 +691,46 @@ export class FirestoreSimulationRepository
         : 0;
       if (oldPending > 100)
         throw new Error('Legacy director queue must drain before restart');
-      const oldJobRefs = Array.from({ length: oldPending }, (_, index) =>
-        oldDirectorRef
-          .collection('jobs')
-          .doc(checkpointId((oldQueue?.lastApplied ?? 0) + index + 1)),
-      );
-      const oldJobs = oldJobRefs.length
-        ? (await transaction.getAll(...oldJobRefs)).map((document) =>
-            DirectorJobSchema.parse(document.data()),
-          )
-        : [];
-      const legacyRootJobs = oldJobs.filter((job) => job.source === 'root');
       const directorQueue = directorSnapshot.exists
         ? DirectorQueueSchema.parse(directorSnapshot.data())
         : { lastEnqueued: 0, lastApplied: 0 };
+      const submissionQueue = submissionSnapshot.exists
+        ? QueueStateSchema.parse(submissionSnapshot.data())
+        : { lastEnqueued: 0, lastApplied: 0 };
+      if (submissionQueue.lastEnqueued - submissionQueue.lastApplied > 100)
+        throw new Error('Intervention queue exceeds its limit');
       if (
-        directorQueue.lastEnqueued -
-          directorQueue.lastApplied +
-          legacyRootJobs.length +
-          (event ? 1 : 0) >
-        100
+        pendingDirectorJobs.size !==
+        directorQueue.lastEnqueued - directorQueue.lastApplied
       )
-        throw new Error('Suggestion follow-through queue is full');
+        throw new Error('Suggestion follow-through queue is inconsistent');
+      const discardedRefs = Array.from(
+        { length: submissionQueue.lastEnqueued - submissionQueue.lastApplied },
+        (_, index) =>
+          submissionRef
+            .collection('discarded')
+            .doc(checkpointId(submissionQueue.lastApplied + index + 1)),
+      );
+      const discarded = discardedRefs.length
+        ? await transaction.getAll(...discardedRefs)
+        : [];
       let directorSequence = directorQueue.lastEnqueued;
-      for (const legacy of legacyRootJobs) {
-        directorSequence += 1;
+      for (const [index, ref] of discardedRefs.entries()) {
+        if (!discarded[index]?.exists)
+          transaction.create(ref, { reason: 'episode-restart', at: now });
+      }
+      if (discardedRefs.length)
+        transaction.update(submissionRef, {
+          lastApplied: submissionQueue.lastEnqueued,
+        });
+      for (const document of pendingDirectorJobs.docs) {
+        const job = DirectorJobSchema.parse(document.data());
+        transaction.update(document.ref, { state: 'done' });
         transaction.create(
-          directorRef.collection('jobs').doc(checkpointId(directorSequence)),
+          directorRef.collection('outcomes').doc(checkpointId(job.sequence)),
           {
-            sequence: directorSequence,
-            source: 'root',
-            text: legacy.text,
-            durable: true,
-            legacy: true,
-            state: 'pending',
-            originEpisodeId: request.expectedEpisodeId,
+            outcome: 'discarded',
+            at: now,
           },
         );
       }
@@ -724,10 +738,10 @@ export class FirestoreSimulationRepository
         transaction.update(oldDirectorRef, {
           lastApplied: oldQueue.lastEnqueued,
         });
-      if (legacyRootJobs.length)
+      if (pendingDirectorJobs.size)
         transaction.set(directorRef, {
           ...directorQueue,
-          lastEnqueued: directorSequence,
+          lastApplied: directorQueue.lastEnqueued,
         });
       transaction.create(operationRef, {
         ...request,
@@ -778,6 +792,7 @@ export class FirestoreSimulationRepository
         transaction.set(directorRef, {
           ...directorQueue,
           lastEnqueued: directorSequence,
+          lastApplied: directorQueue.lastEnqueued,
         });
         transaction.create(
           directorRef.collection('jobs').doc(checkpointId(directorSequence)),
@@ -1832,7 +1847,9 @@ export class FirestoreSimulationRepository
                 status:
                   outcome.outcome === 'impossible'
                     ? ('impossible' as const)
-                    : ('unsupported' as const),
+                    : outcome.outcome === 'discarded'
+                      ? ('discarded' as const)
+                      : ('unsupported' as const),
               };
         }
         if (job.state !== 'pending')

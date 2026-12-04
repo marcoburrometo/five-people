@@ -302,6 +302,84 @@ export const BackgroundInfluenceSchema = z
   .strict();
 export type BackgroundInfluence = z.infer<typeof BackgroundInfluenceSchema>;
 
+const PublicRoleSchema = z.enum([
+  'accountant',
+  'administrator',
+  'analyst',
+  'architect',
+  'artist',
+  'assistant',
+  'auditor',
+  'chef',
+  'consultant',
+  'designer',
+  'director',
+  'doctor',
+  'editor',
+  'engineer',
+  'finance lead',
+  'graphic designer',
+  'human resources manager',
+  'intern',
+  'journalist',
+  'manager',
+  'marketer',
+  'nurse',
+  'office manager',
+  'operations director',
+  'project manager',
+  'product designer',
+  'product manager',
+  'receptionist',
+  'researcher',
+  'salesperson',
+  'scientist',
+  'security guard',
+  'software engineer',
+  'teacher',
+  'technician',
+  'writer',
+]);
+const PublicTraitSchema = z.enum([
+  'ambitious',
+  'analytical',
+  'calm',
+  'careful',
+  'cautious',
+  'cheerful',
+  'confident',
+  'creative',
+  'curious',
+  'diligent',
+  'empathetic',
+  'friendly',
+  'funny',
+  'generous',
+  'honest',
+  'inventive',
+  'kind',
+  'loyal',
+  'methodical',
+  'optimistic',
+  'organized',
+  'patient',
+  'persuasive',
+  'playful',
+  'pragmatic',
+  'quiet',
+  'reliable',
+  'reserved',
+  'sociable',
+  'thoughtful',
+  'witty',
+]);
+const PublicGeneratedProfileSchema = z
+  .object({
+    role: PublicRoleSchema.optional(),
+    traits: z.array(PublicTraitSchema).max(5),
+  })
+  .strict();
+
 export const AgentPrivateStateSchema = z
   .object({
     goals: z.array(z.string().min(1).max(240)).max(20),
@@ -312,6 +390,7 @@ export const AgentPrivateStateSchema = z
         role: z.string().min(1).max(120),
         age: z.number().int().min(18).max(99).optional(),
         traits: z.array(z.string().min(1).max(120)).min(1).max(5),
+        publicProfile: PublicGeneratedProfileSchema.optional(),
       })
       .strict()
       .optional(),
@@ -672,6 +751,7 @@ export const PublicAgentSnapshotSchema = z
     position: PositionSchema,
     status: AgentStatusSchema,
     narrative: AgentNarrativeSchema.optional(),
+    profile: PublicGeneratedProfileSchema.optional(),
     condition: CharacterConditionSchema.optional(),
   })
   .strict();
@@ -1177,6 +1257,7 @@ export const PublicSuggestionQueueSchema = z
               'completed',
               'unsupported',
               'impossible',
+              'discarded',
             ]),
             reason: z
               .enum([
@@ -1500,6 +1581,9 @@ export function toPublicSnapshot(
         position,
         status,
         ...(state.narrative ? { narrative: state.narrative } : {}),
+        ...(state.setup?.publicProfile
+          ? { profile: state.setup.publicProfile }
+          : {}),
         ...(dynamics ? { condition: toCharacterCondition(dynamics) } : {}),
       }),
     ),
@@ -1508,6 +1592,47 @@ export function toPublicSnapshot(
       ? { environment: validatedWorld.environment }
       : {}),
   });
+}
+
+export function publicGeneratedProfiles(
+  world: WorldState,
+  initialSuggestion?: string | null,
+) {
+  const privateText = [
+    ...(initialSuggestion ? [initialSuggestion] : []),
+    ...world.agents.flatMap(({ private: state }) => [
+      ...state.goals,
+      ...state.secrets,
+    ]),
+  ].map((text) => text.normalize('NFKC').toLowerCase());
+  const safe = (value: string) =>
+    !privateText.some((text) => text.includes(value));
+  return new Map(
+    world.agents.flatMap(({ id, private: state }) => {
+      if (!state.setup) return [];
+      if (state.setup.publicProfile)
+        return [[id, state.setup.publicProfile] as const];
+      const role = PublicRoleSchema.safeParse(
+        state.setup.role.normalize('NFKC').trim().toLowerCase(),
+      );
+      const traits = state.setup.traits.flatMap((trait) => {
+        const parsed = PublicTraitSchema.safeParse(
+          trait.normalize('NFKC').trim().toLowerCase(),
+        );
+        return parsed.success && safe(parsed.data) ? [parsed.data] : [];
+      });
+      const publicRole =
+        role.success && safe(role.data) ? role.data : undefined;
+      return publicRole || traits.length
+        ? [
+            [
+              id,
+              { ...(publicRole ? { role: publicRole } : {}), traits },
+            ] as const,
+          ]
+        : [];
+    }),
+  );
 }
 
 export function toPrivateSnapshot(

@@ -7,6 +7,7 @@ import {
   RootInitialSetupSchema,
   SimulationControlSchema,
 } from '@five-people/contracts';
+import { renderInitialSetup } from './initial-setup.js';
 import {
   auth,
   onAuthStateChanged,
@@ -156,52 +157,7 @@ export function initializeAccountUi() {
         !initialSetup.open
       )
         return;
-      const paragraph = (text: string) => {
-        const element = document.createElement('p');
-        element.textContent = text;
-        return element;
-      };
-      initialSetupContent.append(
-        paragraph(`Episode: ${data.episode.id}`),
-        paragraph(`Scenario: ${data.episode.scenario}`),
-        paragraph(`Initial suggestion: ${data.suggestion ?? 'None'}`),
-      );
-      for (const agent of data.agents) {
-        const section = document.createElement('section');
-        const heading = document.createElement('h4');
-        heading.textContent = agent.name;
-        section.append(heading);
-        if (agent.setup) {
-          section.append(
-            paragraph(`Premise: ${agent.setup.premise}`),
-            paragraph(`Role: ${agent.setup.role}`),
-            ...(agent.setup.age ? [paragraph(`Age: ${agent.setup.age}`)] : []),
-            paragraph(`Traits: ${agent.setup.traits.join(', ')}`),
-          );
-        } else if (agent.narrative) {
-          section.append(
-            paragraph('Role and age: not stored in this episode.'),
-            paragraph(`Traits: ${agent.narrative.traits.join(', ')}`),
-            paragraph(`Needs: ${agent.narrative.needs.join(', ')}`),
-            paragraph(
-              `Initial thoughts: ${agent.narrative.thoughts.join('; ')}`,
-            ),
-            paragraph(`Background: ${agent.narrative.history}`),
-          );
-        }
-        section.append(
-          paragraph(`Goals: ${agent.goals.join('; ') || 'None'}`),
-          paragraph(`Secrets: ${agent.secrets.join('; ') || 'None'}`),
-        );
-        if (agent.backgroundInfluence)
-          section.append(
-            paragraph(`Private history: ${agent.backgroundInfluence.past}`),
-            paragraph(
-              `Influence: ${agent.backgroundInfluence.tendency} (${agent.backgroundInfluence.strength})`,
-            ),
-          );
-        initialSetupContent.append(section);
-      }
+      renderInitialSetup(initialSetupContent, data);
       initialSetupStatus.textContent = 'Initial setup loaded.';
     } catch {
       if (

@@ -242,13 +242,26 @@ async function run() {
           personality.textContent = `Evolving personality: Sociability ${agent.condition.personality.sociability}/100 · Reactivity ${agent.condition.personality.reactivity}/100`;
           detailsElement.append(personality);
         }
-        if (!agent.narrative) {
+        if (agent.profile) {
+          if (agent.profile.role) {
+            const role = document.createElement('p');
+            role.textContent = `Role: ${agent.profile.role}`;
+            detailsElement.append(role);
+          }
+          if (agent.profile.traits.length) {
+            const traits = document.createElement('p');
+            traits.textContent = `Traits: ${agent.profile.traits.join(', ')}`;
+            detailsElement.append(traits);
+          }
+        }
+        if (!agent.narrative && !agent.profile) {
           const unavailable = document.createElement('p');
           unavailable.textContent =
             'Character details are not available for this episode.';
           detailsElement.append(unavailable);
           return;
         }
+        if (!agent.narrative) return;
         for (const [label, value] of [
           ['Background traits', agent.narrative.traits.join(', ')],
           ['Long-term needs', agent.narrative.needs.join('; ')],

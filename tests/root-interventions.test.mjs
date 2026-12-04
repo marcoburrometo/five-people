@@ -543,6 +543,73 @@ test(
 );
 
 test(
+  'restarting discards a partially executed plan without changing its archived events',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-partial-restart-${Date.now()}` },
+      `partial-restart-${randomUUID()}`,
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app), {
+      enforceCurrentEpisode: true,
+    });
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const room = new LiveRoom(repository, clock, settings.provider, 'partial', {
+      ...settings,
+      rootInterventions: true,
+      episodeRestarts: true,
+    });
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'A dog appears and Mara kisses Jules',
+      });
+      await room.tick();
+      const old = await room.currentEpisode();
+      await waitForSuggestionPlanning(repository, old.id);
+      await room.tick();
+      const job = await repository.nextDirectorJob(old.id);
+      assert.equal(job.plan.nextStep, 1);
+      const oldEvents = await repository.readEventsAfter(old.id, 0);
+      assert.equal(
+        oldEvents.filter((event) => event.type === 'world.context_changed')
+          .length,
+        1,
+      );
+      const restarted = await room.restartEpisode('root', {
+        idempotencyKey: randomUUID(),
+        expectedEpisodeId: old.id,
+      });
+      assert.deepEqual(await repository.readEventsAfter(old.id, 0), oldEvents);
+      assert.equal(
+        await repository.nextDirectorJob(restarted.episodeId),
+        undefined,
+      );
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'discarded',
+      );
+      assert.deepEqual(
+        await repository.readEventsAfter(restarted.episodeId, 0),
+        [],
+      );
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
   'an invalid later plan step prevents earlier consequences from committing',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
@@ -1825,14 +1892,16 @@ test(
       );
       assert.equal(current.episode.endsAt, old.episode.endsAt);
       assert.equal(current.snapshot.sequence, 1);
-      assert.equal(
-        (await repository.nextRootIntervention()).text,
-        oldSuggestion.text,
+      assert.equal(await repository.nextRootIntervention(), undefined);
+      await assert.rejects(
+        repository.enqueueRootIntervention('root-user', oldSuggestion),
+        /discarded/,
       );
-      assert.deepEqual(
-        await repository.enqueueRootIntervention('root-user', oldSuggestion),
-        { sequence: 1, duplicate: true },
-      );
+      const newSuggestion = {
+        idempotencyKey: randomUUID(),
+        text: 'A new story suggestion.',
+      };
+      await repository.enqueueRootIntervention('root-user', newSuggestion);
       const retries = createRootApiWithModeration(
         {
           async verifyIdToken() {
@@ -1847,13 +1916,17 @@ test(
           throw new Error('moderator unavailable');
         },
       );
-      assert.deepEqual(
-        (await dispatch(retries, 'root', oldSuggestion)).result,
-        { sequence: 1, duplicate: true },
+      assert.equal(
+        (await dispatch(retries, 'root', oldSuggestion)).status,
+        409,
       );
       assert.deepEqual(
         (await dispatch(retries, 'root', request, '/api/root/restart')).result,
         { episodeId: result.episodeId, duplicate: true },
+      );
+      assert.equal(
+        (await repository.nextRootIntervention()).text,
+        newSuggestion.text,
       );
       assert.equal(
         (await dispatch(retries, 'root', { ...oldSuggestion, text: 'Changed' }))
@@ -2446,7 +2519,7 @@ test(
 );
 
 test(
-  'restart migrates unfinished legacy director suggestions without publishing their text',
+  'restart discards unfinished legacy director suggestions without publishing their text',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
     const require = createRequire(
@@ -2495,13 +2568,13 @@ test(
         true,
       );
       const status = await repository.publicSuggestionQueue();
-      assert.equal(status.followThrough[0].legacyEpisodeId, old.id);
       assert.doesNotMatch(JSON.stringify(status), /fireeeee/);
       await room.tick();
-      await waitForSuggestionPlanning(repository, restarted.episodeId);
-      await room.tick();
       await room.stop();
-      assert.ok((await room.snapshot()).snapshot.environment.fire);
+      assert.equal(
+        (await room.snapshot()).snapshot.environment?.fire,
+        undefined,
+      );
       assert.equal(
         await repository.nextDirectorJob(restarted.episodeId),
         undefined,
@@ -2515,7 +2588,7 @@ test(
 );
 
 test(
-  'an in-flight director is fenced on restart and retried in the new episode',
+  'an in-flight director is fenced and discarded on restart',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
     const require = createRequire(
@@ -2590,10 +2663,11 @@ test(
       );
       try {
         await recovered.tick();
-        await waitForSuggestionPlanning(repository, result.episodeId);
-        await recovered.tick();
         await recovered.stop();
-        assert.ok((await recovered.snapshot()).snapshot.environment.fire);
+        assert.equal(
+          (await recovered.snapshot()).snapshot.environment?.fire,
+          undefined,
+        );
         assert.equal(
           await repository.nextDirectorJob(result.episodeId),
           undefined,
@@ -2602,7 +2676,11 @@ test(
         assert.equal(
           events.filter((event) => event.type === 'world.context_changed')
             .length,
-          1,
+          0,
+        );
+        assert.equal(
+          (await repository.publicSuggestionQueue()).followThrough[0].status,
+          'discarded',
         );
       } finally {
         await recovered.stop();
@@ -3080,7 +3158,7 @@ test(
 );
 
 test(
-  'a failed gesture plan retries after restart without exposing the private suggestion',
+  'a failed gesture plan is discarded after restart without exposing the private suggestion',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
     const require = createRequire(
@@ -3147,13 +3225,6 @@ test(
       );
       workers.push(worker);
       await worker.tick();
-      await waitForSuggestionPlanning(repository, restart.episodeId);
-      for (
-        let attempt = 0;
-        attempt < 3 && (await repository.nextDirectorJob(restart.episodeId));
-        attempt += 1
-      )
-        await worker.tick();
       await worker.stop();
       assert.equal(
         await repository.nextDirectorJob(restart.episodeId),
@@ -3167,7 +3238,7 @@ test(
             event.payload.action.type === 'INTERACT' &&
             event.payload.action.interaction === 'kiss',
         ).length,
-        1,
+        0,
       );
       assert.deepEqual(
         replayWorldEvents(
@@ -3182,19 +3253,13 @@ test(
         .collection('outcomes')
         .doc('0000000000000001')
         .get();
-      assert.equal(outcome.data().eventSequence, events.at(-1).sequence);
-      assert.equal(outcome.data().eventId, events.at(-1).eventId);
+      assert.equal(outcome.data().outcome, 'discarded');
       assert.deepEqual(
         (await repository.publicSuggestionQueue()).followThrough[0],
         {
           sequence: 1,
           text,
-          status: 'completed',
-          response: {
-            episodeId: restart.episodeId,
-            eventId: events.at(-1).eventId,
-            sequence: events.at(-1).sequence,
-          },
+          status: 'discarded',
         },
       );
       assert.doesNotMatch(
