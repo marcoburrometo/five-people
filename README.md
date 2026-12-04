@@ -4,6 +4,10 @@
 
 A continuously running AI reality show. Each 24-hour episode features exactly five autonomous fictional characters in a shared pixel-art environment. In the local prototype, a root user can queue story suggestions for everyone to see.
 
+## See it in action
+
+[Watch Five People live](https://five-people.live)
+
 ## Open source and reuse
 
 Original Five People code, documentation, prompts and scenarios are licensed
