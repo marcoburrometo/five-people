@@ -3,11 +3,13 @@ import {
   CreditBalanceSchema,
   PublicSimulationStatusSchema,
   PublishPremiseRequestSchema,
+  ReviewedCastProfilesSchema,
   RootDiagnosticsSchema,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
   SimulationControlSchema,
 } from '@five-people/contracts';
+import { readCastReview, renderCastReview } from './cast-review.js';
 import { renderInitialSetup } from './initial-setup.js';
 import {
   auth,
@@ -115,6 +117,15 @@ export function initializeAccountUi() {
   if (!publishPremiseButton)
     throw new Error('Public premise button is missing');
   let premiseEpisodeId: string | undefined;
+  const castForm = requiredElement<HTMLFormElement>('root-publish-cast-form');
+  const castFields = requiredElement<HTMLElement>('root-cast-profiles');
+  const castStatus = requiredElement<HTMLElement>('root-cast-profiles-status');
+  const generateCast = requiredElement<HTMLButtonElement>('root-generate-cast');
+  const publishCast = castForm.querySelector<HTMLButtonElement>(
+    'button[type="submit"]',
+  );
+  if (!publishCast) throw new Error('Public cast button is missing');
+  let castSetup: ReturnType<typeof RootInitialSetupSchema.parse> | undefined;
   const episodeLabel = requiredElement<HTMLElement>('episode');
   const rootDiagnostics = requiredElement<HTMLElement>('root-diagnostics');
   const diagnosticsStatus = requiredElement<HTMLElement>(
@@ -155,6 +166,10 @@ export function initializeAccountUi() {
     publishPremiseForm.reset();
     publicPremiseStatus.textContent = '';
     premiseEpisodeId = undefined;
+    castSetup = undefined;
+    castFields.replaceChildren();
+    castForm.reset();
+    castStatus.textContent = '';
   };
   const loadInitialSetup = async () => {
     const user = auth.currentUser;
@@ -184,6 +199,12 @@ export function initializeAccountUi() {
           data.agents.find((agent) => agent.setup)?.setup?.premise ?? '';
         publicPremiseStatus.textContent = '';
         premiseEpisodeId = data.episode.id;
+        castSetup = data;
+        castForm.reset();
+        renderCastReview(castFields, data, data.reviewedProfiles);
+        castStatus.textContent = data.reviewedProfiles
+          ? 'Showing the currently published profiles.'
+          : 'Review each profile before publishing. Histories may need to be written or generated.';
       }
       initialSetupStatus.textContent = 'Initial setup loaded.';
     } catch {
@@ -202,6 +223,125 @@ export function initializeAccountUi() {
     else clearInitialSetup();
   });
   initialSetupRefresh.addEventListener('click', () => void loadInitialSetup());
+  castFields.addEventListener('input', () => {
+    const confirmation = castForm.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    );
+    if (confirmation) confirmation.checked = false;
+  });
+  generateCast.addEventListener('click', () => {
+    const user = auth.currentUser;
+    const setup = castSetup;
+    if (!user || rootControls.hidden || !setup) {
+      castStatus.textContent = 'Load the current setup first.';
+      return;
+    }
+    const currentRevision = revision;
+    generateCast.disabled = true;
+    castStatus.textContent = 'Generating drafts from public episode details...';
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch(apiUrl('/api/root/draft-cast'), {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ expectedEpisodeId: setup.episode.id }),
+        });
+        if (revision !== currentRevision || castSetup !== setup) return;
+        if (response.status === 409) {
+          castStatus.textContent = 'The episode changed. Refresh the setup.';
+          return;
+        }
+        if (!response.ok) throw new Error(`Cast draft HTTP ${response.status}`);
+        const data: unknown = await response.json();
+        if (
+          !data ||
+          typeof data !== 'object' ||
+          !('episodeId' in data) ||
+          data.episodeId !== setup.episode.id ||
+          !('profiles' in data)
+        )
+          throw new Error('Invalid cast draft response');
+        renderCastReview(
+          castFields,
+          setup,
+          ReviewedCastProfilesSchema.parse(data.profiles),
+        );
+        const confirmation = castForm.querySelector<HTMLInputElement>(
+          'input[type="checkbox"]',
+        );
+        if (confirmation) confirmation.checked = false;
+        castStatus.textContent =
+          'Drafts may invent details. Review and edit every profile before publishing.';
+      } catch (error) {
+        if (revision !== currentRevision || castSetup !== setup) return;
+        console.error('Cast draft generation failed:', error);
+        castStatus.textContent =
+          'Draft generation unavailable. You can write profiles manually or retry.';
+      } finally {
+        generateCast.disabled = false;
+      }
+    })();
+  });
+  castForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const user = auth.currentUser;
+    const setup = castSetup;
+    if (!user || rootControls.hidden || !setup) {
+      castStatus.textContent = 'Load the current setup first.';
+      return;
+    }
+    let profiles: ReturnType<typeof ReviewedCastProfilesSchema.parse>;
+    try {
+      profiles = readCastReview(castFields);
+    } catch {
+      castStatus.textContent =
+        'Enter a role, one to five comma-separated traits, and a history for each character.';
+      return;
+    }
+    const currentRevision = revision;
+    publishCast.disabled = true;
+    castStatus.textContent = 'Publishing profiles...';
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch(apiUrl('/api/root/publish-cast'), {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            expectedEpisodeId: setup.episode.id,
+            profiles,
+          }),
+        });
+        if (revision !== currentRevision || castSetup !== setup) return;
+        if (response.status === 409) {
+          castStatus.textContent = 'The episode changed. Refresh the setup.';
+          return;
+        }
+        if (response.status === 422) {
+          castStatus.textContent =
+            'A profile was rejected. Remove private details and check the content rules.';
+          return;
+        }
+        if (!response.ok)
+          throw new Error(`Cast publication HTTP ${response.status}`);
+        castStatus.textContent = 'Character profiles published for everyone.';
+        window.dispatchEvent(new Event('cast-published'));
+      } catch (error) {
+        if (revision !== currentRevision || castSetup !== setup) return;
+        console.error('Cast profile publication failed:', error);
+        castStatus.textContent = 'Could not publish profiles; try again.';
+      } finally {
+        publishCast.disabled = false;
+      }
+    })();
+  });
   publishPremiseForm.addEventListener('submit', (event) => {
     event.preventDefault();
     const user = auth.currentUser;

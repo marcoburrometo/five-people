@@ -1405,6 +1405,48 @@ test('only a verified root can publish a reviewed, moderated initial plot', asyn
   assert.deepEqual(publications, [input]);
 });
 
+test('local root cast publication requires authentication and moderation', async () => {
+  const publications = [];
+  const handler = createRootApiWithModeration(
+    {
+      async verifyIdToken(token) {
+        return { uid: token, root: token === 'root' };
+      },
+    },
+    {},
+    settings,
+    undefined,
+    {
+      async restartEpisode() {},
+      async validatePublicCast(value) {
+        return value;
+      },
+      async publishCast(value) {
+        publications.push(value);
+        return value;
+      },
+    },
+    async (text) => !text.includes('denied-profile'),
+  );
+  const input = {
+    expectedEpisodeId: 'episode-2035-05-01',
+    profiles: Array.from({ length: 5 }, (_, i) => ({
+      agentId: `agent-${i + 1}`,
+      role: 'Artist',
+      traits: ['Curious'],
+      history: 'A fictional artist joined the team.',
+    })),
+  };
+  const path = '/api/root/publish-cast';
+  assert.equal((await dispatch(handler, null, input, path)).status, 401);
+  assert.equal((await dispatch(handler, 'viewer', input, path)).status, 403);
+  const rejected = structuredClone(input);
+  rejected.profiles[0].history = 'denied-profile';
+  assert.equal((await dispatch(handler, 'root', rejected, path)).status, 422);
+  assert.equal((await dispatch(handler, 'root', input, path)).status, 200);
+  assert.deepEqual(publications, [input]);
+});
+
 test(
   'generated restarts persist their setup, replay it, and retain fallback warnings',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },

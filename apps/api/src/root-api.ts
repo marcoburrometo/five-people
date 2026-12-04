@@ -1,5 +1,6 @@
 import {
   PublicSimulationStatusSchema,
+  PublishCastRequestSchema,
   PublishPremiseRequestSchema,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
@@ -76,6 +77,9 @@ export function createRootApi(
     initialSetup?(): Promise<unknown>;
     validatePublicPremise?(value: unknown): Promise<unknown>;
     publishPremise?(value: unknown): Promise<unknown>;
+    draftCast?(expectedEpisodeId: string): Promise<unknown>;
+    validatePublicCast?(value: unknown): Promise<unknown>;
+    publishCast?(value: unknown): Promise<unknown>;
     simulationControl?(): Promise<{
       running: boolean;
       waitingForViewers: boolean;
@@ -146,6 +150,8 @@ export function createRootApi(
       path !== '/api/root/diagnostics' &&
       path !== '/api/root/restart' &&
       path !== '/api/root/publish-premise' &&
+      path !== '/api/root/draft-cast' &&
+      path !== '/api/root/publish-cast' &&
       path !== '/api/root/initial-setup' &&
       path !== '/api/root/simulation'
     ) {
@@ -189,6 +195,61 @@ export function createRootApi(
         return response
           .status(503)
           .json({ error: 'Initial setup unavailable' });
+      }
+    }
+    if (path === '/api/root/draft-cast') {
+      const parsed = PublishPremiseRequestSchema.pick({
+        expectedEpisodeId: true,
+      }).safeParse(request.body);
+      if (!parsed.success)
+        return response.status(400).json({ error: 'Invalid episode' });
+      try {
+        if (!restart?.draftCast)
+          throw new Error('Cast profile generation unavailable');
+        return response.json(
+          await restart.draftCast(parsed.data.expectedEpisodeId),
+        );
+      } catch (error) {
+        if (error instanceof EpisodeRestartConflictError)
+          return response.status(409).json({ error: 'Episode changed' });
+        console.error('Cast profile generation failed.');
+        return response
+          .status(503)
+          .json({ error: 'Cast profile generation unavailable' });
+      }
+    }
+    if (path === '/api/root/publish-cast') {
+      const parsed = PublishCastRequestSchema.safeParse(request.body);
+      if (!parsed.success)
+        return response.status(400).json({ error: 'Invalid cast profiles' });
+      if (!restart?.validatePublicCast || !restart.publishCast)
+        return response
+          .status(503)
+          .json({ error: 'Cast profile publication unavailable' });
+      try {
+        await restart.validatePublicCast(parsed.data);
+        for (const profile of parsed.data.profiles) {
+          const moderation = await moderateSuggestion(
+            [profile.role, ...profile.traits, profile.history].join('\n'),
+          );
+          if (moderation !== 'allowed')
+            return response.status(moderation === 'rejected' ? 422 : 503).json({
+              error:
+                moderation === 'rejected'
+                  ? 'Cast profile rejected'
+                  : 'Suggestion moderation unavailable; retry',
+            });
+        }
+        return response.json(await restart.publishCast(parsed.data));
+      } catch (error) {
+        if (error instanceof EpisodeRestartConflictError)
+          return response.status(409).json({ error: 'Episode changed' });
+        if (error instanceof UnsafePublicPremiseError)
+          return response.status(422).json({ error: 'Cast profile rejected' });
+        console.error('Cast profile publication failed.');
+        return response
+          .status(503)
+          .json({ error: 'Cast profile publication unavailable' });
       }
     }
     if (path === '/api/root/publish-premise') {

@@ -56,10 +56,24 @@ test(
           return { uid: 'operator', admin: token === 'admin', root: true };
         },
       },
-      settings: createLiveProvider({ LIVE_TICK_MS: '300000' }),
+      settings: {
+        ...createLiveProvider({ LIVE_TICK_MS: '300000' }),
+        castProfileProvider: async (agents, premise) => {
+          assert.doesNotMatch(
+            JSON.stringify({ agents, premise }),
+            /private|secret/i,
+          );
+          return agents.map(({ id }) => ({
+            agentId: id,
+            role: 'Artist',
+            traits: ['Curious'],
+            history: 'A fictional artist joined the team.',
+          }));
+        },
+      },
       moderate: async (text) => {
         moderated.push(text);
-        return text !== 'reject';
+        return text !== 'reject' && !text.includes('denied-profile');
       },
       webOrigin: origin,
       clock: { now: () => new Date() },
@@ -246,6 +260,64 @@ test(
         .find((record) => record.action === 'publish-premise');
       assert.equal(publicationAudit.episodeId, current.episode.id);
       assert.equal('text' in publicationAudit, false);
+      const profiles = setup.agents.map((agent) => ({
+        agentId: agent.id,
+        role: 'Artist',
+        traits: ['Curious', 'Patient'],
+        history: 'A fictional artist joined the team.',
+      }));
+      const castRequest = { expectedEpisodeId: current.episode.id, profiles };
+      assert.equal(
+        (
+          await call(
+            '/api/root/draft-cast',
+            { expectedEpisodeId: current.episode.id },
+            'root',
+          )
+        ).status,
+        403,
+      );
+      const draft = await call('/api/root/draft-cast', {
+        expectedEpisodeId: current.episode.id,
+      });
+      assert.equal(draft.status, 200);
+      assert.deepEqual(
+        (await draft.json()).profiles.map((profile) => profile.agentId),
+        profiles.map((profile) => profile.agentId),
+      );
+      assert.equal(
+        (await call('/api/root/publish-cast', castRequest, 'root')).status,
+        403,
+      );
+      const unsafe = structuredClone(castRequest);
+      unsafe.profiles[0].history = setup.agents[0].secrets[0];
+      assert.equal((await call('/api/root/publish-cast', unsafe)).status, 422);
+      assert.equal(moderated.includes(setup.agents[0].secrets[0]), false);
+      const rejected = structuredClone(castRequest);
+      rejected.profiles[0].history = 'denied-profile';
+      assert.equal(
+        (await call('/api/root/publish-cast', rejected)).status,
+        422,
+      );
+      assert.equal(
+        (await call('/api/root/publish-cast', castRequest)).status,
+        200,
+      );
+      const publishedRoom = await (await fetch(`${base}/api/room`)).json();
+      assert.equal(
+        publishedRoom.snapshot.agents[0].reviewedProfile.history,
+        profiles[0].history,
+      );
+      const replay = await (await fetch(`${base}/api/replay`)).json();
+      assert.equal(
+        replay.snapshot.agents[0].reviewedProfile.history,
+        profiles[0].history,
+      );
+      const castAudit = (await firestore.collection('adminAudit').get()).docs
+        .map((doc) => doc.data())
+        .find((record) => record.action === 'publish-cast');
+      assert.equal(castAudit.episodeId, current.episode.id);
+      assert.equal('profiles' in castAudit, false);
       const next = {
         expectedEpisodeId: current.episode.id,
         idempotencyKey: randomUUID(),
@@ -254,6 +326,15 @@ test(
       assert.equal(
         (await call('/api/root/publish-premise', publication)).status,
         409,
+      );
+      assert.equal(
+        (await call('/api/root/publish-cast', castRequest)).status,
+        409,
+      );
+      assert.equal(
+        (await (await fetch(`${base}/api/room`)).json()).snapshot.agents[0]
+          .reviewedProfile,
+        undefined,
       );
       assert.equal((await (await fetch(premiseUrl)).json()).text, null);
       const diagnostic = await fetch(`${base}/api/root/diagnostics`, {

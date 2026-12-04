@@ -350,6 +350,15 @@
                 <button type="submit">Publish initial plot</button>
                 <p id="root-public-premise-status" role="status"></p>
               </form>
+              <form id="root-publish-cast-form">
+                <h4>Publish character profiles</h4>
+                <p>Generate or write profiles, then review every role, trait and history. Generating replaces the current draft. Never include private prompts, goals, secrets, memories or credentials. Drafts are not visible to spectators.</p>
+                <button id="root-generate-cast" type="button">Generate profile drafts</button>
+                <div id="root-cast-profiles" class="cast-profile-fields"></div>
+                <label class="premise-confirmation"><input type="checkbox" required /> <span>I reviewed all profiles and confirm they are safe for everyone to see.</span></label>
+                <button type="submit">Publish character profiles</button>
+                <p id="root-cast-profiles-status" role="status"></p>
+              </form>
             </details>
           </div>
           <p id="account-status" role="status">

@@ -8,6 +8,7 @@ import {
   PublicSuggestionQueueSchema,
   type PublicWorldEvent,
   PublicWorldEventSchema,
+  ReviewedCastProfilesSchema,
   type RootEpisodeRestartRequest,
   RootEpisodeRestartRequestSchema,
   RootInterventionRequestSchema,
@@ -526,6 +527,57 @@ export class FirestoreSimulationRepository
             actorId: entry.actorId,
             at: entry.at,
             action: 'publish-premise',
+            episodeId,
+          },
+        );
+    });
+  }
+
+  async reviewedCast(episodeId: string) {
+    const snapshot = await this.episodeRef(episodeId)
+      .collection('publicMetadata')
+      .doc('cast')
+      .get();
+    return snapshot.exists
+      ? ReviewedCastProfilesSchema.parse(snapshot.data()?.profiles)
+      : null;
+  }
+
+  async publishCast(
+    episodeId: string,
+    profiles: unknown,
+    now: number,
+    audit?: { id: string; actorId: string; at: string },
+  ): Promise<void> {
+    const validProfiles = ReviewedCastProfilesSchema.parse(profiles);
+    const entry = audit
+      ? z
+          .object({
+            id: z.uuid(),
+            actorId: z.string().min(1).max(128),
+            at: z.iso.datetime(),
+          })
+          .strict()
+          .parse(audit)
+      : undefined;
+    const current = this.firestore.collection('liveRoom').doc('current');
+    const cast = this.episodeRef(episodeId)
+      .collection('publicMetadata')
+      .doc('cast');
+    await this.firestore.runTransaction(async (transaction) => {
+      if (
+        liveEpisodeId((await transaction.get(current)).data(), now) !==
+        episodeId
+      )
+        throw new EpisodeRestartConflictError();
+      transaction.set(cast, { profiles: validProfiles });
+      if (entry)
+        transaction.create(
+          this.firestore.collection('adminAudit').doc(entry.id),
+          {
+            actorId: entry.actorId,
+            at: entry.at,
+            action: 'publish-cast',
             episodeId,
           },
         );

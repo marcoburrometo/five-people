@@ -8,6 +8,10 @@ import {
 } from '@five-people/ai-provider';
 import type { AgentAction } from '@five-people/contracts';
 import { ROOT_SUGGESTION_PREFIX } from '@five-people/world-engine';
+import {
+  type CastProfileProvider,
+  createCastProfileProvider,
+} from './cast-profiles.ts';
 import { createLiveDiagnostics, type LiveDiagnostics } from './diagnostics.ts';
 import {
   createDirector,
@@ -203,6 +207,7 @@ export function createLiveProvider(
   directorProvider: DirectorProvider;
   suggestionAssessor: SuggestionAssessor;
   officeSetupProvider: OfficeSetupProvider;
+  castProfileProvider: CastProfileProvider;
   suggestionPlanner: SuggestionPlanner;
   planSpeechModerator?: SuggestionModerator;
 } {
@@ -288,6 +293,9 @@ export function createLiveProvider(
       officeSetupProvider: async () => {
         throw new Error('Office setup generation is unavailable with fake AI');
       },
+      castProfileProvider: async () => {
+        throw new Error('Cast profile generation is unavailable with fake AI');
+      },
     };
   }
   if (kind !== 'gemini') {
@@ -341,6 +349,12 @@ export function createLiveProvider(
       clock,
     }),
     officeSetupProvider: createOfficeSetupProvider({
+      request: reflectionClient.request,
+      budget,
+      clock,
+      timeoutMs: 30_000,
+    }),
+    castProfileProvider: createCastProfileProvider({
       request: reflectionClient.request,
       budget,
       clock,

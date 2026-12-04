@@ -56,6 +56,9 @@ and reserved or spent credits before confirmation.
 The live room and replay show the episode's initial plot beside the stage.
 The account's initial-setup control lets an administrator review, edit and
 publish a separate public synopsis; unreviewed episodes say so explicitly.
+The same control lets an administrator review, edit and publish each
+character's public role, traits and history. The cast detail panel updates
+after publication and keeps unpublished and private material out of view.
 Guests see the two-free-credit offer beside the suggestion action, in the
 suggestion drawer and next to account registration. The toolbar offer links
 directly to registration and disappears after sign-in.

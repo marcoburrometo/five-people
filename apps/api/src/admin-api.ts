@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  PublishCastRequestSchema,
   PublishPremiseRequestSchema,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
@@ -36,6 +37,9 @@ export function createAdminApi(
       | 'initialSetup'
       | 'validatePublicPremise'
       | 'publishPremise'
+      | 'draftCast'
+      | 'validatePublicCast'
+      | 'publishCast'
     >;
     diagnostics: RootDiagnostics;
     moderate?: SuggestionModerator;
@@ -62,6 +66,8 @@ export function createAdminApi(
       path !== '/api/root/interventions' &&
       path !== '/api/root/restart' &&
       path !== '/api/root/publish-premise' &&
+      path !== '/api/root/draft-cast' &&
+      path !== '/api/root/publish-cast' &&
       path !== '/api/root/initial-setup' &&
       path !== '/api/root/diagnostics'
     )
@@ -104,6 +110,64 @@ export function createAdminApi(
         return response
           .status(503)
           .json({ error: 'Initial setup unavailable' });
+      }
+    }
+    if (path === '/api/root/draft-cast') {
+      const parsed = PublishPremiseRequestSchema.pick({
+        expectedEpisodeId: true,
+      }).safeParse(request.body);
+      if (!parsed.success)
+        return response.status(400).json({ error: 'Invalid episode' });
+      try {
+        if (!controls) throw new Error('Cast profile generation unavailable');
+        return response.json(
+          await controls.room.draftCast(parsed.data.expectedEpisodeId),
+        );
+      } catch (error) {
+        if (error instanceof EpisodeRestartConflictError)
+          return response.status(409).json({ error: 'Episode changed' });
+        console.error('Cast profile generation failed.');
+        return response
+          .status(503)
+          .json({ error: 'Cast profile generation unavailable' });
+      }
+    }
+    if (path === '/api/root/publish-cast') {
+      const parsed = PublishCastRequestSchema.safeParse(request.body);
+      if (!parsed.success)
+        return response.status(400).json({ error: 'Invalid cast profiles' });
+      if (!controls?.moderate)
+        return response
+          .status(503)
+          .json({ error: 'Suggestion moderation unavailable; retry' });
+      try {
+        await controls.room.validatePublicCast(parsed.data);
+        for (const profile of parsed.data.profiles) {
+          if (
+            !(await controls.moderate(
+              [profile.role, ...profile.traits, profile.history].join('\n'),
+            ))
+          )
+            return response
+              .status(422)
+              .json({ error: 'Cast profile rejected' });
+        }
+        return response.json(
+          await controls.room.publishCast(parsed.data, {
+            id: newId(),
+            actorId: identity.uid,
+            at: clock.now().toISOString(),
+          }),
+        );
+      } catch (error) {
+        if (error instanceof EpisodeRestartConflictError)
+          return response.status(409).json({ error: 'Episode changed' });
+        if (error instanceof UnsafePublicPremiseError)
+          return response.status(422).json({ error: 'Cast profile rejected' });
+        console.error('Cast profile publication failed.');
+        return response
+          .status(503)
+          .json({ error: 'Cast profile publication unavailable' });
       }
     }
     if (path === '/api/root/publish-premise') {

@@ -107,6 +107,13 @@ captured credits are not refunded. Recorded partial effects remain in the
 old episode. UTC rollovers retain the existing durable recovery behavior.
 See [ADR 0038](adr/0038-restart-isolation-and-public-cast.md).
 
+Character roles, traits and histories can be published after administrator
+review. Approved profiles are stored per episode and included in live and
+replay snapshots. Existing episodes can have drafts generated from public
+episode information or entered manually; newly generated setups may provide
+an initial history draft. Drafts and private setup remain private until
+publication. See [ADR 0040](adr/0040-reviewed-public-cast.md).
+
 The planner interprets moderated suggestions as untrusted data using public
 world context, without private agent memories or tools. Gemini's proposal is
 schema-checked, independently assessed and simulated against world rules.

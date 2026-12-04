@@ -9,6 +9,9 @@ import {
   type RandomSource,
 } from '@five-people/world-engine';
 import { sampleBackstories } from './backstories.ts';
+import { restartRoomLayout } from './room-layout.ts';
+
+export { restartRoomLayout } from './room-layout.ts';
 
 export interface OfficeCharacter {
   id: string;
@@ -198,6 +201,7 @@ export function createOfficeWorld(
     random?: RandomSource;
     setup?: OfficeSetup;
     initialSuggestion?: string;
+    restartLayout?: ReturnType<typeof restartRoomLayout>;
   },
 ): WorldState {
   const setup = options?.setup
@@ -234,7 +238,7 @@ export function createOfficeWorld(
     episodeId,
     sequence: 0,
     updatedAt,
-    map: { id: officeScenario.id, width: 18, height: 10 },
+    map: options?.restartLayout?.map ?? { id: officeScenario.id, width: 18, height: 10 },
     agents: (setup?.cast ?? officeScenario.cast).map((character, index) => {
       const position = positions[index];
       if (!position) throw new Error('Office cast position is missing');
@@ -255,6 +259,9 @@ export function createOfficeWorld(
               role: generated.role,
               age: generated.age,
               traits: generated.traits,
+              ...(generated.historyDraft
+                ? { historyDraft: generated.historyDraft }
+                : {}),
             },
           },
         };
@@ -277,7 +284,7 @@ export function createOfficeWorld(
         },
       };
     }),
-    objects: [
+    objects: options?.restartLayout?.objects ?? [
       { id: 'desk-mara', kind: 'desk', position: { x: 2, y: 3 } },
       { id: 'desk-inez', kind: 'desk', position: { x: 5, y: 3 } },
       { id: 'desk-jules', kind: 'desk', position: { x: 8, y: 3 } },

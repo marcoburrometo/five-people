@@ -380,6 +380,31 @@ const PublicGeneratedProfileSchema = z
   })
   .strict();
 
+export const ReviewedCastProfileSchema = z
+  .object({
+    agentId: AgentIdSchema,
+    role: z.string().trim().min(1).max(120),
+    traits: z.array(z.string().trim().min(1).max(120)).min(1).max(5),
+    history: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+export const ReviewedCastProfilesSchema = z
+  .array(ReviewedCastProfileSchema)
+  .length(5)
+  .refine(
+    (profiles) =>
+      new Set(profiles.map((profile) => profile.agentId)).size === 5,
+    'Character IDs must be distinct',
+  );
+
+export const PublishCastRequestSchema = z
+  .object({
+    expectedEpisodeId: z.string().min(1).max(128),
+    profiles: ReviewedCastProfilesSchema,
+  })
+  .strict();
+
 export const AgentPrivateStateSchema = z
   .object({
     goals: z.array(z.string().min(1).max(240)).max(20),
@@ -390,6 +415,7 @@ export const AgentPrivateStateSchema = z
         role: z.string().min(1).max(120),
         age: z.number().int().min(18).max(99).optional(),
         traits: z.array(z.string().min(1).max(120)).min(1).max(5),
+        historyDraft: z.string().min(1).max(500).optional(),
         publicProfile: PublicGeneratedProfileSchema.optional(),
       })
       .strict()
@@ -422,9 +448,19 @@ export const AgentPrivateStateSchema = z
   })
   .strict();
 
+export const RoomThemeSchema = z.enum([
+  'office',
+  'cafe',
+  'studio',
+  'library',
+  'workshop',
+]);
+export type RoomTheme = z.infer<typeof RoomThemeSchema>;
+
 export const OfficeSetupSchema = z
   .object({
     premise: z.string().trim().min(1).max(500),
+    roomTheme: RoomThemeSchema.optional(),
     cast: z
       .array(
         z
@@ -440,6 +476,7 @@ export const OfficeSetupSchema = z
             goal: z.string().trim().min(1).max(240),
             secret: z.string().trim().min(1).max(500),
             traits: z.array(z.string().trim().min(1).max(120)).min(1).max(5),
+            historyDraft: z.string().trim().min(1).max(500).optional(),
           })
           .strict(),
       )
@@ -752,6 +789,9 @@ export const PublicAgentSnapshotSchema = z
     status: AgentStatusSchema,
     narrative: AgentNarrativeSchema.optional(),
     profile: PublicGeneratedProfileSchema.optional(),
+    reviewedProfile: ReviewedCastProfileSchema.omit({
+      agentId: true,
+    }).optional(),
     condition: CharacterConditionSchema.optional(),
   })
   .strict();
@@ -1763,6 +1803,7 @@ export const RootInitialSetupSchema = z
   .object({
     episode: PublicEpisodeSchema,
     suggestion: StoredSuggestionTextSchema.nullable(),
+    reviewedProfiles: ReviewedCastProfilesSchema.nullable().optional(),
     agents: z
       .array(
         AgentPrivateStateSchema.pick({

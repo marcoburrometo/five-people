@@ -179,6 +179,47 @@ test('office generator sends the premise as data and rejects invalid output', as
   await assert.rejects(settings.officeSetupProvider(undefined, 'seed-2'));
 });
 
+test('cast draft generation sends only public context and rejects unknown characters', async () => {
+  const world = createOfficeWorld('cast-draft', time);
+  const agents = toPublicSnapshot(world).agents;
+  const profiles = agents.map(({ id }) => ({
+    agentId: id,
+    role: 'Artist',
+    traits: ['Curious'],
+    history: 'A fictional artist joined the team.',
+  }));
+  let messages;
+  const settings = createLiveProvider(
+    env,
+    async (_url, init) => {
+      messages = JSON.parse(init.body).messages;
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ profiles }) } }],
+          usage: { prompt_tokens: 300, completion_tokens: 200 },
+        }),
+      );
+    },
+    undefined,
+    clock,
+  );
+  assert.deepEqual(
+    await settings.castProfileProvider(agents, 'A public plot.'),
+    profiles,
+  );
+  const input = JSON.parse(messages[1].content);
+  assert.equal(input.premise, 'A public plot.');
+  assert.doesNotMatch(
+    JSON.stringify(input),
+    /goals|secrets|memories|password/i,
+  );
+  profiles[0].agentId = 'agent-unknown';
+  await assert.rejects(
+    settings.castProfileProvider(agents, null),
+    /IDs do not match/,
+  );
+});
+
 test('ordinary and hazardous decisions use the configured model and budget', async () => {
   const models = [];
   const settings = createLiveProvider(env, async (_url, init) => {

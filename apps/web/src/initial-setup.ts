@@ -42,6 +42,8 @@ export function renderInitialSetup(container: HTMLElement, data: InitialSetup) {
       field(fields, 'Role', agent.setup.role);
       field(fields, 'Age', agent.setup.age?.toString() ?? 'Not recorded');
       field(fields, 'Traits', agent.setup.traits.join(', '));
+      if (agent.setup.historyDraft)
+        field(fields, 'History draft', agent.setup.historyDraft);
     } else if (agent.narrative) {
       field(fields, 'Role and age', 'Not recorded for this episode');
       field(fields, 'Traits', agent.narrative.traits.join(', '));

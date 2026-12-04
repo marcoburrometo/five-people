@@ -51,6 +51,7 @@ test('generated public profiles use only allowlisted details and exclude initial
         'engineer',
       ][index],
       age: 30,
+      historyDraft: `Private history draft ${index}`,
       goal: `Finish task ${index}`,
       secret: index === 1 ? 'The doctor hid a file.' : `Private fact ${index}`,
       traits: index === 0 ? ['curious', 'password: abcdefgh123'] : ['friendly'],
@@ -70,7 +71,11 @@ test('generated public profiles use only allowlisted details and exclude initial
   assert.equal(snapshot.agents[3].profile.role, undefined);
   assert.doesNotMatch(
     JSON.stringify(snapshot),
-    /A manager arrives|Private fact|hid a file|password:/,
+    /A manager arrives|Private fact|Private history draft|hid a file|password:/,
+  );
+  assert.equal(
+    world.agents[0].private.setup.historyDraft,
+    'Private history draft 0',
   );
   world.agents[0].private.memories.push({
     recordedAt: world.updatedAt,
@@ -103,6 +108,9 @@ test('older generated episodes get safe public details without changing their ch
   for (const agent of world.agents) delete agent.private.setup.publicProfile;
   const before = structuredClone(world);
   const repository = {
+    async reviewedCast() {
+      return null;
+    },
     async currentLiveEpisode() {
       return episode;
     },
@@ -276,6 +284,9 @@ test('replay projects the stored initial checkpoint and fixes the public cursor'
   current.sequence = 3;
   const room = new LiveRoom(
     {
+      async reviewedCast() {
+        return null;
+      },
       async loadLatestPublicSnapshot() {
         return current;
       },
@@ -303,6 +314,9 @@ test('replay refuses missing initial checkpoints for nonempty histories', async 
     createOfficeWorld(episode.id, episode.startsAt),
   );
   const repository = {
+    async reviewedCast() {
+      return null;
+    },
     async loadLatestPublicSnapshot() {
       return snapshot;
     },

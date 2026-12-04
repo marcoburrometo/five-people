@@ -10,6 +10,7 @@ import {
   PublicPremiseSchema,
   type PublicSnapshot,
   type PublicWorldEvent,
+  PublishCastRequestSchema,
   PublishPremiseRequestSchema,
   publicGeneratedProfiles,
   RootEpisodeRestartRequestSchema,
@@ -36,6 +37,7 @@ import {
   reduceWorld,
   replayWorldEvents,
 } from '@five-people/world-engine';
+import type { CastProfileProvider } from './cast-profiles.ts';
 import type { LiveDiagnostics } from './diagnostics.ts';
 import type { DirectorProvider } from './director.ts';
 import type { OfficeSetupProvider } from './office-setup.ts';
@@ -109,6 +111,7 @@ export class LiveRoom {
   private readonly suggestionPlanner: SuggestionPlanner | undefined;
   private readonly planSpeechModerator: SuggestionModerator | undefined;
   private readonly officeSetupProvider: OfficeSetupProvider | undefined;
+  private readonly castProfileProvider: CastProfileProvider | undefined;
   private readonly random: RandomSource | undefined;
   private lastSpontaneousSceneSequence = -50;
 
@@ -134,6 +137,7 @@ export class LiveRoom {
       suggestionPlanner?: SuggestionPlanner;
       planSpeechModerator?: SuggestionModerator;
       officeSetupProvider?: OfficeSetupProvider;
+      castProfileProvider?: CastProfileProvider;
       random?: RandomSource;
     },
   ) {
@@ -168,6 +172,7 @@ export class LiveRoom {
     this.suggestionPlanner = options?.suggestionPlanner;
     this.planSpeechModerator = options?.planSpeechModerator;
     this.officeSetupProvider = options?.officeSetupProvider;
+    this.castProfileProvider = options?.castProfileProvider;
     this.random = options?.random;
   }
 
@@ -268,9 +273,10 @@ export class LiveRoom {
 
   async initialSetup() {
     const episode = await this.currentEpisode();
-    const [initial, suggestion] = await Promise.all([
+    const [initial, suggestion, reviewedProfiles] = await Promise.all([
       this.repository.loadInitialCheckpoint(episode.id),
       this.repository.initialRestartSuggestion(episode.id),
+      this.repository.reviewedCast(episode.id),
     ]);
     if (!initial) throw new Error('Initial checkpoint unavailable');
     if ((await this.currentEpisode()).id !== episode.id)
@@ -278,6 +284,7 @@ export class LiveRoom {
     return RootInitialSetupSchema.parse({
       episode,
       suggestion,
+      reviewedProfiles,
       agents: initial.agents.map(({ id, name, private: state }) => ({
         id,
         name,
@@ -347,6 +354,85 @@ export class LiveRoom {
     });
   }
 
+  async draftCast(expectedEpisodeId: string) {
+    if (!this.castProfileProvider)
+      throw new Error('Cast profile generation unavailable');
+    const { episode, snapshot } = await this.snapshot();
+    if (episode.id !== expectedEpisodeId)
+      throw new EpisodeRestartConflictError();
+    const premise = await this.publicPremise();
+    if (premise.episodeId !== episode.id)
+      throw new EpisodeRestartConflictError();
+    const profiles = await this.castProfileProvider(
+      snapshot.agents,
+      premise.text,
+    );
+    if ((await this.currentEpisode()).id !== episode.id)
+      throw new EpisodeRestartConflictError();
+    return { episodeId: episode.id, profiles };
+  }
+
+  async validatePublicCast(value: unknown) {
+    const request = PublishCastRequestSchema.parse(value);
+    const episode = await this.currentEpisode();
+    if (episode.id !== request.expectedEpisodeId)
+      throw new EpisodeRestartConflictError();
+    const [initial, suggestion] = await Promise.all([
+      this.repository.loadInitialCheckpoint(episode.id),
+      this.repository.initialRestartSuggestion(episode.id),
+    ]);
+    if (!initial) throw new Error('Initial checkpoint unavailable');
+    const ids = new Set(initial.agents.map(({ id }) => id));
+    if (request.profiles.some(({ agentId }) => !ids.has(agentId)))
+      throw new UnsafePublicPremiseError();
+    const privateContent = [
+      ...(suggestion ? [suggestion] : []),
+      ...initial.agents.flatMap(({ private: state }) => [
+        ...state.goals,
+        ...state.secrets,
+        ...state.memories.map((memory) => memory.content),
+        ...(state.backgroundInfluence ? [state.backgroundInfluence.past] : []),
+      ]),
+    ].map((text) => text.normalize('NFKC').toLowerCase().trim());
+    for (const profile of request.profiles) {
+      for (const text of [profile.role, ...profile.traits, profile.history]) {
+        const candidate = text.normalize('NFKC').toLowerCase();
+        if (
+          containsCredential(text) ||
+          privateContent.some((value) => value && candidate.includes(value))
+        )
+          throw new UnsafePublicPremiseError();
+      }
+    }
+    return request;
+  }
+
+  async publishCast(
+    value: unknown,
+    audit?: { id: string; actorId: string; at: string },
+  ) {
+    const request = await this.validatePublicCast(value);
+    await this.repository.publishCast(
+      request.expectedEpisodeId,
+      request.profiles,
+      this.clock.now().getTime(),
+      audit,
+    );
+    return { episodeId: request.expectedEpisodeId, profiles: request.profiles };
+  }
+
+  private async addReviewedCast(snapshot: PublicSnapshot) {
+    const profiles = await this.repository.reviewedCast(snapshot.episodeId);
+    if (!profiles) return;
+    const byId = new Map(
+      profiles.map(({ agentId, ...profile }) => [agentId, profile]),
+    );
+    for (const agent of snapshot.agents) {
+      const profile = byId.get(agent.id);
+      if (profile) agent.reviewedProfile = profile;
+    }
+  }
+
   async snapshot(): Promise<{
     episode: PublicEpisode;
     snapshot: PublicSnapshot;
@@ -372,6 +458,7 @@ export class LiveRoom {
         }
       }
     }
+    await this.addReviewedCast(publicSnapshot);
     return {
       episode,
       snapshot: publicSnapshot,
@@ -398,6 +485,7 @@ export class LiveRoom {
         if (!agent.profile && profile) agent.profile = profile;
       }
     }
+    await this.addReviewedCast(replaySnapshot);
     return {
       episode,
       snapshot: replaySnapshot,

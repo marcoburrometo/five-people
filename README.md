@@ -83,6 +83,11 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   checkpoint and is not available to spectators. Generated casts can show a
   limited, safety-filtered public role and traits; private setup stays private.
   Administrators can review and publish a separate public initial plot there.
+  They can also review, edit and publish a public role, traits and history for
+  each character. New generated setups may include a history draft; existing
+  episodes can use Gemini-generated drafts based only on public episode
+  information or have profiles written manually. Draft generation is
+  unavailable with the fake provider. Drafts are not visible before approval.
   Generated episodes show an unpublished state until reviewed; the authored
   daily scenario displays its existing public setting. The live room and replay
   show the approved plot without exposing the private setup.

@@ -180,6 +180,7 @@ async function run() {
     suggestionCast.loading();
     let game: ReturnType<typeof createRoomGameType> | undefined;
     let historyTimer: ReturnType<typeof setTimeout> | undefined;
+    let stopCastRefresh: (() => void) | undefined;
     try {
       const response = await fetch(apiUrl('/api/room'), { cache: 'no-store' });
       if (!response.ok) throw new Error(`Room HTTP ${response.status}`);
@@ -217,6 +218,9 @@ async function run() {
           button.setAttribute('aria-pressed', String(id === agentId));
         const signature = JSON.stringify({
           id: agent.id,
+          narrative: agent.narrative,
+          profile: agent.profile,
+          reviewedProfile: agent.reviewedProfile,
           condition: agent.condition
             ? {
                 summary: describeCondition(agent.condition),
@@ -252,7 +256,19 @@ async function run() {
           personality.textContent = `Evolving personality: Sociability ${agent.condition.personality.sociability}/100 · Reactivity ${agent.condition.personality.reactivity}/100`;
           detailsElement.append(personality);
         }
-        if (agent.profile) {
+        if (agent.reviewedProfile) {
+          for (const [label, value] of [
+            ['Role', agent.reviewedProfile.role],
+            ['Traits', agent.reviewedProfile.traits.join(', ')],
+            ['History', agent.reviewedProfile.history],
+          ] as const) {
+            const paragraph = document.createElement('p');
+            const heading = document.createElement('strong');
+            heading.textContent = `${label}: `;
+            paragraph.append(heading, document.createTextNode(value));
+            detailsElement.append(paragraph);
+          }
+        } else if (agent.profile) {
           if (agent.profile.role) {
             const role = document.createElement('p');
             role.textContent = `Role: ${agent.profile.role}`;
@@ -264,19 +280,33 @@ async function run() {
             detailsElement.append(traits);
           }
         }
-        if (!agent.narrative && !agent.profile) {
+        if (!agent.narrative && !agent.profile && !agent.reviewedProfile) {
           const unavailable = document.createElement('p');
           unavailable.textContent =
-            'Character details are not available for this episode.';
+            'Character profiles have not been published for this episode.';
           detailsElement.append(unavailable);
           return;
         }
-        if (!agent.narrative) return;
+        if (!agent.narrative) {
+          if (!agent.reviewedProfile) {
+            const unavailable = document.createElement('p');
+            unavailable.textContent =
+              'Character history has not been published yet.';
+            detailsElement.append(unavailable);
+          }
+          return;
+        }
         for (const [label, value] of [
-          ['Background traits', agent.narrative.traits.join(', ')],
+          ...(!agent.reviewedProfile
+            ? ([
+                ['Background traits', agent.narrative.traits.join(', ')],
+              ] as const)
+            : []),
           ['Long-term needs', agent.narrative.needs.join('; ')],
           ['Background perspective', agent.narrative.thoughts.join(' ')],
-          ['History', agent.narrative.history],
+          ...(!agent.reviewedProfile
+            ? ([['History', agent.narrative.history]] as const)
+            : []),
         ]) {
           const paragraph = document.createElement('p');
           const heading = document.createElement('strong');
@@ -313,6 +343,42 @@ async function run() {
         characterButtons.set(agent.id, button);
       }
       refreshCharacterButtons();
+      let castRefreshActive = true;
+      let castRefreshInFlight = false;
+      const refreshCast = async () => {
+        if (castRefreshInFlight) return;
+        castRefreshInFlight = true;
+        try {
+          const response = await fetch(apiUrl('/api/room'), {
+            cache: 'no-store',
+          });
+          if (!response.ok) throw new Error(`Room HTTP ${response.status}`);
+          const updated = PublicRoomSchema.parse(await response.json());
+          if (!castRefreshActive || updated.episode.id !== episode.id) return;
+          for (const agent of characters) {
+            const current = updated.snapshot.agents.find(
+              (candidate) => candidate.id === agent.id,
+            );
+            if (!current) continue;
+            if (current.reviewedProfile)
+              agent.reviewedProfile = current.reviewedProfile;
+            else delete agent.reviewedProfile;
+          }
+          if (selectedCharacter) showCharacter(selectedCharacter);
+        } catch (error) {
+          console.error('Public cast refresh failed:', error);
+        } finally {
+          castRefreshInFlight = false;
+        }
+      };
+      const onCastPublished = () => void refreshCast();
+      window.addEventListener('cast-published', onCastPublished);
+      const castTimer = setInterval(onCastPublished, 15_000);
+      stopCastRefresh = () => {
+        castRefreshActive = false;
+        clearInterval(castTimer);
+        window.removeEventListener('cast-published', onCastPublished);
+      };
       game = (await sceneModulePromise).createRoomGame(
         roomElement,
         snapshot,
@@ -536,6 +602,7 @@ async function run() {
       detailsElement.textContent = 'Character details unavailable; retrying...';
       await delay(1000);
     } finally {
+      stopCastRefresh?.();
       if (historyTimer !== undefined) clearTimeout(historyTimer);
       game?.destroy(true);
     }
