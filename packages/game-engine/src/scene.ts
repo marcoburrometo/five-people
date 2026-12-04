@@ -1,5 +1,6 @@
 import {
   type Environment,
+  formatSpeech,
   type MapObject,
   type Position,
   type PublicSnapshot,
@@ -909,9 +910,13 @@ export class RoomScene extends Phaser.Scene {
         this.setAgentStatus(agentId, 'speaking');
         if (this.subtitle) {
           const actor = this.requireAgent(agentId);
-          this.subtitle.textContent = `${actor.name.text}: ${action.text}`;
+          this.subtitle.textContent = `${actor.name.text}: ${formatSpeech(action.text, action.delivery)}`;
         }
-        if (!instant) await this.showSpeech(agentId, action.text);
+        if (!instant)
+          await this.showSpeech(
+            agentId,
+            formatSpeech(action.text, action.delivery),
+          );
         break;
       case 'SIT': {
         const object = this.objects.get(action.objectId);

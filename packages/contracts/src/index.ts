@@ -6,6 +6,13 @@ export type { ObjectEffect } from './object-affordances.ts';
 export { isObjectInRange, objectAffordance } from './object-affordances.ts';
 
 export const ContractVersionSchema = z.literal(1);
+export const SpeechDeliverySchema = z.enum(['shouting', 'crying']);
+export type SpeechDelivery = z.infer<typeof SpeechDeliverySchema>;
+
+export function formatSpeech(text: string, delivery?: SpeechDelivery): string {
+  return delivery ? `[${delivery}] ${text}` : text;
+}
+
 export const AgentIdSchema = z
   .string()
   .min(1)
@@ -807,6 +814,7 @@ export const AgentActionSchema = z.discriminatedUnion('type', [
     .object({
       type: z.literal('SPEAK'),
       text: z.string().min(1).max(500),
+      delivery: SpeechDeliverySchema.optional(),
     })
     .strict(),
   z
@@ -1316,6 +1324,7 @@ const PublicAgentActionSchema = z.discriminatedUnion('type', [
     .object({
       type: z.literal('SPEAK'),
       text: z.string().min(1).max(500),
+      delivery: SpeechDeliverySchema.optional(),
     })
     .strict(),
   z

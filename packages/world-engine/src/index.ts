@@ -14,6 +14,8 @@ import {
   objectAffordance,
   type SceneChange,
   SceneChangeSchema,
+  type SpeechDelivery,
+  SpeechDeliverySchema,
   SocialInteractionSchema,
   socialInteractionRange,
   WorldEventSchema,
@@ -62,7 +64,7 @@ export interface SimulationWorld {
 
 export type SimulationAction =
   | { type: 'MOVE_TO'; position: Position }
-  | { type: 'SPEAK'; text: string }
+  | { type: 'SPEAK'; text: string; delivery?: SpeechDelivery | undefined }
   | { type: 'WHISPER'; targetAgentId: string; text: string }
   | {
       type: 'INTERACT';
@@ -678,10 +680,13 @@ function validateActionCommand(
     }
     case 'SPEAK':
       if (
-        !hasKeys(action, ['type', 'text']) ||
+        (!hasKeys(action, ['type', 'text']) &&
+          !hasKeys(action, ['type', 'text', 'delivery'])) ||
         typeof action.text !== 'string' ||
         action.text.length < 1 ||
-        action.text.length > 500
+        action.text.length > 500 ||
+        (action.delivery !== undefined &&
+          !SpeechDeliverySchema.safeParse(action.delivery).success)
       ) {
         return 'SPEAK requires text between 1 and 500 characters';
       }

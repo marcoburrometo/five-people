@@ -41,6 +41,32 @@ function makeWorld() {
   };
 }
 
+test('speech delivery is validated, public, and replayable without changing legacy speech', () => {
+  const initial = makeWorld();
+  for (const delivery of [undefined, 'shouting', 'crying']) {
+    const action = {
+      type: 'SPEAK',
+      text: 'Listen!',
+      ...(delivery ? { delivery } : {}),
+    };
+    const command = { agentId: 'agent-1', action };
+    assert.equal(validateContractAction(command, initial).success, true);
+    const result = reduceWorld(initial, command, new Date(timestamp), 'speech');
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.event.payload.action, action);
+    assert.deepEqual(toPublicWorldEvent(result.event).payload.action, action);
+    assert.deepEqual(replayWorldEvents(initial, [result.event]), result.state);
+  }
+  for (const delivery of ['angry', '', { text: 'crying' }]) {
+    const command = {
+      agentId: 'agent-1',
+      action: { type: 'SPEAK', text: 'Listen!', delivery },
+    };
+    assert.equal(validateContractAction(command, initial).success, false);
+    assert.equal(reduceWorld(initial, command, new Date(timestamp)).ok, false);
+  }
+});
+
 test('compound scene plans commit one replayable event or leave every consequence unapplied', () => {
   const initial = makeWorld();
   const before = structuredClone(initial);

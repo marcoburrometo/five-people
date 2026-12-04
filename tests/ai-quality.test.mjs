@@ -77,6 +77,9 @@ test('action prompt grounds physical claims and describes affordance use', async
   );
   assert.match(prompt, /sound spontaneous, not like a polished summary/);
   assert.match(prompt, /short, direct reactions and concrete details/);
+  assert.match(prompt, /never infer it automatically from mood/);
+  assert.match(prompt, /recognizable voice/);
+  assert.match(prompt, /unresolved questions/);
   assert.match(prompt, /sourceEventId beginning active-suggestion-/);
   assert.match(prompt, /offscreen call or message/);
   assert.match(

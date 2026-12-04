@@ -136,6 +136,18 @@ test('only live events count toward bounded playback and completed events free s
 test('history describes public dialogue, movement and hidden actions', () => {
   const names = new Map([['mara', 'Mara']]);
   assert.equal(describePublicEvent(event(1), names), 'Mara: Hello <world>');
+  for (const delivery of ['shouting', 'crying']) {
+    assert.equal(
+      describePublicEvent(
+        event(1, 'action.applied', {
+          agentId: 'mara',
+          action: { type: 'SPEAK', text: 'Hello <world>', delivery },
+        }),
+        names,
+      ),
+      `Mara: [${delivery}] Hello <world>`,
+    );
+  }
   assert.equal(
     describePublicEvent(
       event(2, 'action.applied', {

@@ -1,8 +1,9 @@
-import type {
-  Environment,
-  MapObject,
-  PublicSnapshot,
-  PublicWorldEvent,
+import {
+  type Environment,
+  formatSpeech,
+  type MapObject,
+  type PublicSnapshot,
+  type PublicWorldEvent,
 } from '@five-people/contracts';
 
 export class PublicEventCursor {
@@ -286,7 +287,7 @@ export function describePublicEvent(
         case 'MOVE_TO':
           return `${name} moved to (${action.position.x}, ${action.position.y}).`;
         case 'SPEAK':
-          return `${name}: ${action.text}`;
+          return `${name}: ${formatSpeech(action.text, action.delivery)}`;
         case 'INTERACT': {
           const target =
             names.get(action.targetAgentId) ?? action.targetAgentId;
