@@ -46,6 +46,7 @@ import {
   replayWorldEvents,
 } from '@five-people/world-engine';
 import type { CastProfileProvider } from './cast-profiles.ts';
+import { diagnosticSerializedOutputShape } from './diagnostic-output.ts';
 import type { LiveDiagnostics } from './diagnostics.ts';
 import type { DirectorProvider } from './director.ts';
 import type { OfficeSetupProvider } from './office-setup.ts';
@@ -1103,6 +1104,13 @@ export class LiveRoom {
           provider: this.providerKind,
           reason: decision.reason,
           ...(decision.detail ? { detail: decision.detail } : {}),
+          ...(decision.invalidOutput
+            ? {
+                outputShape: diagnosticSerializedOutputShape(
+                  decision.invalidOutput,
+                ),
+              }
+            : {}),
           actionType: decision.action.type,
         });
         if (decision.reason !== 'accepted') {
@@ -1586,6 +1594,14 @@ export class LiveRoom {
                 outputTokens * this.budget.options.outputCostPerToken,
             }),
           previousEvents,
+          ({ detail, outputShape }) =>
+            this.rootDiagnostics?.record({
+              kind: 'director-finished',
+              reason: 'invalid-output',
+              queueSequence: prepared.job.sequence,
+              detail,
+              outputShape,
+            }),
         );
     let steps: ReturnType<typeof normalizeSuggestionPlan> | undefined;
     if (result.outcome === 'plan') {
@@ -1594,13 +1610,22 @@ export class LiveRoom {
         .max(8)
         .safeParse(result.steps);
       if (!parsed.success)
-        result = { outcome: 'error', reason: 'invalid-output' };
+        result = {
+          outcome: 'error',
+          reason: 'invalid-output',
+          stage: 'proposal',
+        };
     }
     if (result.outcome === 'plan') {
       try {
         steps = normalizeSuggestionPlan(result.steps, prepared.job.sequence);
       } catch {
-        result = { outcome: 'error', reason: 'invalid-output' };
+        console.error('Suggestion plan normalization failed.');
+        result = {
+          outcome: 'error',
+          reason: 'invalid-output',
+          stage: 'normalization',
+        };
       }
     }
     if (result.outcome === 'plan' && steps) {
@@ -1727,7 +1752,9 @@ export class LiveRoom {
           detail:
             result.outcome === 'impossible'
               ? 'Suggestion cannot be completed'
-              : undefined,
+              : result.outcome === 'error' && result.stage
+                ? `Suggestion planner ${result.stage} failed`
+                : undefined,
         });
       }
     });

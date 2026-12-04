@@ -92,6 +92,7 @@ export const RootDiagnosticSchema = z
       ])
       .optional(),
     detail: z.string().max(200).optional(),
+    outputShape: z.string().max(1500).optional(),
     actionType: z
       .enum([
         'MOVE_TO',

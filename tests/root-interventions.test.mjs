@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import {
+  diagnosticIssues,
+  diagnosticOutputShape,
+  diagnosticSerializedOutputShape,
+} from '../apps/api/src/diagnostic-output.ts';
 import { createLiveDiagnostics } from '../apps/api/src/diagnostics.ts';
 import { parseDirectInteraction } from '../apps/api/src/direct-interaction.ts';
 import {
@@ -162,6 +167,160 @@ test('model plans require a complete, schema-valid and independently assessed pr
   const context = JSON.parse(calls[0][1].content);
   assert.ok(context.agents.every((agent) => !('private' in agent)));
   assert.doesNotMatch(JSON.stringify(context), /memories|secrets|credentials/);
+});
+
+test('model planner retries invalid structured output with the authoritative schema', async () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('plan-retry', '2035-05-01T00:00:00.000Z'),
+  );
+  const calls = [];
+  const diagnostics = [];
+  const outputs = [
+    {
+      outcome: 'plan',
+      steps: [{ type: 'scene', changes: [{ type: 'weather' }] }],
+    },
+    {
+      outcome: 'plan',
+      steps: [
+        { type: 'scene', changes: [{ type: 'weather', weather: 'rain' }] },
+      ],
+    },
+    { related: 'yes' },
+    { related: true },
+  ];
+  const planner = createSuggestionPlanner({
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+    budget: new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 16000,
+      maxOutputTokens: 1024,
+    }),
+    timeoutMs: 2000,
+    async request(messages) {
+      calls.push(messages);
+      return {
+        output: outputs.shift(),
+        usage: { inputTokens: 10, outputTokens: 10 },
+      };
+    },
+  });
+  const result = await planner(
+    { sequence: 1, source: 'root', text: 'It rains' },
+    snapshot,
+    undefined,
+    undefined,
+    (diagnostic) => diagnostics.push(diagnostic),
+  );
+  assert.equal(result.outcome, 'plan');
+  assert.equal(calls.length, 4);
+  assert.match(calls[0][0].content, /"additionalProperties":false/);
+  assert.match(calls[0][0].content, /"weather"/);
+  assert.match(calls[1][0].content, /previous response was invalid/);
+  assert.match(calls[3][0].content, /previous response was invalid/);
+  assert.equal(diagnostics.length, 2);
+  assert.match(diagnostics[0].detail, /proposal attempt 1/);
+  assert.match(diagnostics[0].outputShape, /"weather"/);
+  assert.match(diagnostics[1].detail, /assessment attempt 1/);
+});
+
+test('diagnostic output preserves structure without revealing private values or unknown keys', () => {
+  const secret = 'private-secret-or-token-123456789';
+  const output = {
+    outcome: 'plan',
+    steps: [
+      {
+        type: 'action',
+        command: { agentId: secret, action: { type: 'SPEAK', text: secret } },
+      },
+    ],
+    [secret]: secret,
+  };
+  const shape = diagnosticOutputShape(output);
+  assert.match(shape, /"SPEAK"/);
+  assert.ok(shape.includes('"[unrecognized fields]"'));
+  assert.doesNotMatch(shape, new RegExp(secret));
+  assert.doesNotMatch(
+    diagnosticSerializedOutputShape(JSON.stringify(output)),
+    new RegExp(secret),
+  );
+  assert.doesNotMatch(
+    diagnosticSerializedOutputShape(secret),
+    new RegExp(secret),
+  );
+  assert.doesNotMatch(
+    diagnosticIssues([{ code: 'custom', path: [secret], message: secret }]),
+    new RegExp(secret),
+  );
+  const oversized = diagnosticOutputShape({
+    steps: Array.from({ length: 20 }, () => ({
+      changes: Array.from({ length: 20 }, () => ({ text: secret })),
+    })),
+  });
+  assert.ok(oversized.length <= 1500);
+  assert.doesNotMatch(oversized, new RegExp(secret));
+});
+
+test('model planner rejects repeatedly invalid output and identifies its stage', async () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('plan-invalid', '2035-05-01T00:00:00.000Z'),
+  );
+  let calls = 0;
+  const planner = createSuggestionPlanner({
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+    budget: new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 16000,
+      maxOutputTokens: 1024,
+    }),
+    timeoutMs: 2000,
+    async request() {
+      calls++;
+      return {
+        output: { outcome: 'plan', steps: [] },
+        usage: { inputTokens: 10, outputTokens: 10 },
+      };
+    },
+  });
+  assert.deepEqual(
+    await planner({ sequence: 1, source: 'root', text: 'It rains' }, snapshot),
+    { outcome: 'error', reason: 'invalid-output', stage: 'proposal' },
+  );
+  assert.equal(calls, 2);
+});
+
+test('model planner does not retry past its daily budget', async () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('plan-budget', '2035-05-01T00:00:00.000Z'),
+  );
+  let calls = 0;
+  const planner = createSuggestionPlanner({
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+    budget: new DailyBudget({
+      dailyLimit: 3,
+      inputCostPerToken: 1,
+      outputCostPerToken: 1,
+      maxInputTokens: 1,
+      maxOutputTokens: 1,
+    }),
+    timeoutMs: 2000,
+    async request() {
+      calls++;
+      return {
+        output: { outcome: 'plan', steps: [] },
+        usage: { inputTokens: 1, outputTokens: 1 },
+      };
+    },
+  });
+  assert.deepEqual(
+    await planner({ sequence: 1, source: 'root', text: 'It rains' }, snapshot),
+    { outcome: 'error', reason: 'budget', stage: 'proposal' },
+  );
+  assert.equal(calls, 1);
 });
 
 test('fake planning rejects scene keywords embedded in unsupported consequences', async () => {
@@ -1822,6 +1981,24 @@ test('diagnostic history is bounded, local and requires a verified root claim', 
     'queued',
   );
   assert.equal(JSON.stringify(first.result).includes(request.text), false);
+  const outputShape = diagnosticOutputShape({
+    outcome: 'plan',
+    steps: [{ text: 'private model output' }],
+  });
+  trace.record({
+    kind: 'director-finished',
+    reason: 'invalid-output',
+    detail: 'proposal attempt 1: $.steps: invalid_type',
+    outputShape,
+  });
+  const invalidEntry = RootDiagnosticsSchema.parse(
+    (await read('root')).result,
+  ).entries.at(-1);
+  assert.equal(invalidEntry.outputShape, outputShape);
+  assert.equal(
+    invalidEntry.outputShape.includes('private model output'),
+    false,
+  );
   const failing = createRootApi(
     auth,
     {

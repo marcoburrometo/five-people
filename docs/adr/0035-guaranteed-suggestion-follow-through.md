@@ -63,5 +63,13 @@ an indefinitely paused simulation, unavailable infrastructure or actions
 outside the world's supported rules. A completed outcome must be based on
 recorded validated consequences, not on model assertions alone.
 
+The planner receives the authoritative JSON output schema. A schema-invalid
+proposal or relevance assessment is retried once within the existing budget;
+if still invalid, the job remains eligible for its normal delayed retry.
+Root diagnostics identify the failing stage and safe schema issue paths. They
+show only a bounded output structure with untrusted values and unknown field
+names redacted; suggestions, private context and raw provider output are not
+included.
+
 This changes character autonomy and the interpretation of audience
 interventions. It does not authorize deployment or changes to payment policy.

@@ -532,6 +532,13 @@ export function initializeAccountUi() {
           .reverse()
           .map((entry) => {
             const item = document.createElement('li');
+            const isError =
+              entry.kind === 'worker-error' ||
+              entry.kind === 'enqueue-error' ||
+              entry.kind === 'decision-unavailable' ||
+              entry.queueError !== undefined ||
+              (entry.reason !== undefined && entry.reason !== 'accepted');
+            if (isError) item.classList.add('diagnostic-error');
             const parts = [
               entry.at,
               entry.kind.replaceAll('-', ' '),
@@ -562,7 +569,12 @@ export function initializeAccountUi() {
                 ? `estimated USD: ${entry.estimatedCost}`
                 : '',
             ];
-            item.textContent = parts.filter(Boolean).join(' · ');
+            item.textContent = `${isError ? 'ERROR · ' : ''}${parts.filter(Boolean).join(' · ')}`;
+            if (entry.outputShape) {
+              const output = document.createElement('pre');
+              output.textContent = `Output structure (values redacted):\n${entry.outputShape}`;
+              item.append(output);
+            }
             return item;
           }),
       );

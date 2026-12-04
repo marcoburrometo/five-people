@@ -1397,6 +1397,17 @@ html.suggestions-open {
   scrollbar-color: var(--line) transparent;
 }
 
+#root-diagnostics-list .diagnostic-error {
+  color: var(--live);
+}
+
+#root-diagnostics-list pre {
+  margin: 0.5rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
 /* ---------- stats bar ---------- */
 
 .room-stats {
