@@ -472,6 +472,16 @@ input[type="range"] {
   z-index: 4;
 }
 
+.object-recap {
+  width: max-content;
+  max-width: calc(100% - 1rem);
+}
+
+.room-inspection-hint {
+  margin: 0.6rem 0;
+  font-size: 0.875rem;
+}
+
 .character-recap strong,
 .character-speech strong {
   font-family: var(--font-display);

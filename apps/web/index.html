@@ -84,6 +84,7 @@
               <span>Connecting to the live story...</span>
             </div>
           </div>
+          <p class="room-inspection-hint">Hover or tap an object to identify it.</p>
           <div class="episode-bar">
             <p id="episode">Connecting to the local room...</p>
             <a href="/replay/">Watch from the beginning <span aria-hidden="true">↗</span></a>
@@ -336,11 +337,10 @@
               <p id="root-restart-status" role="status"></p>
             </form>
             <details id="root-initial-setup" class="initial-setup">
-              <summary><span>Initial episode setup</span><small>Private · root and admin only</small></summary>
-              <p>See the story premise, initial suggestion and the cast’s private goals and secrets as they were at the start.</p>
+              <summary><span>Review and publish episode details</span><small>Root and admin only</small></summary>
+              <p>Review and publish the initial plot and cast for everyone. The initial setup below remains private.</p>
               <button id="root-initial-setup-refresh" type="button">Refresh setup</button>
               <p id="root-initial-setup-status" role="status"></p>
-              <div id="root-initial-setup-content" class="initial-setup-content"></div>
               <form id="root-publish-premise-form">
                 <h4>Publish the initial plot</h4>
                 <p>Review and edit this public synopsis. Do not include private prompts, character goals, secrets, memories or credentials.</p>
@@ -352,13 +352,16 @@
               </form>
               <form id="root-publish-cast-form">
                 <h4>Publish character profiles</h4>
-                <p>Generate or write profiles, then review every role, trait and history. Generating replaces the current draft. Never include private prompts, goals, secrets, memories or credentials. Drafts are not visible to spectators.</p>
+                <p>Generate or write profiles, then review every detail. Age and public goal are optional. Write the public goal separately; never copy private goals, prompts, secrets, memories or credentials. Generating replaces the current draft. Drafts are not visible to spectators.</p>
                 <button id="root-generate-cast" type="button">Generate profile drafts</button>
                 <div id="root-cast-profiles" class="cast-profile-fields"></div>
                 <label class="premise-confirmation"><input type="checkbox" required /> <span>I reviewed all profiles and confirm they are safe for everyone to see.</span></label>
                 <button type="submit">Publish character profiles</button>
                 <p id="root-cast-profiles-status" role="status"></p>
               </form>
+              <h4>Private initial setup</h4>
+              <p>Initial suggestion, private goals and secrets are visible only to root and administrators.</p>
+              <div id="root-initial-setup-content" class="initial-setup-content"></div>
             </details>
           </div>
           <p id="account-status" role="status">

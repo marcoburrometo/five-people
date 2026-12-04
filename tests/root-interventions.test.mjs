@@ -1441,8 +1441,10 @@ test('local root cast publication requires authentication and moderation', async
   assert.equal((await dispatch(handler, null, input, path)).status, 401);
   assert.equal((await dispatch(handler, 'viewer', input, path)).status, 403);
   const rejected = structuredClone(input);
-  rejected.profiles[0].history = 'denied-profile';
+  rejected.profiles[0].publicGoal = 'denied-profile';
   assert.equal((await dispatch(handler, 'root', rejected, path)).status, 422);
+  input.profiles[0].age = 35;
+  input.profiles[0].publicGoal = 'Support the team.';
   assert.equal((await dispatch(handler, 'root', input, path)).status, 200);
   assert.deepEqual(publications, [input]);
 });

@@ -28,7 +28,8 @@ export function createPremiseView(
           return;
         }
         element.textContent =
-          premise.text ?? 'The initial plot has not been published yet.';
+          premise.text ??
+          'The initial plot is awaiting review and publication by an administrator.';
       } catch (error) {
         if (requestRevision !== revision || episodeId !== currentEpisode())
           return;

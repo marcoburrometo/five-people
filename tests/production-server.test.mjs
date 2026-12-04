@@ -253,6 +253,10 @@ test(
         episodeId: current.episode.id,
         text: publication.text,
       });
+      assert.equal(
+        (await room.initialSetup()).publishedPremise,
+        publication.text,
+      );
       const publicationAudit = (
         await firestore.collection('adminAudit').get()
       ).docs
@@ -290,11 +294,15 @@ test(
         403,
       );
       const unsafe = structuredClone(castRequest);
-      unsafe.profiles[0].history = setup.agents[0].secrets[0];
+      unsafe.profiles[0].publicGoal = setup.agents[0].secrets[0];
       assert.equal((await call('/api/root/publish-cast', unsafe)).status, 422);
       assert.equal(moderated.includes(setup.agents[0].secrets[0]), false);
+      unsafe.profiles[0].publicGoal = setup.agents[0].goals[0];
+      assert.equal((await call('/api/root/publish-cast', unsafe)).status, 422);
+      unsafe.profiles[0].publicGoal = 'password: 1234567890';
+      assert.equal((await call('/api/root/publish-cast', unsafe)).status, 422);
       const rejected = structuredClone(castRequest);
-      rejected.profiles[0].history = 'denied-profile';
+      rejected.profiles[0].publicGoal = 'denied-profile';
       assert.equal(
         (await call('/api/root/publish-cast', rejected)).status,
         422,
@@ -303,15 +311,27 @@ test(
         (await call('/api/root/publish-cast', castRequest)).status,
         200,
       );
-      const publishedRoom = await (await fetch(`${base}/api/room`)).json();
+      assert.deepEqual((await room.initialSetup()).reviewedProfiles, profiles);
+      profiles[0].age = 37;
+      profiles[0].publicGoal = 'Help the team prepare for the exhibition.';
       assert.equal(
-        publishedRoom.snapshot.agents[0].reviewedProfile.history,
-        profiles[0].history,
+        (await call('/api/root/publish-cast', castRequest)).status,
+        200,
+      );
+      assert.ok(
+        moderated.some((text) => text.includes(profiles[0].publicGoal)),
+      );
+      const publishedRoom = await (await fetch(`${base}/api/room`)).json();
+      const { agentId, ...publicProfile } = profiles[0];
+      assert.equal(agentId, publishedRoom.snapshot.agents[0].id);
+      assert.deepEqual(
+        publishedRoom.snapshot.agents[0].reviewedProfile,
+        publicProfile,
       );
       const replay = await (await fetch(`${base}/api/replay`)).json();
-      assert.equal(
-        replay.snapshot.agents[0].reviewedProfile.history,
-        profiles[0].history,
+      assert.deepEqual(
+        replay.snapshot.agents[0].reviewedProfile,
+        publicProfile,
       );
       const castAudit = (await firestore.collection('adminAudit').get()).docs
         .map((doc) => doc.data())

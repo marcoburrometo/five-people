@@ -384,8 +384,10 @@ export const ReviewedCastProfileSchema = z
   .object({
     agentId: AgentIdSchema,
     role: z.string().trim().min(1).max(120),
+    age: z.number().int().min(18).max(99).optional(),
     traits: z.array(z.string().trim().min(1).max(120)).min(1).max(5),
     history: z.string().trim().min(1).max(500),
+    publicGoal: z.string().trim().min(1).max(240).optional(),
   })
   .strict();
 
@@ -1803,6 +1805,7 @@ export const RootInitialSetupSchema = z
   .object({
     episode: PublicEpisodeSchema,
     suggestion: StoredSuggestionTextSchema.nullable(),
+    publishedPremise: PublicPremiseTextSchema.nullable().optional(),
     reviewedProfiles: ReviewedCastProfilesSchema.nullable().optional(),
     agents: z
       .array(

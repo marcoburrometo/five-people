@@ -282,11 +282,13 @@ export class LiveRoom {
 
   async initialSetup() {
     const episode = await this.currentEpisode();
-    const [initial, suggestion, reviewedProfiles] = await Promise.all([
-      this.repository.loadInitialCheckpoint(episode.id),
-      this.repository.initialRestartSuggestion(episode.id),
-      this.repository.reviewedCast(episode.id),
-    ]);
+    const [initial, suggestion, reviewedProfiles, publishedPremise] =
+      await Promise.all([
+        this.repository.loadInitialCheckpoint(episode.id),
+        this.repository.initialRestartSuggestion(episode.id),
+        this.repository.reviewedCast(episode.id),
+        this.repository.publicPremise(episode.id),
+      ]);
     if (!initial) throw new Error('Initial checkpoint unavailable');
     if ((await this.currentEpisode()).id !== episode.id)
       throw new Error('Episode changed while reading initial setup');
@@ -294,6 +296,7 @@ export class LiveRoom {
       episode,
       suggestion,
       reviewedProfiles,
+      publishedPremise,
       agents: initial.agents.map(({ id, name, private: state }) => ({
         id,
         name,
@@ -404,7 +407,12 @@ export class LiveRoom {
       ]),
     ].map((text) => text.normalize('NFKC').toLowerCase().trim());
     for (const profile of request.profiles) {
-      for (const text of [profile.role, ...profile.traits, profile.history]) {
+      for (const text of [
+        profile.role,
+        ...profile.traits,
+        profile.history,
+        ...(profile.publicGoal ? [profile.publicGoal] : []),
+      ]) {
         const candidate = text.normalize('NFKC').toLowerCase();
         if (
           containsCredential(text) ||

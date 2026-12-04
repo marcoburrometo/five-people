@@ -145,7 +145,12 @@ export function createAdminApi(
         for (const profile of parsed.data.profiles) {
           if (
             !(await controls.moderate(
-              [profile.role, ...profile.traits, profile.history].join('\n'),
+              [
+                profile.role,
+                ...profile.traits,
+                profile.history,
+                ...(profile.publicGoal ? [profile.publicGoal] : []),
+              ].join('\n'),
             ))
           )
             return response

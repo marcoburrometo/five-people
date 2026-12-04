@@ -259,8 +259,13 @@ async function run() {
         if (agent.reviewedProfile) {
           for (const [label, value] of [
             ['Role', agent.reviewedProfile.role],
+            ['Age', agent.reviewedProfile.age?.toString() ?? 'Not published'],
             ['Traits', agent.reviewedProfile.traits.join(', ')],
             ['History', agent.reviewedProfile.history],
+            [
+              'Public goal',
+              agent.reviewedProfile.publicGoal ?? 'Not published',
+            ],
           ] as const) {
             const paragraph = document.createElement('p');
             const heading = document.createElement('strong');

@@ -92,6 +92,7 @@ export class RoomScene extends Phaser.Scene {
   private subtitle: HTMLParagraphElement | undefined;
   private characterRecap: HTMLDivElement | undefined;
   private inspectedAgent: string | undefined;
+  private inspectedObject: string | undefined;
   private recapDismissal: Phaser.Time.TimerEvent | undefined;
   private speechBubble: HTMLDivElement | undefined;
   private speakingAgent: string | undefined;
@@ -277,6 +278,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private createObject(object: MapObject) {
+    if (this.inspectedObject === object.id) this.hideCharacterRecap();
     this.objectSprites.get(object.id)?.destroy();
     const container = this.add
       .container(
@@ -284,6 +286,16 @@ export class RoomScene extends Phaser.Scene {
         this.tileCenter(object.position.y),
       )
       .setDepth(this.tileCenter(object.position.y) + 2);
+    container.setInteractive({
+      hitArea: new Phaser.Geom.Rectangle(-16, -16, 32, 32),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains,
+      useHandCursor: true,
+    });
+    container.on('pointerover', () => this.showObjectRecap(object.id));
+    container.on('pointerdown', () => this.showObjectRecap(object.id));
+    container.on('pointerout', () => {
+      if (this.inspectedObject === object.id) this.scheduleRecapDismissal();
+    });
     const graphic = this.add.graphics();
     const draw = (
       color: number,
@@ -732,7 +744,9 @@ export class RoomScene extends Phaser.Scene {
         this.showCharacterRecap(agentId);
         this.onInspectAgent?.(agentId);
       });
-      target.on('pointerout', () => this.scheduleRecapDismissal());
+      target.on('pointerout', () => {
+        if (this.inspectedAgent === agentId) this.scheduleRecapDismissal();
+      });
     }
     this.setAgentStatus(agentId, this.agentStatuses.get(agentId) ?? 'idle');
   }
@@ -850,6 +864,7 @@ export class RoomScene extends Phaser.Scene {
   private hideCharacterRecap() {
     this.recapDismissal?.remove();
     this.inspectedAgent = undefined;
+    this.inspectedObject = undefined;
     if (this.characterRecap) this.characterRecap.hidden = true;
   }
 
@@ -868,6 +883,8 @@ export class RoomScene extends Phaser.Scene {
     if (!recap || !agent) return;
     this.recapDismissal?.remove();
     this.inspectedAgent = agentId;
+    this.inspectedObject = undefined;
+    recap.className = 'character-recap';
     const name = document.createElement('strong');
     name.textContent = agent.name;
     const mood = document.createElement('p');
@@ -895,19 +912,47 @@ export class RoomScene extends Phaser.Scene {
     this.positionScenePanel(recap, agentId, true);
   }
 
+  private showObjectRecap(objectId: string) {
+    const recap = this.characterRecap;
+    const object = this.objects.get(objectId);
+    const sprite = this.objectSprites.get(objectId);
+    if (!recap || !object || !sprite) return;
+    this.recapDismissal?.remove();
+    this.inspectedAgent = undefined;
+    this.inspectedObject = objectId;
+    recap.className = 'character-recap object-recap';
+    const name = document.createElement('strong');
+    const kind = object.kind === 'person' ? 'visitor' : object.kind;
+    const label = kind === 'other' ? 'object' : kind.replaceAll('-', ' ');
+    name.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+    recap.replaceChildren(name);
+    recap.hidden = false;
+    this.positionPanelAt(recap, sprite.x, sprite.y, 20);
+  }
+
   private positionScenePanel(
     panel: HTMLDivElement,
     agentId: string,
     below = false,
   ) {
     const actor = this.requireAgent(agentId);
+    this.positionPanelAt(panel, actor.sprite.x, actor.sprite.y, 64, below);
+  }
+
+  private positionPanelAt(
+    panel: HTMLDivElement,
+    worldX: number,
+    worldY: number,
+    aboveOffset: number,
+    below = false,
+  ) {
     const camera = this.cameras.main;
     const left = camera.midPoint.x - camera.width / (2 * camera.zoom);
     const top = camera.midPoint.y - camera.height / (2 * camera.zoom);
-    const x = (actor.sprite.x - left) * camera.zoom;
+    const x = (worldX - left) * camera.zoom;
     const above =
-      (actor.sprite.y - 64 - top) * camera.zoom - panel.offsetHeight - 8;
-    const under = (actor.sprite.y - top) * camera.zoom + 16;
+      (worldY - aboveOffset - top) * camera.zoom - panel.offsetHeight - 8;
+    const under = (worldY - top) * camera.zoom + 16;
     const preferredTop = below || above < 8 ? under : above;
     panel.style.left = `${Math.max(8, Math.min(this.scale.width - panel.offsetWidth - 8, x - panel.offsetWidth / 2))}px`;
     panel.style.top = `${Math.max(8, Math.min(this.scale.height - panel.offsetHeight - 8, preferredTop))}px`;
@@ -1312,6 +1357,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private removeObject(objectId: string) {
+    if (this.inspectedObject === objectId) this.hideCharacterRecap();
     this.objectSprites.get(objectId)?.destroy();
     this.objectSprites.delete(objectId);
     this.objects.delete(objectId);
@@ -1430,6 +1476,7 @@ export class RoomScene extends Phaser.Scene {
       (this.initialSnapshot.map.height * ROOM_TILE_SIZE) / 2,
     );
     for (const actor of this.agents.values()) this.positionAgentLabels(actor);
+    if (this.inspectedObject) this.showObjectRecap(this.inspectedObject);
   }
 
   private onShutdown() {

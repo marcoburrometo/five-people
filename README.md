@@ -21,6 +21,7 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
 - Speaker-labelled subtitles below the enlarged scene communicate dialogue
   alongside temporary speech panels anchored to the speaking character.
   Names sit below each character; hover or tap for their public recap.
+  Hover or tap an object in the live room or replay to identify it.
   Cast buttons also provide keyboard access to full character details.
 - A live event feed and episode timeline help viewers catch up. The feed
   follows new events at the end, while preserving the viewer's place when
@@ -86,8 +87,10 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   checkpoint and is not available to spectators. Generated casts can show a
   limited, safety-filtered public role and traits; private setup stays private.
   Administrators can review and publish a separate public initial plot there.
-  They can also review, edit and publish a public role, traits and history for
-  each character. New generated setups may include a history draft; existing
+  They can also review, edit and publish a public role, age, traits, history
+  and separately written public goal for each character. Age and public goal
+  are optional for older profiles; private goals and secrets remain private.
+  New generated setups may include a history draft; existing
   episodes can use Gemini-generated drafts based only on public episode
   information or have profiles written manually. Draft generation is
   unavailable with the fake provider. Drafts are not visible before approval.

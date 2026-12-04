@@ -230,7 +230,12 @@ export function createRootApi(
         await restart.validatePublicCast(parsed.data);
         for (const profile of parsed.data.profiles) {
           const moderation = await moderateSuggestion(
-            [profile.role, ...profile.traits, profile.history].join('\n'),
+            [
+              profile.role,
+              ...profile.traits,
+              profile.history,
+              ...(profile.publicGoal ? [profile.publicGoal] : []),
+            ].join('\n'),
           );
           if (moderation !== 'allowed')
             return response.status(moderation === 'rejected' ? 422 : 503).json({

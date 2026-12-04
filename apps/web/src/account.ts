@@ -196,8 +196,12 @@ export function initializeAccountUi() {
       if (premiseEpisodeId !== data.episode.id) {
         publishPremiseForm.reset();
         publicPremise.value =
-          data.agents.find((agent) => agent.setup)?.setup?.premise ?? '';
-        publicPremiseStatus.textContent = '';
+          data.publishedPremise ??
+          data.agents.find((agent) => agent.setup)?.setup?.premise ??
+          '';
+        publicPremiseStatus.textContent = data.publishedPremise
+          ? 'Showing the currently published plot.'
+          : 'Not published. Review the draft and publish it for spectators.';
         premiseEpisodeId = data.episode.id;
         castSetup = data;
         castForm.reset();
@@ -299,7 +303,7 @@ export function initializeAccountUi() {
       profiles = readCastReview(castFields);
     } catch {
       castStatus.textContent =
-        'Enter a role, one to five comma-separated traits, and a history for each character.';
+        'Enter a role, one to five comma-separated traits, and a history for each character. Ages must be whole numbers from 18 to 99.';
       return;
     }
     const currentRevision = revision;
