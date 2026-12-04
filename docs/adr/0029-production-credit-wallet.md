@@ -2,10 +2,11 @@
 
 ## Status
 
-Accepted for implementation of the explicitly requested live wallet. Activation
-requires the seller's validated commercial documents and fiscal configuration,
-isolated test verification and a deliberate production configuration change.
-No automated real payment is authorized.
+Accepted implementation. Activation is an operator decision for each
+deployment and requires validated commercial documents and fiscal
+configuration, isolated test verification and a deliberate production
+configuration change. This ADR does not report or authorize the state of any
+hosted deployment.
 
 ## Context
 
@@ -16,38 +17,18 @@ support live payments, refunds, or disputes. See
 [ADR 0027](0027-spectator-credit-wallet.md) and
 [the test-mode guide](../STRIPE_TEST_SUGGESTIONS.md).
 
-The product sells packs directly to spectators, initially denominated in EUR,
-with taxes included where applicable. Credits are non-transferable and do not
-expire. The seller is based in Italy and would like to sell internationally.
-The offer is EUR 1 inclusive of applicable taxes per credit, in packs of
-1, 2, 5 and 10; a suggestion costs one credit. The existing `one` pack ID is
-preserved when expanding the original offer. Offers and costs are validated server configuration
-and are captured immutably per purchase. Introduction into the simulation is
-delivery, not a guarantee of obedience or a particular rendered outcome.
-Pending suggestions do not expire. Cancelled or undeliverable suggestions
-release their credits once. The seller must supply validated terms, privacy,
-support details, eligible markets and fiscal settings before activation.
-The owner has approved the service descriptions and requested activation, while
-deferring additional legal identification details. Missing disclosures must
-remain explicit; this approval does not establish a complete legal or privacy
-notice. Public operator/contact values are supplied through ignored local build
-configuration, escaped into the static legal page, and never hardcoded in
-versioned sources. The seller has confirmed purchase-time taxation
-and selected a validated product tax code; actual Stripe tax calculation remains
-unverified. The API is deployed and live secrets are bound to the runtime. Following
-explicit owner approval, the production purchase and suggestion flags are
-enabled; the owner confirmed webhook activation and the Stripe terms URL.
-See the runbook for outstanding activation checks.
-
-## Pricing amendment (2026-12-03)
-
-At the owner's request, the live offer is EUR 2 inclusive of applicable taxes
-for one credit, with packs of 2, 5 and 10 priced at EUR 4, 9 and 16. The
-five-credit and ten-credit packs receive 10% and 20% discounts relative to the
-base rate; the two-credit pack has no discount. A suggestion still costs one
-credit. This supersedes the original EUR 1 per-credit offer for new top-ups
-only. Existing purchases and already-created Checkout Sessions retain their
-immutable quotes.
+The implementation supports operator-configured credit packs and suggestion
+costs. Credits are non-transferable and do not expire. Offers and costs are
+validated server configuration and captured immutably per purchase.
+Introduction into the simulation is delivery, not a guarantee of obedience or
+a particular rendered outcome. Pending suggestions do not expire. Cancelled or
+undeliverable suggestions release their credits once. Each operator must
+supply validated terms, privacy, support details, eligible markets and fiscal
+settings before activation. Public operator/contact values are supplied
+through ignored local build configuration, escaped into the static legal
+page, and never hardcoded in versioned sources. Actual tax calculation and
+commercial compliance are deployment-specific and require independent review.
+See the runbook for the per-deployment checklist.
 
 ## Financial policy
 
@@ -132,26 +113,17 @@ was not selected for the initial implementation.
   idempotency, concurrency, recovery, mode isolation, and privacy. Verify
   tax behavior and registrations with a qualified advisor before launch.
 
-## Outstanding activation gates
+## Activation gates
 
-The direct seller model, inclusive EUR offer, credit cost and financial
-reversal policy are approved. Implementation is authorized; do not treat that
-as evidence that the payment account or fiscal setup is ready.
+Before enabling live purchases or suggestions in any deployment, verify the
+seller model, applicable tax treatment, registration, launch markets, complete
+commercial disclosures, Stripe account readiness, restricted credentials,
+webhook signatures, recovery behavior and support process. The implementation
+supports purchase-time Stripe Tax, not redemption-time taxation or a
+merchant-of-record arrangement. Do not select a tax code or enable worldwide
+sales by assumption. Technical checks do not establish legal, tax or
+commercial readiness.
 
-The owner has confirmed the purchase-time classification and an active Italian
-registration. Actual tax calculation, coverage for intended launch markets and
-the complete commercial disclosures still require verification.
-The implementation supports purchase-time Stripe Tax, not redemption-time
-taxation or a merchant-of-record arrangement. Do not select a tax code or
-enable worldwide sales by assumption.
-
-Live secret bindings, deployment, public operator contact and policy URL
-configuration are complete. Production purchase/submission flags were opened
-after owner-confirmed webhook activation and Stripe terms configuration.
-The operator subsequently confirmed the live purchase, wallet credit, signed
-Stripe HTTP 200 delivery and suggestion check. Remaining legal/privacy
-disclosures and actual tax behavior are not established by these checks and
-remain outstanding.
 See the [live-wallet runbook](../STRIPE_LIVE_WALLET.md).
 
 ## References

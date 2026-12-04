@@ -34,7 +34,7 @@ test('rejects placeholder project IDs before prompting', () => {
 });
 
 test('refuses production operations when the auth emulator is configured', () => {
-  const result = run('five-people-ai', {
+  const result = run('sample-prod-project', {
     FIREBASE_AUTH_EMULATOR_HOST: 'localhost:9099',
   });
   assert.notEqual(result.status, 0);
@@ -76,9 +76,9 @@ function runWithFakeAuth(claims) {
       moduleUrl(loader),
       script,
       '--project',
-      'five-people-ai',
+      'sample-prod-project',
       '--confirm-project',
-      'five-people-ai',
+      'sample-prod-project',
       '--uid',
       'example-uid',
     ],

@@ -4,6 +4,23 @@
 
 A continuously running AI reality show. Each 24-hour episode features exactly five autonomous fictional characters in a shared pixel-art environment. In the local prototype, a root user can queue story suggestions for everyone to see.
 
+## Open source and reuse
+
+Original Five People code, documentation, prompts and scenarios are licensed
+under [Apache-2.0](LICENSE), subject to the exceptions in
+[third-party notices](THIRD_PARTY_NOTICES.md). In particular, `.agents/skills/`
+is not covered by the root license and must not be redistributed until its
+provenance and licenses have been reviewed. Dependencies and future media keep
+their own licenses. The Apache license does not grant rights to the Five People
+name or marks.
+
+Self-hosting is separate from using the source: Firebase, model-provider and
+other infrastructure accounts and costs are the operator's responsibility.
+The source license does not include access to any hosted service, cloud
+account, credentials, user data or live operational records.
+The deployment and payment runbooks describe configurable examples, not an
+authorization to use the project's live services. See
+[contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).
 
 ## Product vision
 
@@ -60,12 +77,11 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   are subject to the configured suggestion cost and moderation.
   See [ADR 0030](docs/adr/0030-registration-credit-grant.md).
 - Verified operators can submit AI-moderated suggestions. Authenticated
-  spectators can optionally fund suggestions with a Stripe credit wallet:
-  local test mode remains available; the deployed live wallet now accepts
-  purchases and suggestions after explicit owner approval. The operator
-  confirmed the real-payment and suggestion flow; complete legal disclosures
-  and independent tax verification remain outstanding. See the
-  [wallet runbook](docs/STRIPE_LIVE_WALLET.md). There are no auctions.
+  spectators can optionally fund suggestions with a Stripe credit wallet.
+  Local test mode and a separately configured live integration are supported;
+  live availability and legal or tax readiness depend on each operator's
+  deployment. See the [wallet runbook](docs/STRIPE_LIVE_WALLET.md). There are
+  no auctions.
 - A verified local root can pause and resume the simulation without resetting
   the story or losing queued suggestions. In-flight model calls may finish and
   incur costs, but their results cannot commit after a pause.
@@ -254,7 +270,7 @@ from recorded public state and events, not from model-generated UI code.
 | Live transport | WebSockets |
 | Agent memory | Firestore, optional vector retrieval when needed |
 | LLM | Provider abstraction, structured outputs |
-| Payments | Local Stripe sandbox wallet; production wallet implemented but disabled pending commercial/fiscal setup and live verification |
+| Payments | Local Stripe sandbox wallet; live wallet implementation with deployment-specific activation and commercial/fiscal requirements |
 | Hosting | Firebase Hosting / Cloud Run candidates |
 
 ```mermaid
@@ -305,12 +321,10 @@ These are scenario calculations, not current provider quotes. Actual costs depen
 ## Commercial model
 
 The opt-in local Stripe sandbox wallet sells explicitly configured test credit
-packs. The separately configured production wallet offers EUR 2, including
-applicable taxes, for one credit; packs of 2, 5 and 10 cost EUR 4, 9 and 16.
-One suggestion costs one credit.
-Live sales are enabled following owner approval; actual tax calculation and
-remaining legal/privacy disclosures still require verification. See the
-[production runbook](docs/STRIPE_LIVE_WALLET.md).
+packs. A separately configured live wallet supports operator-defined offers
+and one-credit suggestions. Each operator must establish appropriate legal and
+tax readiness before enabling sales; the code and runbook do not establish
+compliance. See the [production runbook](docs/STRIPE_LIVE_WALLET.md).
 
 ## Related projects and research
 
@@ -700,19 +714,13 @@ environment variables and Stripe test mode are rejected. The existing
 also apply; use a managed secret for the Gemini key, not browser configuration.
 
 Stripe is disabled by default. The separately configured
-[production wallet](docs/STRIPE_LIVE_WALLET.md) isolates real balances and handles
-signed payments, external refunds, lost disputes and periodic recovery.
-Live purchases and suggestions are **enabled** after explicit owner approval.
-Operator contacts and policy links are published; additional legal/privacy
-disclosures remain explicitly incomplete. The owner has confirmed the
-purchase-time tax classification, live webhook activation and the Stripe
-terms URL. Live secrets are installed and bound to Cloud Run. The operator
-confirmed real Checkout, credit receipt, signed webhook HTTP 200 and the
-suggestion flow. Actual tax calculation has not been independently verified;
-see the runbook for these limits. The updated web UI adds a prominent
-available-credit balance and **Add credits** action; publish it with
-`pnpm deploy`. Offers of 1, 2, 5 and 10 credits cost EUR 2, 4, 9 and 16,
-respectively, configured server-side and never priced by the browser.
+[production wallet](docs/STRIPE_LIVE_WALLET.md) isolates real balances and
+handles signed payments, external refunds, lost disputes and periodic
+recovery. Live purchases and suggestions are a per-deployment choice and
+require independent legal and fiscal review. Never copy another operator's
+secrets or production configuration. The web UI supports an available-credit
+balance and **Add credits** action; offers are configured server-side and
+never priced by the browser.
 A verified, non-revoked
 Firebase token with the boolean `admin` custom claim enables pause/resume,
 moderated suggestions, episode restart and process-local diagnostics in the
@@ -731,22 +739,24 @@ and durable shared budget controls remain deferred; the current budget is an
 estimate, not a provider spending cap. See
 [ADR 0027](docs/adr/0027-production-deployment.md).
 
-#### Deploy the existing production prototype
+#### Deploy a configured production instance
 
 From the repository root, with Node.js 22.12+, pnpm, Java 21+, Google Cloud
-CLI and Firebase CLI access to `five-people-ai`, run:
+CLI and Firebase CLI access to your own project, configure the deployment
+variables described in
+[the deployment automation guide](docs/DEPLOY_AUTOMATION_PLAN.md), then run:
 
 ```sh
 pnpm deploy
 ```
 
-The command deploys to the existing `five-people-api` service in
-`europe-west1` and Firebase Hosting. It checks the existing service
-configuration, runs lint, typecheck, unit and emulator tests and a build,
-builds the production web app, builds and deploys a new API image, checks the
-API, then deploys Hosting. When the service is explicitly configured for the
-live wallet, it first requires managed payment secrets and publishes the wallet
-Firestore query indexes before the API; wait for index readiness before opening
+The command deploys to the configured Cloud Run service and Firebase Hosting.
+It checks the existing service configuration, runs lint, typecheck, unit and
+emulator tests and a build, builds the production web app, builds and deploys
+a new API image, checks the API, then deploys Hosting. When the service is
+explicitly configured for the live wallet, it first requires managed payment
+secrets and publishes the wallet Firestore query indexes before the API; wait
+for index readiness before opening
 sales. It never deploys Firestore rules. It requires the public
 `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_API_KEY`,
 `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, and `NEXT_PUBLIC_FIREBASE_APP_ID`
@@ -770,12 +780,10 @@ live credentials from local files. Source upload uses
 deploying. The command uploads source, publishes to production and can incur
 costs. The emulator test ports must be free.
 
-The production browser origin is `https://five-people.live`. Before deploying,
-set Cloud Run's `LIVE_WEB_ORIGIN` to this exact origin separately; the deploy
-preflight rejects a different value. This setting also determines the allowed
-WebSocket origin and wallet return URLs. The old Firebase Hosting domain will
-no longer be authorized by the API. Verify Firebase Auth's authorized domains
-and public policy URLs when changing domains.
+Set Cloud Run's `LIVE_WEB_ORIGIN` to the exact HTTPS origin of your browser
+app. This setting also determines the allowed WebSocket origin and wallet
+return URLs. Verify Firebase Auth's authorized domains and public policy URLs
+for your deployment.
 
 Revision overlap can interrupt viewers and trigger ownership fencing. If a
 step fails, the command stops; a failure after the API deploy can leave the

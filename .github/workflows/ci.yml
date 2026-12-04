@@ -71,7 +71,7 @@ jobs:
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         if: steps.current.outputs.deploy == 'true'
         with:
-          project_id: five-people-ai
+          project_id: ${{ vars.GCP_PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
@@ -80,6 +80,11 @@ jobs:
         if: steps.current.outputs.deploy == 'true'
         env:
           DEPLOY_USE_DEDICATED_BUILD_ACCOUNT: 'true'
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_BUILD_LOGS_BUCKET: ${{ vars.GCP_BUILD_LOGS_BUCKET }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_SERVICE_NAME: ${{ vars.GCP_SERVICE_NAME }}
+          LIVE_WEB_ORIGIN: ${{ vars.LIVE_WEB_ORIGIN }}
           NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
           NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
           NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}

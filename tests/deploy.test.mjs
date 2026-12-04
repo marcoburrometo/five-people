@@ -5,11 +5,16 @@ import { checkApi, deploy } from '../scripts/deploy.mjs';
 import { publicLegalMarkup } from '../scripts/public-legal.mjs';
 
 const publicEnv = {
-  NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'five-people-ai',
+  GCP_PROJECT_ID: 'demo-deployment-project',
+  GCP_REGION: 'europe-west1',
+  GCP_SERVICE_NAME: 'five-people-api',
+  GCP_BUILD_LOGS_BUCKET: 'gs://demo-deployment-logs',
+  LIVE_WEB_ORIGIN: 'https://viewer.example.com',
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'demo-deployment-project',
   NEXT_PUBLIC_FIREBASE_API_KEY: 'public-key',
   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
   NEXT_PUBLIC_FIREBASE_APP_ID: 'public-app-id',
-  NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-Q6BDE9Z0CD',
+  NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-TEST1234',
   PUBLIC_LEGAL_OPERATOR_NAME: 'Example operator',
   PUBLIC_LEGAL_CONTACT_EMAIL: 'support@example.com',
 };
@@ -27,6 +32,8 @@ test('automatic production deploy requires successful main CI and an explicit ga
   assert.match(deployJob, /github\.event_name == 'push'/);
   assert.match(deployJob, /github\.ref == 'refs\/heads\/main'/);
   assert.match(deployJob, /vars\.DEPLOY_AUTOMATION_ENABLED == 'true'/);
+  assert.match(deployJob, /project_id: \$\{\{ vars\.GCP_PROJECT_ID \}\}/);
+  assert.match(deployJob, /GCP_PROJECT_ID: \$\{\{ vars\.GCP_PROJECT_ID \}\}/);
   assert.doesNotMatch(deployJob, /^\s+environment:/m);
   assert.match(deployJob, /cancel-in-progress: false/);
   assert.match(
@@ -47,8 +54,8 @@ test('automatic production deploy requires successful main CI and an explicit ga
 function service() {
   const values = {
     NODE_ENV: 'production',
-    GOOGLE_CLOUD_PROJECT: 'five-people-ai',
-    LIVE_WEB_ORIGIN: 'https://five-people.live',
+    GOOGLE_CLOUD_PROJECT: 'demo-deployment-project',
+    LIVE_WEB_ORIGIN: 'https://viewer.example.com',
     LIVE_SINGLE_INSTANCE_CONFIRMED: 'true',
     LIVE_AI_PROVIDER: 'gemini',
     STRIPE_TEST_ENABLED: 'false',
@@ -69,7 +76,7 @@ function service() {
         },
         spec: {
           serviceAccountName:
-            'five-people-runtime@five-people-ai.iam.gserviceaccount.com',
+            'five-people-runtime@demo-deployment-project.iam.gserviceaccount.com',
           timeoutSeconds: 3600,
           containers: [
             {
@@ -133,7 +140,9 @@ test('deploy verifies, builds, deploys API and checks it before Hosting', async 
   );
   const health = calls.findIndex((call) => call.command === 'checkApi');
   const hosting = calls.findIndex((call) => call.args.includes('hosting'));
-  assert.equal(calls[health].args[1], 'https://five-people.live');
+  assert.equal(calls[health].args[1], 'https://viewer.example.com');
+  const describe = calls.find(({ args }) => args[1] === 'services');
+  assert.ok(describe.args.includes('--project=demo-deployment-project'));
   assert.ok(cloudBuild > 0 && cloudBuild < cloudRun);
   assert.ok(
     !calls[cloudBuild].args.some((arg) => arg.startsWith('--service-account=')),
@@ -153,7 +162,7 @@ test('deploy verifies, builds, deploys API and checks it before Hosting', async 
   assert.equal(webBuild.options.env.VITE_LIVE_ENV, 'production');
   assert.equal(
     webBuild.options.env.VITE_LIVE_FIREBASE_MEASUREMENT_ID,
-    'G-Q6BDE9Z0CD',
+    'G-TEST1234',
   );
   assert.equal(webBuild.options.env.VITE_LIVE_DEV_PROXY, undefined);
   assert.equal(webBuild.options.env.VITE_PRIVATE, undefined);
@@ -170,6 +179,23 @@ test('deploy verifies, builds, deploys API and checks it before Hosting', async 
   assert.ok(!calls[cloudRun].args.some((arg) => arg.includes('env-vars')));
 });
 
+test('deploy requires an explicit project, HTTPS origin, and dedicated build bucket', async () => {
+  for (const env of [
+    { ...publicEnv, GCP_PROJECT_ID: '' },
+    { ...publicEnv, LIVE_WEB_ORIGIN: 'http://viewer.example.com' },
+    { ...publicEnv, LIVE_WEB_ORIGIN: 'https://viewer.example.com/path' },
+    {
+      ...publicEnv,
+      DEPLOY_USE_DEDICATED_BUILD_ACCOUNT: 'true',
+      GCP_BUILD_LOGS_BUCKET: '',
+    },
+  ]) {
+    const { calls, options } = harness({ env });
+    await assert.rejects(deploy(options));
+    assert.equal(calls.length, 0);
+  }
+});
+
 test('dedicated build identity is explicit and invalid opt-in fails before commands', async () => {
   const dedicated = harness({
     env: { ...publicEnv, DEPLOY_USE_DEDICATED_BUILD_ACCOUNT: 'true' },
@@ -178,14 +204,10 @@ test('dedicated build identity is explicit and invalid opt-in fails before comma
   const build = dedicated.calls.find((call) => call.args[0] === 'builds');
   assert.ok(
     build.args.includes(
-      '--service-account=projects/five-people-ai/serviceAccounts/five-people-build@five-people-ai.iam.gserviceaccount.com',
+      '--service-account=projects/demo-deployment-project/serviceAccounts/five-people-build@demo-deployment-project.iam.gserviceaccount.com',
     ),
   );
-  assert.ok(
-    build.args.includes(
-      '--gcs-log-dir=gs://822223880106-global-cloudbuild-logs',
-    ),
-  );
+  assert.ok(build.args.includes('--gcs-log-dir=gs://demo-deployment-logs'));
   const invalid = harness({
     env: { ...publicEnv, DEPLOY_USE_DEDICATED_BUILD_ACCOUNT: 'false' },
   });
@@ -290,7 +312,7 @@ test('deploy rejects the previous web origin before mutation', async () => {
   const oldService = service();
   const entries = oldService.spec.template.spec.containers[0].env;
   entries.find((entry) => entry.name === 'LIVE_WEB_ORIGIN').value =
-    'https://five-people-ai.web.app';
+    'https://old.example.com';
   const { calls, options } = harness({ service: oldService });
   await assert.rejects(
     deploy(options),

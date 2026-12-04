@@ -49,10 +49,10 @@ test('production uses configured HTTPS API and Firebase project', () => {
 test('production accepts a valid optional Firebase Analytics measurement ID', () => {
   const config = parseLiveConfig({
     ...production,
-    VITE_LIVE_FIREBASE_MEASUREMENT_ID: 'G-Q6BDE9Z0CD',
+    VITE_LIVE_FIREBASE_MEASUREMENT_ID: 'G-TEST1234',
   });
   assert.equal(config.kind, 'production');
-  assert.equal(config.measurementId, 'G-Q6BDE9Z0CD');
+  assert.equal(config.measurementId, 'G-TEST1234');
   assert.throws(() =>
     parseLiveConfig({
       ...production,

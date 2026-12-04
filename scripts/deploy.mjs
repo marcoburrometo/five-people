@@ -4,14 +4,6 @@ import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { publicLegalContact } from './public-legal.mjs';
 
-const project = 'five-people-ai';
-const region = 'europe-west1';
-const serviceName = 'five-people-api';
-const webOrigin = 'https://five-people.live';
-const serviceAccount = `five-people-runtime@${project}.iam.gserviceaccount.com`;
-const buildServiceAccount = `five-people-build@${project}.iam.gserviceaccount.com`;
-const buildLogsBucket = 'gs://822223880106-global-cloudbuild-logs';
-
 function required(env, name) {
   const value = env[name];
   if (!value || value !== value.trim())
@@ -19,7 +11,7 @@ function required(env, name) {
   return value;
 }
 
-function validateService(service) {
+function validateService(service, { project, webOrigin, serviceAccount }) {
   const template = service.spec?.template;
   const container = template?.spec?.containers?.[0];
   const env = new Map(
@@ -131,9 +123,40 @@ export async function deploy({
   checkApi,
   log = console.log,
 }) {
+  const project = required(env, 'GCP_PROJECT_ID');
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project))
+    throw new Error('GCP_PROJECT_ID is invalid');
+  const region = env.GCP_REGION || 'europe-west1';
+  const serviceName = env.GCP_SERVICE_NAME || 'five-people-api';
+  if (!/^[a-z]+-[a-z]+\d$/.test(region))
+    throw new Error('GCP_REGION is invalid');
+  if (!/^[a-z][a-z0-9-]{0,48}$/.test(serviceName))
+    throw new Error('GCP_SERVICE_NAME is invalid');
+  const webOrigin = required(env, 'LIVE_WEB_ORIGIN');
+  let parsedWebOrigin;
+  try {
+    parsedWebOrigin = new URL(webOrigin);
+  } catch {
+    throw new Error('LIVE_WEB_ORIGIN must be an HTTPS origin');
+  }
+  if (
+    parsedWebOrigin.protocol !== 'https:' ||
+    parsedWebOrigin.origin !== webOrigin ||
+    parsedWebOrigin.username ||
+    parsedWebOrigin.password
+  )
+    throw new Error('LIVE_WEB_ORIGIN must be an HTTPS origin');
+  const serviceAccount = `five-people-runtime@${project}.iam.gserviceaccount.com`;
+  const buildServiceAccount = `five-people-build@${project}.iam.gserviceaccount.com`;
   const dedicatedBuild = env.DEPLOY_USE_DEDICATED_BUILD_ACCOUNT;
   if (dedicatedBuild !== undefined && dedicatedBuild !== 'true')
     throw new Error('DEPLOY_USE_DEDICATED_BUILD_ACCOUNT must be true or unset');
+  const buildLogsBucket =
+    dedicatedBuild === 'true'
+      ? required(env, 'GCP_BUILD_LOGS_BUCKET')
+      : undefined;
+  if (buildLogsBucket && !/^gs:\/\/[a-z0-9._-]+$/.test(buildLogsBucket))
+    throw new Error('GCP_BUILD_LOGS_BUCKET is invalid');
   const firebaseProject = required(env, 'NEXT_PUBLIC_FIREBASE_PROJECT_ID');
   if (firebaseProject !== project)
     throw new Error(
@@ -180,7 +203,11 @@ export async function deploy({
     { capture: true },
   );
   const currentService = JSON.parse(description);
-  const apiOrigin = validateService(currentService);
+  const apiOrigin = validateService(currentService, {
+    project,
+    webOrigin,
+    serviceAccount,
+  });
   webEnv.VITE_LIVE_API_ORIGIN = apiOrigin;
 
   log('Running local checks...');
