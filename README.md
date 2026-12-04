@@ -612,6 +612,13 @@ providers (default `4000`, accepted range 250–300000). An invalid value stops
 startup. A shorter tick makes the room livelier but spends the daily Gemini
 budget faster.
 
+`LIVE_IDLE_TICK_MS` sets the interval in milliseconds between ticks while no
+viewer is connected, instead of pausing the room (default `600000`, i.e. 10
+minutes; `0` restores the old pause-until-a-viewer-joins behaviour; otherwise
+1000–86400000). An invalid value stops startup. Idle ticks use the same
+budget, validation and fencing as viewed ticks, and a viewer joining resumes
+the normal `LIVE_TICK_MS` cadence.
+
 To debug `invalid-output` fallbacks, set `LIVE_AI_LOG_INVALID_OUTPUT=1` to
 additionally log the rejected provider output (truncated) to the API console.
 Local debugging only: the rejected output can echo private agent context, so

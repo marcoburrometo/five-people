@@ -1294,6 +1294,70 @@ test(
 );
 
 test(
+  'room runs one iteration per idle interval while no viewer is connected',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST, timeout: 15000 },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { randomUUID } = await import('node:crypto');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-idle-${Date.now()}` },
+      `idle-${randomUUID()}`,
+    );
+    const firestore = getFirestore(app);
+    const repository = new FirestoreSimulationRepository(firestore, {
+      enforceCurrentEpisode: true,
+      requireViewers: true,
+      idleSimulation: true,
+    });
+    let nowMs = Date.parse('2035-05-01T12:00:00.000Z');
+    const clock = { now: () => new Date(nowMs) };
+    const episode = episodeAt(clock.now());
+    let calls = 0;
+    const room = new LiveRoom(
+      repository,
+      clock,
+      {
+        async decide() {
+          calls += 1;
+          return {
+            output: { action: { type: 'WAIT', seconds: 1 } },
+            usage: { inputTokens: 0, outputTokens: 0 },
+          };
+        },
+      },
+      'worker',
+      { requireViewers: true, simulationControls: true, idleTickMs: 600_000 },
+    );
+    try {
+      await room.setViewersPresent(false);
+      await room.tick();
+      nowMs += 599_000;
+      await room.tick();
+      assert.equal(calls, 0);
+      nowMs += 1000;
+      await room.tick();
+      assert.equal(calls, 1);
+      await room.tick();
+      assert.equal(calls, 1);
+      nowMs += 600_000;
+      await room.tick();
+      assert.equal(calls, 2);
+      assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 2);
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
   'paused worker survives restart, preserves the queue and fences old decisions',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST, timeout: 15000 },
   async () => {

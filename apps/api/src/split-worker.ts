@@ -26,7 +26,12 @@ const clock = { now: () => new Date() };
 const settings = createLiveProvider(process.env, fetch, undefined, clock);
 const repository = new FirestoreSimulationRepository(
   initializeFirebaseAdmin(projectId),
-  { enforceCurrentEpisode: true, requireViewers: true, sharedPresence: true },
+  {
+    enforceCurrentEpisode: true,
+    requireViewers: true,
+    sharedPresence: true,
+    idleSimulation: settings.idleTickMs > 0,
+  },
 );
 const room = new LiveRoom(repository, clock, settings.provider, randomUUID(), {
   ...settings,

@@ -56,6 +56,22 @@ function liveTickMs(env: NodeJS.ProcessEnv): number {
   return value;
 }
 
+// Interval between ticks while no viewer is connected; 0 pauses the room.
+function liveIdleTickMs(env: NodeJS.ProcessEnv): number {
+  const raw = env.LIVE_IDLE_TICK_MS?.trim();
+  if (!raw) return 600_000;
+  const value = Number(raw);
+  if (
+    !Number.isSafeInteger(value) ||
+    (value !== 0 && (value < 1000 || value > 86_400_000))
+  ) {
+    throw new Error(
+      'LIVE_IDLE_TICK_MS must be 0 or an integer number of milliseconds between 1000 and 86400000',
+    );
+  }
+  return value;
+}
+
 export function createGeminiBudget(env: NodeJS.ProcessEnv): DailyBudget {
   const positive = (name: string) => {
     const raw = env[name]?.trim();
@@ -203,6 +219,7 @@ export function createLiveProvider(
   budget: DailyBudget;
   timeoutMs: number;
   tickMs: number;
+  idleTickMs: number;
   reflectionProvider?: ReflectionProvider;
   directorProvider: DirectorProvider;
   suggestionAssessor: SuggestionAssessor;
@@ -287,6 +304,7 @@ export function createLiveProvider(
       }),
       timeoutMs: 2000,
       tickMs: liveTickMs(env),
+      idleTickMs: liveIdleTickMs(env),
       directorProvider: createFakeDirector(),
       suggestionAssessor: createFakeSuggestionAssessor(),
       suggestionPlanner: createFakeSuggestionPlanner(),
@@ -370,5 +388,6 @@ export function createLiveProvider(
     }),
     timeoutMs: 30_000,
     tickMs: liveTickMs(env),
+    idleTickMs: liveIdleTickMs(env),
   };
 }

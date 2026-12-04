@@ -313,6 +313,7 @@ export class FirestoreSimulationRepository
   private readonly enforceCurrentEpisode: boolean;
   private readonly requireViewers: boolean;
   private readonly sharedPresence: boolean;
+  private readonly idleSimulation: boolean;
   private readonly singleInstanceId: string | undefined;
   private readonly presenceClock: { now(): Date };
   private claimAttempted = false;
@@ -323,6 +324,7 @@ export class FirestoreSimulationRepository
       enforceCurrentEpisode?: boolean;
       requireViewers?: boolean;
       sharedPresence?: boolean;
+      idleSimulation?: boolean;
       singleInstanceId?: string;
       presenceClock?: { now(): Date };
     },
@@ -331,6 +333,7 @@ export class FirestoreSimulationRepository
     this.enforceCurrentEpisode = options?.enforceCurrentEpisode === true;
     this.requireViewers = options?.requireViewers === true;
     this.sharedPresence = options?.sharedPresence === true;
+    this.idleSimulation = options?.idleSimulation === true;
     this.singleInstanceId = options?.singleInstanceId;
     this.presenceClock = options?.presenceClock ?? { now: () => new Date() };
     if (this.requireViewers && !this.enforceCurrentEpisode)
@@ -396,7 +399,9 @@ export class FirestoreSimulationRepository
         this.hasSharedViewers(state.sharedViewers)
       : state.viewersPresent === true;
     return {
-      running: state.running && (!this.requireViewers || viewersPresent),
+      running:
+        state.running &&
+        (!this.requireViewers || this.idleSimulation || viewersPresent),
       revision: state.revision,
     };
   }
