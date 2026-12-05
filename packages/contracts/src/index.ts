@@ -1007,6 +1007,35 @@ export const PublicReplaySchema = z
     { message: 'Replay requires the initial snapshot of the episode' },
   );
 
+export const PublicEpisodeRecapSchema = z
+  .object({
+    episodeId: z.string().min(1).max(128),
+    summary: z.string().trim().min(1).max(900),
+    highlights: z
+      .array(z.string().trim().min(1).max(200))
+      .min(1)
+      .max(5),
+    generatedAt: z.string().datetime(),
+    throughSequence: z.number().int().nonnegative().safe(),
+  })
+  .strict();
+export type PublicEpisodeRecap = z.infer<typeof PublicEpisodeRecapSchema>;
+
+export const PublicReplayCatalogEntrySchema = z
+  .object({
+    episode: PublicEpisodeSchema,
+    eventCount: z.number().int().nonnegative().safe(),
+    current: z.boolean(),
+  })
+  .strict();
+
+export const PublicReplayCatalogSchema = z
+  .object({
+    replays: z.array(PublicReplayCatalogEntrySchema).max(100),
+  })
+  .strict();
+export type PublicReplayCatalog = z.infer<typeof PublicReplayCatalogSchema>;
+
 export const PublicRoomStatsSchema = z
   .object({
     workerStartedAt: z.string().datetime(),
@@ -1930,6 +1959,9 @@ export type PublicSnapshot = z.infer<typeof PublicSnapshotSchema>;
 export type PrivateSnapshot = z.infer<typeof PrivateSnapshotSchema>;
 export type WorldEvent = z.infer<typeof WorldEventSchema>;
 export type PublicWorldEvent = z.infer<typeof PublicWorldEventSchema>;
+export const PublicReplayEventPageSchema = z
+  .object({ events: z.array(PublicWorldEventSchema).max(1000) })
+  .strict();
 
 export const RootInitialSetupSchema = z
   .object({

@@ -16,7 +16,9 @@ import { createAccountApi } from './account-api.ts';
 import { EventFanout } from './event-fanout.ts';
 import { initializeEventStream } from './event-stream.ts';
 import { createGeminiBudget, createLiveProvider } from './provider.ts';
+import { EpisodeRecaps } from './recaps.ts';
 import { createInitialGrantEligibility } from './registration-grant.ts';
+import { createReplayCatalogApi } from './replay-catalog-api.ts';
 import { LiveRoom } from './room.ts';
 import { createRoomStatsApi } from './room-stats.ts';
 import {
@@ -233,6 +235,18 @@ app.use(
       res.status(503).json({ error: 'Replay unavailable' });
     }
   },
+);
+app.use(
+  '/api/replays',
+  createReplayCatalogApi({
+    room,
+    recaps: new EpisodeRecaps(
+      room,
+      repository,
+      settings.recapProvider,
+      clock,
+    ),
+  }),
 );
 app.use(
   '/api/episode-premise',

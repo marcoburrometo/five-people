@@ -15,6 +15,8 @@ import { createAdminApi } from './admin-api.ts';
 import { EventFanout } from './event-fanout.ts';
 import { initializeEventStream } from './event-stream.ts';
 import type { createLiveProvider } from './provider.ts';
+import { EpisodeRecaps } from './recaps.ts';
+import { createReplayCatalogApi } from './replay-catalog-api.ts';
 import { LiveRoom } from './room.ts';
 import { createRoomStatsApi } from './room-stats.ts';
 import {
@@ -207,6 +209,18 @@ export async function createProductionServer(options: {
         return response.status(503).json({ error: 'Suggestions unavailable' });
       }
     },
+  );
+  app.use(
+    '/api/replays',
+    createReplayCatalogApi({
+      room,
+      recaps: new EpisodeRecaps(
+        room,
+        repository,
+        settings.recapProvider,
+        clock,
+      ),
+    }),
   );
   app.use(
     '/api/episode-premise',

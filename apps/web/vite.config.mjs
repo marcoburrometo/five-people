@@ -66,6 +66,7 @@ export default defineConfig(({ command }) => ({
       input: {
         live: resolve(import.meta.dirname, 'index.html'),
         replay: resolve(import.meta.dirname, 'replay/index.html'),
+        replays: resolve(import.meta.dirname, 'replays/index.html'),
         about: resolve(import.meta.dirname, 'about/index.html'),
         legal: resolve(import.meta.dirname, 'legal/index.html'),
       },

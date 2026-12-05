@@ -222,6 +222,7 @@ export {
 export {
   type DirectorJob,
   EpisodeRestartConflictError,
+  type EpisodeListing,
   type FencedSimulationRepository,
   FirestoreSimulationRepository,
   InterventionQueueError,

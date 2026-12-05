@@ -23,6 +23,7 @@ import {
 } from "@five-people/contracts";
 import {
   type DirectorJob,
+  type EpisodeListing,
   EpisodeRestartConflictError,
   type FirestoreSimulationRepository,
   restoreFromRepository,
@@ -64,6 +65,12 @@ import type { SuggestionPlanner } from "./suggestion-plan.ts";
 
 const DAY_MS = 86_400_000;
 const RESPONSE_BIAS = 0.7;
+
+export class ReplayNotFoundError extends Error {
+  constructor() {
+    super("Replay not found");
+  }
+}
 
 export class UnsafePublicPremiseError extends Error {
   constructor() {
@@ -452,8 +459,8 @@ export class LiveRoom {
     });
   }
 
-  async publicPremise() {
-    const episode = await this.currentEpisode();
+  async publicPremise(episodeId?: string) {
+    const episode = { id: episodeId ?? (await this.currentEpisode()).id };
     const text = await this.repository.publicPremise(episode.id);
     const initial =
       this.scenarioCatalogue && !episode.id.includes("-r-") && !text
@@ -654,16 +661,14 @@ export class LiveRoom {
     return this.repository.readPublicEventsAfter(episodeId, after, limit);
   }
 
-  async replay() {
-    const { episode, snapshot } = await this.snapshot();
-    const initial = await this.repository.loadInitialCheckpoint(episode.id);
-    if (!initial && snapshot.sequence !== 0)
-      throw new Error("Initial checkpoint unavailable");
-    const replaySnapshot = toPublicSnapshot(
-      initial ?? (await this.initialWorld(episode)),
-    );
-    if (initial && episode.id.includes("-r-")) {
-      const prompt = await this.repository.initialRestartSuggestion(episode.id);
+  private async replaySnapshot(
+    episodeId: string,
+    initial: WorldState,
+    stored = true,
+  ) {
+    const replaySnapshot = toPublicSnapshot(initial);
+    if (stored && episodeId.includes("-r-")) {
+      const prompt = await this.repository.initialRestartSuggestion(episodeId);
       const profiles = publicGeneratedProfiles(initial, prompt);
       for (const agent of replaySnapshot.agents) {
         const profile = profiles.get(agent.id);
@@ -671,9 +676,72 @@ export class LiveRoom {
       }
     }
     await this.addReviewedCast(replaySnapshot);
+    return replaySnapshot;
+  }
+
+  private toPublicEpisode(listing: EpisodeListing): PublicEpisode {
+    if (listing.episode) return listing.episode;
+    const { id, startsAt, scenarioId } = listing.legacy ?? {};
+    if (!id || !startsAt || !scenarioId)
+      throw new Error("Episode metadata unavailable");
+    const dayEnd = (Math.floor(Date.parse(startsAt) / DAY_MS) + 1) * DAY_MS;
+    return {
+      id,
+      scenarioId,
+      scenario:
+        scenarioTemplates.find((entry) => entry.id === scenarioId)?.title ??
+        officeScenario.title,
+      startsAt,
+      endsAt: new Date(dayEnd).toISOString(),
+    };
+  }
+
+  async replayCatalog(limit = 30) {
+    const [current, listings] = await Promise.all([
+      this.currentEpisode(),
+      this.repository.listPublicEpisodes(limit),
+    ]);
+    const replays = listings.flatMap((listing) => {
+      const episode = this.toPublicEpisode(listing);
+      const isCurrent = episode.id === current.id;
+      return listing.latestSequence > 0 || isCurrent
+        ? [{ episode, eventCount: listing.latestSequence, current: isCurrent }]
+        : [];
+    });
+    return { replays };
+  }
+
+  async isFinishedEpisode(episodeId: string) {
+    if ((await this.currentEpisode()).id === episodeId) return false;
+    const listing = await this.repository.publicEpisodeListing(episodeId);
+    return listing !== undefined && listing.latestSequence > 0;
+  }
+
+  async replay(episodeId?: string) {
+    const current = await this.currentEpisode();
+    if (episodeId !== undefined && episodeId !== current.id) {
+      const listing = await this.repository.publicEpisodeListing(episodeId);
+      const initial = listing
+        ? await this.repository.loadInitialCheckpoint(episodeId)
+        : undefined;
+      if (!listing || !initial) throw new ReplayNotFoundError();
+      return {
+        episode: this.toPublicEpisode(listing),
+        snapshot: await this.replaySnapshot(episodeId, initial),
+        throughSequence: listing.latestSequence,
+      };
+    }
+    const { episode, snapshot } = await this.snapshot();
+    const initial = await this.repository.loadInitialCheckpoint(episode.id);
+    if (!initial && snapshot.sequence !== 0)
+      throw new Error("Initial checkpoint unavailable");
     return {
       episode,
-      snapshot: replaySnapshot,
+      snapshot: await this.replaySnapshot(
+        episode.id,
+        initial ?? (await this.initialWorld(episode)),
+        initial !== undefined,
+      ),
       throughSequence: snapshot.sequence,
     };
   }
