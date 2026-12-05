@@ -29,7 +29,7 @@ identically in every browser from one ordered public event stream.
 
 - `/` live room (mode: **Experience** leading into Operate below the fold —
   the stage leads; feeds, cast, queue and account controls support it).
-- `/about/` about the show; `/replay/` current-episode replay (mode: Experience; player controls must
+- `/about/` about the show; `/replay/` current-episode replay (`?episode=<id>` for past episodes, listed at `/replays/`) (mode: Experience; player controls must
   be effortless: play, seek by event, speed).
 
 ## Product truth that design must respect

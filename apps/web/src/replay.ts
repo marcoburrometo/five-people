@@ -1,4 +1,7 @@
 import {
+  PublicEpisodeRecapSchema,
+  PublicPremiseSchema,
+  PublicReplayEventPageSchema,
   PublicReplaySchema,
   type PublicSnapshot,
   type PublicWorldEvent,
@@ -17,6 +20,7 @@ import { describePublicEvent, PublicEventCursor } from './history.js';
 import './live-firebase.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { createPremiseView } from './premise.js';
+import { requestedEpisode } from './replay-catalog.js';
 import { ReplayPlayer } from './replay-player.js';
 import { initializeTheme } from './theme.js';
 import './live.css';
@@ -40,6 +44,83 @@ const timeline = element<HTMLInputElement>('#timeline');
 const positionLabel = element<HTMLOutputElement>('#position');
 const speed = element<HTMLSelectElement>('#speed');
 const eventLabel = element<HTMLElement>('#event');
+const headingLabel = element<HTMLElement>('#replay-heading');
+const premiseSection = element<HTMLElement>('#premise-section');
+const recapSection = element<HTMLElement>('#recap-section');
+const recapSummary = element<HTMLElement>('#recap-summary');
+const recapHighlights = element<HTMLElement>('#recap-highlights');
+const requested = requestedEpisode(location.search);
+
+async function loadArchivedEvents(
+  episodeId: string,
+  through: number,
+): Promise<PublicWorldEvent[]> {
+  const cursor = new PublicEventCursor(episodeId);
+  const events: PublicWorldEvent[] = [];
+  while (cursor.sequence < through) {
+    const response = await fetch(
+      apiUrl(
+        `/api/replays/${encodeURIComponent(episodeId)}/events?after=${cursor.sequence}`,
+      ),
+      { cache: 'no-store' },
+    );
+    if (!response.ok) throw new Error(`Replay events HTTP ${response.status}`);
+    const page = PublicReplayEventPageSchema.parse(
+      await response.json(),
+    ).events;
+    if (page.length === 0)
+      throw new Error('Public event history ended before the replay boundary');
+    for (const event of page) {
+      if (event.sequence > through) break;
+      if (cursor.accept(event)) events.push(event);
+    }
+    status.textContent = `Loading public history: ${events.length} of ${through} events`;
+  }
+  return events;
+}
+
+async function showArchivedPremise(episodeId: string) {
+  try {
+    const response = await fetch(
+      apiUrl(`/api/replays/${encodeURIComponent(episodeId)}/premise`),
+      { cache: 'no-store' },
+    );
+    if (!response.ok) throw new Error(`Premise HTTP ${response.status}`);
+    const premise = PublicPremiseSchema.parse(await response.json());
+    if (premise.text) premiseLabel.textContent = premise.text;
+    else premiseSection.hidden = true;
+  } catch (error) {
+    console.error('Initial plot unavailable:', error);
+    premiseLabel.textContent = 'Initial plot unavailable.';
+  }
+}
+
+async function showRecap(episodeId: string) {
+  recapSection.hidden = false;
+  try {
+    const response = await fetch(
+      apiUrl(`/api/replays/${encodeURIComponent(episodeId)}/recap`),
+      { cache: 'no-store' },
+    );
+    if (response.status === 404) {
+      recapSection.hidden = true;
+      return;
+    }
+    if (!response.ok) throw new Error(`Recap HTTP ${response.status}`);
+    const recap = PublicEpisodeRecapSchema.parse(await response.json());
+    recapSummary.textContent = recap.summary;
+    recapHighlights.replaceChildren(
+      ...recap.highlights.map((text) => {
+        const item = document.createElement('li');
+        item.textContent = text;
+        return item;
+      }),
+    );
+  } catch (error) {
+    console.error('Episode recap unavailable:', error);
+    recapSummary.textContent = 'The recap is unavailable right now.';
+  }
+}
 
 function loadEvents(
   episodeId: string,
@@ -99,16 +180,30 @@ function loadEvents(
 }
 
 async function main() {
-  const response = await fetch(apiUrl('/api/replay'), { cache: 'no-store' });
+  const response = await fetch(
+    apiUrl(
+      requested
+        ? `/api/replays/${encodeURIComponent(requested)}`
+        : '/api/replay',
+    ),
+    { cache: 'no-store' },
+  );
   if (!response.ok) throw new Error(`Replay HTTP ${response.status}`);
   const { episode, snapshot, throughSequence } = PublicReplaySchema.parse(
     await response.json(),
   );
   episodeLabel.textContent = `${episode.scenario} · ${episode.id} · captured through event ${throughSequence}`;
-  void createPremiseView(premiseLabel, () => episode.id).refresh();
+  if (requested) {
+    headingLabel.textContent = `Replay ${episode.scenario}`;
+    void showArchivedPremise(episode.id);
+  } else {
+    void createPremiseView(premiseLabel, () => episode.id).refresh();
+  }
   room.style.aspectRatio = `${snapshot.map.width * ROOM_TILE_SIZE + SCENE_HORIZONTAL_PADDING} / ${snapshot.map.height * ROOM_TILE_SIZE + SCENE_VERTICAL_PADDING}`;
   const [events, sceneModule] = await Promise.all([
-    loadEvents(episode.id, throughSequence),
+    requested
+      ? loadArchivedEvents(episode.id, throughSequence)
+      : loadEvents(episode.id, throughSequence),
     import('@five-people/game-engine/scene'),
   ]);
   const names = new Map(snapshot.agents.map((agent) => [agent.id, agent.name]));
@@ -166,6 +261,7 @@ async function main() {
       speed.disabled = true;
     },
   );
+  if (requested) void showRecap(episode.id);
   timeline.max = String(events.length);
   play.disabled = events.length === 0;
   timeline.disabled = events.length === 0;

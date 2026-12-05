@@ -23,6 +23,11 @@ import {
   type OfficeSetupProvider,
 } from './office-setup.ts';
 import {
+  createEpisodeRecapProvider,
+  createTemplateRecapProvider,
+  type RecapProvider,
+} from './recaps.ts';
+import {
   createPublicReflectionProvider,
   type ReflectionProvider,
 } from './reflections.ts';
@@ -221,6 +226,7 @@ export function createLiveProvider(
   tickMs: number;
   idleTickMs: number;
   reflectionProvider?: ReflectionProvider;
+  recapProvider: RecapProvider;
   directorProvider: DirectorProvider;
   suggestionAssessor: SuggestionAssessor;
   officeSetupProvider: OfficeSetupProvider;
@@ -305,6 +311,7 @@ export function createLiveProvider(
       timeoutMs: 2000,
       tickMs: liveTickMs(env),
       idleTickMs: liveIdleTickMs(env),
+      recapProvider: createTemplateRecapProvider(),
       directorProvider: createFakeDirector(),
       suggestionAssessor: createFakeSuggestionAssessor(),
       suggestionPlanner: createFakeSuggestionPlanner(),
@@ -379,6 +386,13 @@ export function createLiveProvider(
       timeoutMs: 30_000,
     }),
     budget,
+    recapProvider: createEpisodeRecapProvider({
+      request: reflectionClient.request,
+      budget,
+      clock,
+      timeoutMs: 30_000,
+      apiKey,
+    }),
     reflectionProvider: createPublicReflectionProvider({
       request: reflectionClient.request,
       budget,

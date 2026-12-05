@@ -1,6 +1,8 @@
 import {
   type AgentPrivateState,
   AgentPrivateStateSchema,
+  type PublicEpisodeRecap,
+  PublicEpisodeRecapSchema,
   PublicEpisodeSchema,
   PublicPremiseTextSchema,
   type PublicSnapshot,
@@ -305,6 +307,13 @@ export function initializeFirebaseAdminAuth(
 ): Auth {
   return getAuth(initializeFirebaseAdminApp(projectId));
 }
+
+export type EpisodeListing = {
+  latestSequence: number;
+  episode?: PublicEpisode;
+  // Episodes created before public metadata was stored.
+  legacy?: { id: string; startsAt: string; scenarioId: string };
+};
 
 export class FirestoreSimulationRepository
   implements FencedSimulationRepository
@@ -656,6 +665,91 @@ export class FirestoreSimulationRepository
     if (restart.episodeId !== episodeId)
       throw new Error('Restart record does not match episode');
     return restart.setupFallback === true;
+  }
+
+  async listPublicEpisodes(limit: number): Promise<EpisodeListing[]> {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+      throw new TypeError('Limit must be an integer between 1 and 100');
+    const snapshot = await this.firestore
+      .collection('episodes')
+      .orderBy('updatedAt', 'desc')
+      .limit(limit)
+      .get();
+    const listings: EpisodeListing[] = [];
+    for (const document of snapshot.docs) {
+      const listing = await this.episodeListing(document);
+      if (listing) listings.push(listing);
+    }
+    return listings;
+  }
+
+  async publicEpisodeListing(
+    episodeId: string,
+  ): Promise<EpisodeListing | undefined> {
+    return this.episodeListing(await this.episodeRef(episodeId).get());
+  }
+
+  private async episodeListing(document: {
+    id: string;
+    exists: boolean;
+    data(): Record<string, unknown> | undefined;
+  }): Promise<EpisodeListing | undefined> {
+    const data = document.data();
+    if (!document.exists || !data) return undefined;
+    const id = decodeURIComponent(document.id);
+    const latestSequence = data.latestSequence;
+    if (
+      typeof latestSequence !== 'number' ||
+      !Number.isSafeInteger(latestSequence) ||
+      latestSequence < 0
+    )
+      return undefined;
+    const stored = data.publicEpisode ?? data.dailyEpisode;
+    if (stored !== undefined) {
+      const episode = PublicEpisodeSchema.parse(stored);
+      return episode.id === id ? { episode, latestSequence } : undefined;
+    }
+    const initial = await this.loadInitialCheckpoint(id);
+    if (!initial) return undefined;
+    return {
+      latestSequence,
+      legacy: {
+        id,
+        startsAt: initial.updatedAt,
+        scenarioId: initial.scenarioState?.scenarioId ?? 'the-open-office',
+      },
+    };
+  }
+
+  async loadEpisodeRecap(
+    episodeId: string,
+  ): Promise<PublicEpisodeRecap | undefined> {
+    const snapshot = await this.episodeRef(episodeId)
+      .collection('publicMetadata')
+      .doc('recap')
+      .get();
+    if (!snapshot.exists) return undefined;
+    const recap = PublicEpisodeRecapSchema.parse(snapshot.data());
+    if (recap.episodeId !== episodeId)
+      throw new TypeError('Recap belongs to a different episode');
+    return recap;
+  }
+
+  // First writer wins so concurrent instances converge on one stored recap.
+  async saveEpisodeRecap(
+    recapValue: PublicEpisodeRecap,
+  ): Promise<PublicEpisodeRecap> {
+    const recap = PublicEpisodeRecapSchema.parse(recapValue);
+    const ref = this.episodeRef(recap.episodeId)
+      .collection('publicMetadata')
+      .doc('recap');
+    return this.firestore.runTransaction(async (transaction) => {
+      const existing = await transaction.get(ref);
+      if (existing.exists)
+        return PublicEpisodeRecapSchema.parse(existing.data());
+      transaction.create(ref, recap);
+      return recap;
+    });
   }
 
   async publicPremise(episodeId: string): Promise<string | null> {
@@ -1057,6 +1151,7 @@ export class FirestoreSimulationRepository
         });
       }
       transaction.create(episodeRef, {
+        publicEpisode: episode,
         latestSequence: state.sequence,
         checkpointSequence: state.sequence,
         state,

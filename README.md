@@ -76,6 +76,10 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   pause, event seeking and playback speed controls. It captures the current
   episode through the latest committed public event when opened; reload for a
   newer view. Playback uses event order rather than original wall-clock gaps.
+  The [replay catalog](/replays/) lists recent episodes; each finished episode
+  can be replayed from the start and shows an AI-written recap generated once
+  from its public events. See
+  [ADR 0044](docs/adr/0044-replay-catalog-and-recaps.md).
 - Anonymous visitors can watch and see the local suggestion queue.
 - Eligible new credit accounts receive two free credits on their first
   authenticated account read. Email addresses with `+` before `@` are not

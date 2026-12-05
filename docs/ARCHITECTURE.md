@@ -57,6 +57,9 @@ The dedicated current-episode replay projects the initial checkpoint to public
 state and reads the existing public event stream up to a fixed cursor. Seeking
 reconstructs the scene from that checkpoint; it never exposes private state or
 calls a model. See [ADR 0022](adr/0022-current-episode-replay.md).
+The replay catalog extends this to finished episodes and adds a once-generated,
+stored AI recap built from public events only. See
+[ADR 0044](adr/0044-replay-catalog-and-recaps.md).
 
 A local live-room API runs a fenced worker and a cursor-based WebSocket
 gateway against a dedicated Firestore emulator. UTC-day episodes select one

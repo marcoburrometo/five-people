@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Five People - All replays</title>
+    <script src="/theme-bootstrap.js"></script>
+  </head>
+  <body class="live-view">
+    <main class="live-page replay-page">
+      <header class="live-header">
+        <div class="brand">
+          <a class="brand-mark" href="/" aria-label="Five People home">5<span>●</span></a>
+          <div>
+            <h1>Five People</h1>
+            <p>An unfolding story</p>
+          </div>
+        </div>
+        <nav aria-label="Site navigation">
+          <a href="/">Live room</a>
+          <a href="/#story">The story</a>
+          <a href="/replay/">Replay</a>
+          <a href="/replays/" aria-current="page">All replays</a>
+          <a href="/about/">About</a>
+          <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" hidden>Dark theme <span id="theme-state" aria-hidden="true">Off</span></button>
+        </nav>
+      </header>
+      <section class="replay-intro" aria-labelledby="replays-heading">
+        <div>
+          <h2 id="replays-heading">Replay catalog</h2>
+          <p class="replay-description">Watch any episode again from its first event. Finished episodes include an AI-written recap.</p>
+        </div>
+        <div class="live-meta">
+          <p id="status" role="status">Loading replays...</p>
+        </div>
+      </section>
+      <ul id="replay-list" class="replay-catalog" aria-label="Episode replays"></ul>
+    </main>
+    <script type="module" src="/src/replays.ts"></script>
+  </body>
+</html>

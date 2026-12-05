@@ -21,6 +21,7 @@
           <a href="/">Live room</a>
           <a href="/#story">The story</a>
           <a href="/replay/" aria-current="page">Replay</a>
+          <a href="/replays/">All replays</a>
           <a href="/about/">About</a>
           <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" hidden>Dark theme <span id="theme-state" aria-hidden="true">Off</span></button>
         </nav>
@@ -40,9 +41,15 @@
           <div id="room"></div>
         </div>
         <p class="room-inspection-hint">Hover or tap an object to identify it.</p>
-        <section class="episode-premise" aria-labelledby="replay-premise-heading">
+        <section id="premise-section" class="episode-premise" aria-labelledby="replay-premise-heading">
           <h3 id="replay-premise-heading">Initial plot</h3>
           <p id="episode-premise">Loading the initial plot...</p>
+        </section>
+        <section id="recap-section" class="episode-premise replay-recap" aria-labelledby="replay-recap-heading" hidden>
+          <h3 id="replay-recap-heading">Episode recap</h3>
+          <p id="recap-summary">Writing the recap...</p>
+          <ul id="recap-highlights"></ul>
+          <p id="recap-note" class="replay-note">Recaps are written by AI from the episode's public events.</p>
         </section>
       </div>
       <section id="replay-controls" class="replay-controls" aria-label="Replay controls" tabindex="-1">
