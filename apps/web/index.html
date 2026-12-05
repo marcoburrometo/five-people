@@ -34,7 +34,7 @@
         <div class="live-toolbar">
           <div class="show-actions">
             <button id="suggestions-open" class="participate-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Make a suggestion <span aria-hidden="true">↗</span></button>
-            <p id="signup-offer" class="signup-offer" hidden>New here? Get <strong>2 free credits</strong> when you create an account. Use them toward a story suggestion. Emails with + before @ are not eligible. <a href="#account-heading">Create an account</a></p>
+            <p id="signup-offer" class="signup-offer" hidden>Create a free account to get <strong>2 credits</strong> toward a story suggestion. The characters decide how it unfolds. Emails with + before @ are not eligible. <a id="signup-offer-link" href="#account-heading">Join in</a></p>
             <div id="wallet-shortcut" class="wallet-shortcut" hidden>
               <p aria-live="polite" aria-atomic="true"><strong id="wallet-shortcut-count">—</strong> <span id="wallet-shortcut-label">credits available</span></p>
               <button id="wallet-add" class="primary" type="button" aria-haspopup="dialog" aria-controls="wallet-drawer" disabled>Add credits</button>
@@ -186,7 +186,9 @@
           <button id="suggestions-close" type="button" autofocus>Close</button>
         </div>
         <p class="suggestions-intro">Suggest a small event for the room. If approved, it joins the public queue; the characters decide how to respond.</p>
-        <p id="suggestions-account-prompt">New here? Create an account and get 2 free credits to use toward suggestions. Emails with + before @ are not eligible. <a id="suggestions-account-link" href="#account-heading">Create an account or sign in</a>.</p>
+        <p id="suggestions-account-prompt" class="suggestions-account-prompt">Help shape what happens next. Create a free account and get 2 credits toward a story suggestion; the characters choose how to respond. Emails with + before @ are not eligible.</p>
+        <a id="suggestions-account-link" class="suggestion-account-action" href="#account-heading">Create account · Get 2 free credits</a>
+        <p id="suggestions-signin-prompt" class="suggestions-signin-prompt">Already have an account? <a id="suggestions-signin-link" href="#account-heading">Sign in</a></p>
         <section id="root-suggestion" hidden aria-label="Administrator story suggestion">
           <form id="root-form" tabindex="-1">
             <label for="root-text">Your story suggestion</label>
@@ -296,7 +298,7 @@
           <p class="section-number">03 / PARTICIPATE</p>
           <h2 id="account-heading" tabindex="-1">Spectator account</h2>
           <div id="account-guest">
-            <p>Create an account and get 2 free credits for suggestions. Emails with + before @ are not eligible.</p>
+            <p>Create a free account to get 2 credits toward story suggestions. Characters decide how they respond. Emails with + before @ are not eligible.</p>
             <form id="account-form">
               <label>
                 Email
@@ -312,10 +314,10 @@
                   required
                 />
               </label>
-              <button type="submit" name="action" value="sign-in" class="primary">
+              <button id="account-sign-in" type="submit" name="action" value="sign-in" class="primary">
                 Sign in
               </button>
-              <button type="submit" name="action" value="register">
+              <button id="account-register" type="submit" name="action" value="register">
                 Create account
               </button>
             </form>
