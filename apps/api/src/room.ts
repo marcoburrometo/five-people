@@ -2,8 +2,8 @@ import {
   DailyBudget,
   decideAgentAction,
   validateAgentAction,
-} from '@five-people/agent-engine';
-import type { DecisionProvider } from '@five-people/ai-provider';
+} from "@five-people/agent-engine";
+import type { DecisionProvider } from "@five-people/ai-provider";
 import {
   OfficeSetupSchema,
   type PublicEpisode,
@@ -20,14 +20,14 @@ import {
   toPublicWorldEvent,
   type WorldEvent,
   type WorldState,
-} from '@five-people/contracts';
+} from "@five-people/contracts";
 import {
   type DirectorJob,
   EpisodeRestartConflictError,
   type FirestoreSimulationRepository,
   restoreFromRepository,
   type WorkerLease,
-} from '@five-people/database';
+} from "@five-people/database";
 import {
   createOfficeWorld,
   createScenarioWorld,
@@ -35,7 +35,7 @@ import {
   restartRoomLayout,
   scenarioTemplates,
   selectScenario,
-} from '@five-people/scenarios';
+} from "@five-people/scenarios";
 import {
   applyRootIntervention,
   applySceneChanges,
@@ -44,36 +44,36 @@ import {
   type RandomSource,
   reduceWorld,
   replayWorldEvents,
-} from '@five-people/world-engine';
-import type { CastProfileProvider } from './cast-profiles.ts';
-import { diagnosticSerializedOutputShape } from './diagnostic-output.ts';
-import type { LiveDiagnostics } from './diagnostics.ts';
-import type { DirectorProvider } from './director.ts';
-import type { OfficeSetupProvider } from './office-setup.ts';
-import { containsCredential, type ReflectionProvider } from './reflections.ts';
-import type { RootDiagnostics } from './root-diagnostics.ts';
-import type { SuggestionAssessor } from './suggestion-assessment.ts';
+} from "@five-people/world-engine";
+import type { CastProfileProvider } from "./cast-profiles.ts";
+import { diagnosticSerializedOutputShape } from "./diagnostic-output.ts";
+import type { LiveDiagnostics } from "./diagnostics.ts";
+import type { DirectorProvider } from "./director.ts";
+import type { OfficeSetupProvider } from "./office-setup.ts";
+import { containsCredential, type ReflectionProvider } from "./reflections.ts";
+import type { RootDiagnostics } from "./root-diagnostics.ts";
+import type { SuggestionAssessor } from "./suggestion-assessment.ts";
 import {
   applySuggestionStep,
   hasAmbiguousAnimalRemoval,
   normalizeSuggestionPlan,
   preflightSuggestionPlan,
-} from './suggestion-execution.ts';
-import type { SuggestionModerator } from './suggestion-moderation.ts';
-import type { SuggestionPlanner } from './suggestion-plan.ts';
+} from "./suggestion-execution.ts";
+import type { SuggestionModerator } from "./suggestion-moderation.ts";
+import type { SuggestionPlanner } from "./suggestion-plan.ts";
 
 const DAY_MS = 86_400_000;
 const RESPONSE_BIAS = 0.7;
 
 export class UnsafePublicPremiseError extends Error {
   constructor() {
-    super('Public premise contains private content or credentials');
+    super("Public premise contains private content or credentials");
   }
 }
 
 export function episodeAt(date: Date) {
   const time = date.getTime();
-  if (!Number.isFinite(time)) throw new TypeError('Invalid episode time');
+  if (!Number.isFinite(time)) throw new TypeError("Invalid episode time");
   const start = Math.floor(time / DAY_MS) * DAY_MS;
   const day = new Date(start).toISOString().slice(0, 10);
   return {
@@ -102,7 +102,7 @@ export class LiveRoom {
   private readonly timeoutMs: number;
   private readonly leaseMs: number;
   private readonly diagnostics: LiveDiagnostics | undefined;
-  private readonly providerKind: 'fake' | 'gemini';
+  private readonly providerKind: "fake" | "gemini";
   private readonly rootInterventions: boolean;
   private readonly rootDiagnostics: RootDiagnostics | undefined;
   private readonly reflectionProvider: ReflectionProvider | undefined;
@@ -137,7 +137,7 @@ export class LiveRoom {
     options?: {
       budget: DailyBudget;
       timeoutMs: number;
-      kind?: 'fake' | 'gemini';
+      kind?: "fake" | "gemini";
       diagnostics?: LiveDiagnostics;
       rootInterventions?: boolean;
       rootDiagnostics?: RootDiagnostics;
@@ -173,7 +173,7 @@ export class LiveRoom {
     this.timeoutMs = options?.timeoutMs ?? 2000;
     this.leaseMs = Math.max(15_000, this.timeoutMs + 10_000);
     this.diagnostics = options?.diagnostics;
-    this.providerKind = options?.kind ?? 'fake';
+    this.providerKind = options?.kind ?? "fake";
     this.rootInterventions = options?.rootInterventions === true;
     this.rootDiagnostics = options?.rootDiagnostics;
     this.reflectionProvider = options?.reflectionProvider;
@@ -183,10 +183,10 @@ export class LiveRoom {
     this.requireViewers = options?.requireViewers === true;
     this.sharedPresence = options?.sharedPresence === true;
     if (this.sharedPresence && !this.requireViewers)
-      throw new TypeError('Shared presence requires viewer gating');
+      throw new TypeError("Shared presence requires viewer gating");
     this.idleTickMs = options?.idleTickMs ?? 0;
     if (!Number.isSafeInteger(this.idleTickMs) || this.idleTickMs < 0)
-      throw new TypeError('idleTickMs must be a non-negative integer');
+      throw new TypeError("idleTickMs must be a non-negative integer");
     this.lastProgressAt = clock.now().getTime();
     this.directorProvider = options?.directorProvider;
     this.suggestionAssessor = options?.suggestionAssessor;
@@ -208,7 +208,7 @@ export class LiveRoom {
     if (!this.scenarioCatalogue)
       return createOfficeWorld(episode.id, episode.startsAt);
     const initial = await this.repository.loadInitialCheckpoint(episode.id);
-    if (!initial) throw new Error('Initial checkpoint unavailable');
+    if (!initial) throw new Error("Initial checkpoint unavailable");
     return initial;
   }
 
@@ -234,7 +234,7 @@ export class LiveRoom {
       createKeyedRandom(`daily-scenario-v1:${day.id}`),
     );
     const scenario = scenarioTemplates.find((entry) => entry.id === scenarioId);
-    if (!scenario) throw new Error('Daily scenario template unavailable');
+    if (!scenario) throw new Error("Daily scenario template unavailable");
     let setup: ReturnType<typeof OfficeSetupSchema.parse> | undefined;
     if (this.officeSetupProvider) {
       try {
@@ -244,8 +244,8 @@ export class LiveRoom {
             day.id,
             (inputTokens, outputTokens) =>
               this.rootDiagnostics?.record({
-                kind: 'provider-usage',
-                purpose: 'office-setup',
+                kind: "provider-usage",
+                purpose: "office-setup",
                 provider: this.providerKind,
                 inputTokens,
                 outputTokens,
@@ -258,12 +258,12 @@ export class LiveRoom {
         );
       } catch {
         console.error(
-          'Daily setup generation failed; using the authored scenario setup.',
+          "Daily setup generation failed; using the authored scenario setup.",
         );
       }
     } else {
       console.error(
-        'Daily setup generation unavailable; using the authored scenario setup.',
+        "Daily setup generation unavailable; using the authored scenario setup.",
       );
     }
     const episode = { ...day, scenarioId, scenario: scenario.title };
@@ -279,6 +279,27 @@ export class LiveRoom {
       !setup,
     );
     this.initializedDailyEpisodeId = day.id;
+    if (setup) await this.autoPublishDailySetup(day.id, setup.premise);
+  }
+
+  // Midnight episodes are published without admin review; failures leave the
+  // manual review flow available.
+  private async autoPublishDailySetup(episodeId: string, premise: string) {
+    try {
+      await this.publishPremise({
+        expectedEpisodeId: episodeId,
+        text: premise,
+      });
+    } catch {
+      console.error("Daily plot auto-publish skipped; admin review required.");
+    }
+    if (!this.castProfileProvider) return;
+    try {
+      const { profiles } = await this.draftCast(episodeId);
+      await this.publishCast({ expectedEpisodeId: episodeId, profiles });
+    } catch {
+      console.error("Daily cast auto-publish skipped; admin review required.");
+    }
   }
 
   async restartEpisode(
@@ -286,7 +307,7 @@ export class LiveRoom {
     value: unknown,
     audit?: { id: string; actorId: string; at: string },
   ) {
-    if (!this.episodeRestarts) throw new Error('Episode restart unavailable');
+    if (!this.episodeRestarts) throw new Error("Episode restart unavailable");
     const request = RootEpisodeRestartRequestSchema.parse(value);
     let setup: ReturnType<typeof OfficeSetupSchema.parse> | undefined;
     let setupFallback: true | undefined;
@@ -303,8 +324,8 @@ export class LiveRoom {
             request.idempotencyKey,
             (inputTokens, outputTokens) =>
               this.rootDiagnostics?.record({
-                kind: 'provider-usage',
-                purpose: 'office-setup',
+                kind: "provider-usage",
+                purpose: "office-setup",
                 provider: this.providerKind,
                 inputTokens,
                 outputTokens,
@@ -317,13 +338,13 @@ export class LiveRoom {
         );
       } catch {
         console.error(
-          'Episode setup generation failed; using the authored setup.',
+          "Episode setup generation failed; using the authored setup.",
         );
         setupFallback = true;
       }
     } else if (this.scenarioCatalogue || request.scenarioId) {
       console.error(
-        'Episode setup generation unavailable; using the authored setup.',
+        "Episode setup generation unavailable; using the authored setup.",
       );
       setupFallback = true;
     }
@@ -334,14 +355,14 @@ export class LiveRoom {
     );
     const roomLayout = restartRoomLayout(
       `${day.id}-r-${request.idempotencyKey}`,
-      setup?.roomTheme ?? 'office',
+      setup?.roomTheme ?? "office",
       previous?.map.id,
     );
     const scenario = request.scenarioId
       ? scenarioTemplates.find((entry) => entry.id === request.scenarioId)
       : undefined;
     if (request.scenarioId && !scenario)
-      throw new Error('Scenario template unavailable');
+      throw new Error("Scenario template unavailable");
     const episode = {
       ...day,
       id: `${day.id}-r-${request.idempotencyKey}`,
@@ -369,7 +390,7 @@ export class LiveRoom {
             eventId: `restart-${request.idempotencyKey}`,
             sequence: 1,
             occurredAt: episode.startsAt,
-            type: 'root.intervention' as const,
+            type: "root.intervention" as const,
             payload: { text: request.text, memoryVersion: 1 as const },
           };
     const state = event ? applyRootIntervention(initial, event) : initial;
@@ -387,7 +408,7 @@ export class LiveRoom {
   }
 
   async existingEpisodeRestart(userId: string, value: unknown) {
-    if (!this.episodeRestarts) throw new Error('Episode restart unavailable');
+    if (!this.episodeRestarts) throw new Error("Episode restart unavailable");
     return this.repository.existingEpisodeRestart(userId, value);
   }
 
@@ -408,9 +429,9 @@ export class LiveRoom {
         ? this.repository.initialSetupFallback(episode.id)
         : Promise.resolve(undefined),
     ]);
-    if (!initial) throw new Error('Initial checkpoint unavailable');
+    if (!initial) throw new Error("Initial checkpoint unavailable");
     if ((await this.currentEpisode()).id !== episode.id)
-      throw new Error('Episode changed while reading initial setup');
+      throw new Error("Episode changed while reading initial setup");
     return RootInitialSetupSchema.parse({
       episode,
       suggestion,
@@ -435,21 +456,21 @@ export class LiveRoom {
     const episode = await this.currentEpisode();
     const text = await this.repository.publicPremise(episode.id);
     const initial =
-      this.scenarioCatalogue && !episode.id.includes('-r-') && !text
+      this.scenarioCatalogue && !episode.id.includes("-r-") && !text
         ? await this.repository.loadInitialCheckpoint(episode.id)
         : undefined;
     if (
       this.scenarioCatalogue &&
-      !episode.id.includes('-r-') &&
+      !episode.id.includes("-r-") &&
       !text &&
       !initial
     )
-      throw new Error('Episode is being prepared');
+      throw new Error("Episode is being prepared");
     return PublicPremiseSchema.parse({
       episodeId: episode.id,
       text:
         text ??
-        (episode.id.includes('-r-') ||
+        (episode.id.includes("-r-") ||
         (this.scenarioCatalogue &&
           initial?.agents.some((agent) => agent.private.setup))
           ? null
@@ -466,7 +487,7 @@ export class LiveRoom {
       this.repository.loadInitialCheckpoint(episode.id),
       this.repository.initialRestartSuggestion(episode.id),
     ]);
-    if (!initial) throw new Error('Initial checkpoint unavailable');
+    if (!initial) throw new Error("Initial checkpoint unavailable");
     const privateContent = [
       ...(suggestion ? [suggestion] : []),
       ...initial.agents.flatMap(({ private: state }) => [
@@ -475,8 +496,8 @@ export class LiveRoom {
         ...state.memories.map((memory) => memory.content),
         ...(state.backgroundInfluence ? [state.backgroundInfluence.past] : []),
       ]),
-    ].map((text) => text.normalize('NFKC').toLowerCase().trim());
-    const candidate = request.text.normalize('NFKC').toLowerCase();
+    ].map((text) => text.normalize("NFKC").toLowerCase().trim());
+    const candidate = request.text.normalize("NFKC").toLowerCase();
     if (
       containsCredential(request.text) ||
       privateContent.some((text) => text && candidate.includes(text))
@@ -504,7 +525,7 @@ export class LiveRoom {
 
   async draftCast(expectedEpisodeId: string) {
     if (!this.castProfileProvider)
-      throw new Error('Cast profile generation unavailable');
+      throw new Error("Cast profile generation unavailable");
     const { episode, snapshot } = await this.snapshot();
     if (episode.id !== expectedEpisodeId)
       throw new EpisodeRestartConflictError();
@@ -529,7 +550,7 @@ export class LiveRoom {
       this.repository.loadInitialCheckpoint(episode.id),
       this.repository.initialRestartSuggestion(episode.id),
     ]);
-    if (!initial) throw new Error('Initial checkpoint unavailable');
+    if (!initial) throw new Error("Initial checkpoint unavailable");
     const ids = new Set(initial.agents.map(({ id }) => id));
     if (request.profiles.some(({ agentId }) => !ids.has(agentId)))
       throw new UnsafePublicPremiseError();
@@ -541,7 +562,7 @@ export class LiveRoom {
         ...state.memories.map((memory) => memory.content),
         ...(state.backgroundInfluence ? [state.backgroundInfluence.past] : []),
       ]),
-    ].map((text) => text.normalize('NFKC').toLowerCase().trim());
+    ].map((text) => text.normalize("NFKC").toLowerCase().trim());
     for (const profile of request.profiles) {
       for (const text of [
         profile.role,
@@ -549,7 +570,7 @@ export class LiveRoom {
         profile.history,
         ...(profile.publicGoal ? [profile.publicGoal] : []),
       ]) {
-        const candidate = text.normalize('NFKC').toLowerCase();
+        const candidate = text.normalize("NFKC").toLowerCase();
         if (
           containsCredential(text) ||
           privateContent.some((value) => value && candidate.includes(value))
@@ -594,20 +615,20 @@ export class LiveRoom {
     let snapshot = await this.repository.loadLatestPublicSnapshot(episode.id);
     if (this.scenarioCatalogue && !snapshot) {
       const initial = await this.repository.loadInitialCheckpoint(episode.id);
-      if (!initial) throw new Error('Episode is being prepared');
+      if (!initial) throw new Error("Episode is being prepared");
       snapshot = toPublicSnapshot(initial);
     }
     if (this.scenarioCatalogue) {
       const current = await this.currentEpisode();
       if (current.id !== episode.id)
-        throw new Error('Episode changed while loading');
+        throw new Error("Episode changed while loading");
       episode = current;
     }
     const publicSnapshot =
       snapshot ??
       toPublicSnapshot(createOfficeWorld(episode.id, episode.startsAt));
     if (
-      episode.id.includes('-r-') &&
+      episode.id.includes("-r-") &&
       publicSnapshot.agents.some((agent) => !agent.narrative && !agent.profile)
     ) {
       const initial = await this.repository.loadInitialCheckpoint(episode.id);
@@ -637,11 +658,11 @@ export class LiveRoom {
     const { episode, snapshot } = await this.snapshot();
     const initial = await this.repository.loadInitialCheckpoint(episode.id);
     if (!initial && snapshot.sequence !== 0)
-      throw new Error('Initial checkpoint unavailable');
+      throw new Error("Initial checkpoint unavailable");
     const replaySnapshot = toPublicSnapshot(
       initial ?? (await this.initialWorld(episode)),
     );
-    if (initial && episode.id.includes('-r-')) {
+    if (initial && episode.id.includes("-r-")) {
       const prompt = await this.repository.initialRestartSuggestion(episode.id);
       const profiles = publicGeneratedProfiles(initial, prompt);
       for (const agent of replaySnapshot.agents) {
@@ -659,7 +680,7 @@ export class LiveRoom {
 
   async simulationControl() {
     if (!this.simulationControls)
-      throw new Error('Simulation control unavailable');
+      throw new Error("Simulation control unavailable");
     const state = await this.repository.simulationControl();
     return {
       ...state,
@@ -672,7 +693,7 @@ export class LiveRoom {
   }
 
   async setViewersPresent(present: boolean) {
-    if (!this.requireViewers) throw new Error('Viewer gating unavailable');
+    if (!this.requireViewers) throw new Error("Viewer gating unavailable");
     if (this.viewersPresent !== present) {
       this.viewersPresent = present;
       this.viewersRevision += 1;
@@ -706,7 +727,7 @@ export class LiveRoom {
 
   async setSimulationRunning(running: boolean) {
     if (!this.simulationControls)
-      throw new Error('Simulation control unavailable');
+      throw new Error("Simulation control unavailable");
     return this.exclusive(async () => {
       const state = await this.repository.setSimulationRunning(running);
       if (!state.running) this.lease = undefined;
@@ -742,7 +763,7 @@ export class LiveRoom {
 
   private pickAgent(
     world: WorldState,
-  ): WorldState['agents'][number] | undefined {
+  ): WorldState["agents"][number] | undefined {
     const agents = world.agents;
     if (agents.length === 0) return undefined;
     if (!this.random) {
@@ -760,7 +781,7 @@ export class LiveRoom {
       agent.private.memories.some(
         (memory) =>
           memory.sourceSequence === world.sequence &&
-          memory.provenance === 'reported-speech' &&
+          memory.provenance === "reported-speech" &&
           memory.content.startsWith(`{"agentId":${JSON.stringify(agent.id)},`),
       ),
     );
@@ -771,7 +792,7 @@ export class LiveRoom {
             agent.private.memories.some(
               (memory) =>
                 memory.sourceSequence === world.sequence &&
-                memory.provenance === 'reported-speech',
+                memory.provenance === "reported-speech",
             ),
         )
       : [];
@@ -881,7 +902,7 @@ export class LiveRoom {
             eventId: `root-${intervention.sequence}`,
             sequence: world.sequence + 1,
             occurredAt: current.toISOString(),
-            type: 'root.intervention' as const,
+            type: "root.intervention" as const,
             payload: { text: intervention.text, memoryVersion: 1 as const },
           };
           const state = applyRootIntervention(world, event);
@@ -895,7 +916,7 @@ export class LiveRoom {
             intervention,
           );
           this.rootDiagnostics?.record({
-            kind: 'intervention-committed',
+            kind: "intervention-committed",
             queueSequence: intervention.sequence,
             episodeId: episode.id,
             worldSequence: event.sequence,
@@ -906,7 +927,7 @@ export class LiveRoom {
         if (this.rootInterventions && this.suggestionPlanner) {
           const planned = await this.repository.nextDirectorJob(
             episode.id,
-            'plan',
+            "plan",
             now.getTime(),
           );
           if (planned?.plan) {
@@ -916,7 +937,7 @@ export class LiveRoom {
                 planned,
                 lease.fencingToken,
                 now.getTime(),
-                planned.plan.nextStep === 0 ? 'reset-plan' : 'impossible',
+                planned.plan.nextStep === 0 ? "reset-plan" : "impossible",
               );
               return;
             }
@@ -929,7 +950,7 @@ export class LiveRoom {
                 planned,
                 lease.fencingToken,
                 now.getTime(),
-                'impossible',
+                "impossible",
               );
               return;
             }
@@ -940,7 +961,7 @@ export class LiveRoom {
               `suggestion-${planned.sequence}-${planned.plan.nextStep}-${world.sequence + 1}`,
             );
             if (!applied.ok)
-              throw new Error('Preflighted suggestion step failed');
+              throw new Error("Preflighted suggestion step failed");
             await this.repository.commitEvent(
               applied.event,
               applied.state,
@@ -966,7 +987,7 @@ export class LiveRoom {
           }
           const awaitingPlan = await this.repository.nextDirectorJob(
             episode.id,
-            'planning',
+            "planning",
             now.getTime(),
           );
           if (awaitingPlan?.durable) return;
@@ -1017,7 +1038,7 @@ export class LiveRoom {
       )
         return;
       let reflection: Awaited<ReturnType<ReflectionProvider>>;
-      if (this.reflectionProvider && decision.action.type !== 'WHISPER') {
+      if (this.reflectionProvider && decision.action.type !== "WHISPER") {
         const candidate = reduceWorld(
           world,
           { agentId: selectedId, action: decision.action },
@@ -1036,7 +1057,7 @@ export class LiveRoom {
             (agent) => agent.id === selectedId,
           );
           if (!actor?.dynamics)
-            throw new Error('Decision dynamics are missing');
+            throw new Error("Decision dynamics are missing");
           reflection = await this.reflectionProvider(
             recent.filter((event) => event.sequence <= world.sequence),
             {
@@ -1047,8 +1068,8 @@ export class LiveRoom {
             },
             (inputTokens, outputTokens) =>
               this.rootDiagnostics?.record({
-                kind: 'provider-usage',
-                purpose: 'reflection',
+                kind: "provider-usage",
+                purpose: "reflection",
                 episodeId: episode.id,
                 worldSequence: world.sequence,
                 agentId: selectedId,
@@ -1100,7 +1121,7 @@ export class LiveRoom {
             JSON.stringify(current.environment)
         )
           reflection = undefined;
-        if (decision.reason === 'accepted') {
+        if (decision.reason === "accepted") {
           const canSignalSpontaneously =
             world.sequence - this.lastSpontaneousSceneSequence >= 50;
           let sceneSignal: true | undefined;
@@ -1118,12 +1139,12 @@ export class LiveRoom {
             decision.action,
             now,
           );
-          if (decision.reason === 'accepted' && sceneSignal)
+          if (decision.reason === "accepted" && sceneSignal)
             decision.sceneSignal = sceneSignal;
-          if (decision.reason !== 'accepted') reflection = undefined;
+          if (decision.reason !== "accepted") reflection = undefined;
         }
         this.rootDiagnostics?.record({
-          kind: 'decision-finished',
+          kind: "decision-finished",
           episodeId: episode.id,
           worldSequence: current.sequence,
           agentId: selectedId,
@@ -1139,7 +1160,7 @@ export class LiveRoom {
             : {}),
           actionType: decision.action.type,
         });
-        if (decision.reason !== 'accepted') {
+        if (decision.reason !== "accepted") {
           if (this.diagnostics)
             this.diagnostics.fallback(
               decision.reason,
@@ -1156,7 +1177,7 @@ export class LiveRoom {
           true,
           true,
         );
-        if (!result.ok) throw new Error('Unable to apply agent decision');
+        if (!result.ok) throw new Error("Unable to apply agent decision");
         const { event, state } = result;
         if (reflection) {
           const update = event.payload.characterUpdates?.find(
@@ -1164,7 +1185,7 @@ export class LiveRoom {
           );
           const actor = state.agents.find((agent) => agent.id === selectedId);
           if (!update || !actor?.dynamics)
-            throw new Error('Decision dynamics are missing');
+            throw new Error("Decision dynamics are missing");
           const moods = {
             calm: { valence: 0, arousal: 20 },
             alert: { valence: 0, arousal: 55 },
@@ -1194,18 +1215,18 @@ export class LiveRoom {
           {},
           this.clock.now().getTime(),
           undefined,
-          decision.sceneSignal && event.payload.action.type === 'SPEAK'
+          decision.sceneSignal && event.payload.action.type === "SPEAK"
             ? { signal: event.payload.action.text }
             : undefined,
         );
         this.rootDiagnostics?.record({
-          kind: 'action-committed',
+          kind: "action-committed",
           episodeId: episode.id,
           worldSequence: event.sequence,
           agentId: event.payload.agentId,
           actionType: event.payload.action.type,
         });
-        if (decision.reason === 'accepted') {
+        if (decision.reason === "accepted") {
           this.diagnostics?.accepted(
             this.providerKind,
             episode.id,
@@ -1226,7 +1247,7 @@ export class LiveRoom {
         );
       });
     } catch (error) {
-      this.rootDiagnostics?.record({ kind: 'worker-error' });
+      this.rootDiagnostics?.record({ kind: "worker-error" });
       throw error;
     } finally {
       if (agentId) this.inFlight.delete(agentId);
@@ -1254,10 +1275,10 @@ export class LiveRoom {
         this.running.delete(task);
         this.directorInFlight = false;
         this.rootDiagnostics?.record({
-          kind: 'director-finished',
-          reason: 'provider-error',
+          kind: "director-finished",
+          reason: "provider-error",
         });
-        console.error('Director processing failed.');
+        console.error("Director processing failed.");
       },
     );
   }
@@ -1282,7 +1303,7 @@ export class LiveRoom {
       if (episode.id !== this.episodeId) return;
       const job = await this.repository.nextDirectorJob(
         episode.id,
-        'planning',
+        "planning",
         now.getTime(),
       );
       if (
@@ -1330,12 +1351,12 @@ export class LiveRoom {
           prepared.job,
           prepared.fencingToken,
           now.getTime(),
-          'provider-error',
+          "provider-error",
         );
         this.rootDiagnostics?.record({
-          kind: 'director-finished',
-          reason: 'provider-error',
-          detail: 'Suggestion planner unavailable; retrying',
+          kind: "director-finished",
+          reason: "provider-error",
+          detail: "Suggestion planner unavailable; retrying",
         });
       });
       return;
@@ -1346,8 +1367,8 @@ export class LiveRoom {
       prepared.snapshot,
       (inputTokens, outputTokens) => {
         this.rootDiagnostics?.record({
-          kind: 'provider-usage',
-          purpose: 'director',
+          kind: "provider-usage",
+          purpose: "director",
           provider: this.providerKind,
           episodeId: prepared.episode.id,
           worldSequence: prepared.snapshot.sequence,
@@ -1360,19 +1381,19 @@ export class LiveRoom {
       },
     );
     const assessment =
-      (result.outcome === 'change' ||
-        result.outcome === 'change-multiple' ||
-        result.outcome === 'change-and-social') &&
+      (result.outcome === "change" ||
+        result.outcome === "change-multiple" ||
+        result.outcome === "change-and-social") &&
       prepared.job.durable
         ? await this.suggestionAssessor?.(
             prepared.job,
             prepared.snapshot,
-            result.outcome === 'change'
-              ? { type: 'scene', change: result.change }
+            result.outcome === "change"
+              ? { type: "scene", change: result.change }
               : {
-                  type: 'scenes',
+                  type: "scenes",
                   changes: result.changes,
-                  social: result.outcome === 'change-and-social',
+                  social: result.outcome === "change-and-social",
                 },
             (inputTokens, outputTokens) =>
               this.recordAssessmentUsage(inputTokens, outputTokens),
@@ -1400,45 +1421,45 @@ export class LiveRoom {
         return;
       }
       this.lease = lease;
-      if (result.outcome === 'social') {
+      if (result.outcome === "social") {
         await this.repository.finishDirectorJob(
           prepared.episode.id,
           prepared.job,
           lease.fencingToken,
           now.getTime(),
-          'none',
+          "none",
         );
         return;
       }
       let outcome:
-        | 'none'
-        | 'unsupported'
-        | 'budget'
-        | 'timeout'
-        | 'provider-error'
-        | 'invalid-output'
-        | 'invalid-usage'
-        | 'invalid-action';
+        | "none"
+        | "unsupported"
+        | "budget"
+        | "timeout"
+        | "provider-error"
+        | "invalid-output"
+        | "invalid-usage"
+        | "invalid-action";
       if (
-        result.outcome === 'change' ||
-        result.outcome === 'change-multiple' ||
-        result.outcome === 'change-and-social'
+        result.outcome === "change" ||
+        result.outcome === "change-multiple" ||
+        result.outcome === "change-and-social"
       ) {
-        if (prepared.job.durable && assessment !== 'related') {
+        if (prepared.job.durable && assessment !== "related") {
           await this.repository.finishDirectorJob(
             prepared.episode.id,
             prepared.job,
             lease.fencingToken,
             now.getTime(),
-            assessment === 'unrelated' ? 'unrelated' : 'provider-error',
+            assessment === "unrelated" ? "unrelated" : "provider-error",
           );
           this.rootDiagnostics?.record({
-            kind: 'director-finished',
-            reason: 'provider-error',
+            kind: "director-finished",
+            reason: "provider-error",
             detail:
-              assessment === 'unrelated'
-                ? 'Suggestion response was not relevant; retrying'
-                : 'Suggestion assessment unavailable; retrying',
+              assessment === "unrelated"
+                ? "Suggestion response was not relevant; retrying"
+                : "Suggestion assessment unavailable; retrying",
           });
           return;
         }
@@ -1460,21 +1481,21 @@ export class LiveRoom {
               objects: prepared.snapshot.objects,
             })
           )
-            throw new Error('Director context changed');
+            throw new Error("Director context changed");
           const proposed =
-            result.outcome === 'change' ? [result.change] : result.changes;
+            result.outcome === "change" ? [result.change] : result.changes;
           const objectIds = new Map<string, string>();
           const changes = proposed.map((change, index) => {
-            if (change.type === 'add-object') {
+            if (change.type === "add-object") {
               if (objectIds.has(change.object.id))
-                throw new Error('Director plan has duplicate object IDs');
+                throw new Error("Director plan has duplicate object IDs");
               const id = prepared.job.durable
-                ? `context-suggestion-${prepared.job.sequence}${index ? `-${index + 1}` : ''}`
-                : `context-object-${prepared.job.sequence}${index ? `-${index + 1}` : ''}`;
+                ? `context-suggestion-${prepared.job.sequence}${index ? `-${index + 1}` : ""}`
+                : `context-object-${prepared.job.sequence}${index ? `-${index + 1}` : ""}`;
               objectIds.set(change.object.id, id);
               return { ...change, object: { ...change.object, id } };
             }
-            return change.type === 'remove-object'
+            return change.type === "remove-object"
               ? {
                   ...change,
                   objectId: objectIds.get(change.objectId) ?? change.objectId,
@@ -1491,7 +1512,7 @@ export class LiveRoom {
           );
         } catch {
           if (viewerRevision !== this.viewersRevision) return;
-          outcome = 'invalid-action';
+          outcome = "invalid-action";
           if (prepared.job.durable) {
             await this.repository.finishDirectorJob(
               prepared.episode.id,
@@ -1501,9 +1522,9 @@ export class LiveRoom {
               outcome,
             );
             this.rootDiagnostics?.record({
-              kind: 'director-finished',
+              kind: "director-finished",
               reason: outcome,
-              detail: 'Suggestion will be retried',
+              detail: "Suggestion will be retried",
             });
             return;
           }
@@ -1515,7 +1536,7 @@ export class LiveRoom {
             outcome,
           );
           this.rootDiagnostics?.record({
-            kind: 'director-finished',
+            kind: "director-finished",
             reason: outcome,
           });
           return;
@@ -1531,22 +1552,22 @@ export class LiveRoom {
           undefined,
           {
             job: prepared.job,
-            ...(result.outcome === 'change-and-social'
+            ...(result.outcome === "change-and-social"
               ? { compoundSocial: true }
               : {}),
           },
         );
         this.rootDiagnostics?.record({
-          kind: 'director-finished',
-          reason: 'accepted',
+          kind: "director-finished",
+          reason: "accepted",
           episodeId: prepared.episode.id,
           worldSequence: changed.event.sequence,
         });
         return;
       }
-      outcome = result.outcome === 'error' ? result.reason : result.outcome;
+      outcome = result.outcome === "error" ? result.reason : result.outcome;
       if (viewerRevision !== this.viewersRevision) return;
-      if (prepared.job.durable && result.outcome === 'error') {
+      if (prepared.job.durable && result.outcome === "error") {
         await this.repository.finishDirectorJob(
           prepared.episode.id,
           prepared.job,
@@ -1555,9 +1576,9 @@ export class LiveRoom {
           result.reason,
         );
         this.rootDiagnostics?.record({
-          kind: 'director-finished',
+          kind: "director-finished",
           reason: result.reason,
-          detail: 'Suggestion will be retried',
+          detail: "Suggestion will be retried",
         });
         return;
       }
@@ -1569,9 +1590,9 @@ export class LiveRoom {
         outcome,
       );
       this.rootDiagnostics?.record({
-        kind: 'director-finished',
-        reason: outcome === 'none' ? 'unsupported' : outcome,
-        ...(outcome === 'none' ? { detail: 'No world change proposed' } : {}),
+        kind: "director-finished",
+        reason: outcome === "none" ? "unsupported" : outcome,
+        ...(outcome === "none" ? { detail: "No world change proposed" } : {}),
       });
     });
   }
@@ -1597,19 +1618,19 @@ export class LiveRoom {
           1,
         );
         if (!event || event.eventId !== previous.eventId)
-          throw new Error('Previous suggestion consequence is unavailable');
+          throw new Error("Previous suggestion consequence is unavailable");
         previousEvents.push(event);
       }
     }
     let result = previousUnavailable
-      ? { outcome: 'impossible' as const }
+      ? { outcome: "impossible" as const }
       : await this.suggestionPlanner(
           prepared.job,
           prepared.snapshot,
           (inputTokens, outputTokens) =>
             this.rootDiagnostics?.record({
-              kind: 'provider-usage',
-              purpose: 'director',
+              kind: "provider-usage",
+              purpose: "director",
               provider: this.providerKind,
               episodeId: prepared.episode.id,
               worldSequence: prepared.world.sequence,
@@ -1622,58 +1643,58 @@ export class LiveRoom {
           previousEvents,
           ({ detail, outputShape }) =>
             this.rootDiagnostics?.record({
-              kind: 'director-finished',
-              reason: 'invalid-output',
+              kind: "director-finished",
+              reason: "invalid-output",
               queueSequence: prepared.job.sequence,
               detail,
               outputShape,
             }),
         );
     let steps: ReturnType<typeof normalizeSuggestionPlan> | undefined;
-    if (result.outcome === 'plan') {
+    if (result.outcome === "plan") {
       const parsed = SuggestionPlanStepSchema.array()
         .min(1)
         .max(8)
         .safeParse(result.steps);
       if (!parsed.success)
         result = {
-          outcome: 'error',
-          reason: 'invalid-output',
-          stage: 'proposal',
+          outcome: "error",
+          reason: "invalid-output",
+          stage: "proposal",
         };
     }
     if (
-      result.outcome === 'plan' &&
+      result.outcome === "plan" &&
       hasAmbiguousAnimalRemoval(
         result.steps,
         prepared.snapshot,
         prepared.job.text,
       )
     )
-      result = { outcome: 'unsupported' };
-    if (result.outcome === 'plan') {
+      result = { outcome: "unsupported" };
+    if (result.outcome === "plan") {
       try {
         steps = normalizeSuggestionPlan(result.steps, prepared.job.sequence);
       } catch {
-        console.error('Suggestion plan normalization failed.');
+        console.error("Suggestion plan normalization failed.");
         result = {
-          outcome: 'error',
-          reason: 'invalid-output',
-          stage: 'normalization',
+          outcome: "error",
+          reason: "invalid-output",
+          stage: "normalization",
         };
       }
     }
-    if (result.outcome === 'plan' && steps) {
+    if (result.outcome === "plan" && steps) {
       const dialogue = steps.flatMap((step) =>
-        step.type === 'action' &&
-        (step.command.action.type === 'SPEAK' ||
-          step.command.action.type === 'WHISPER')
+        step.type === "action" &&
+        (step.command.action.type === "SPEAK" ||
+          step.command.action.type === "WHISPER")
           ? [step.command.action.text]
           : [],
       );
       for (const text of dialogue) {
         const normalized = (value: string) =>
-          value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+          value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
         if (
           containsCredential(text) ||
           normalized(text).includes(normalized(prepared.job.text)) ||
@@ -1685,38 +1706,38 @@ export class LiveRoom {
             ),
           )
         ) {
-          result = { outcome: 'unsupported' };
+          result = { outcome: "unsupported" };
           break;
         }
         if (!this.planSpeechModerator) {
-          result = { outcome: 'error', reason: 'provider-error' };
+          result = { outcome: "error", reason: "provider-error" };
           break;
         }
         try {
           if (!(await this.planSpeechModerator(text))) {
-            result = { outcome: 'unsupported' };
+            result = { outcome: "unsupported" };
             break;
           }
         } catch {
-          result = { outcome: 'error', reason: 'provider-error' };
+          result = { outcome: "error", reason: "provider-error" };
           break;
         }
       }
     }
-    if (result.outcome === 'plan' && steps) {
+    if (result.outcome === "plan" && steps) {
       const checked = preflightSuggestionPlan(
         prepared.world,
         steps,
         this.clock.now(),
       );
       if (!checked.ok) {
-        result = { outcome: 'impossible' };
+        result = { outcome: "impossible" };
       } else {
         const assessment = await this.suggestionAssessor?.(
           prepared.job,
           prepared.snapshot,
           {
-            type: 'plan',
+            type: "plan",
             steps: result.steps,
             events: checked.events.map(toPublicWorldEvent),
             previousEvents,
@@ -1725,10 +1746,10 @@ export class LiveRoom {
           (inputTokens, outputTokens) =>
             this.recordAssessmentUsage(inputTokens, outputTokens),
         );
-        if (assessment !== 'related')
+        if (assessment !== "related")
           result = {
-            outcome: 'error',
-            reason: assessment === 'unrelated' ? 'unrelated' : 'provider-error',
+            outcome: "error",
+            reason: assessment === "unrelated" ? "unrelated" : "provider-error",
           };
       }
     }
@@ -1757,13 +1778,13 @@ export class LiveRoom {
         replayWorldEvents,
       );
       if (current.sequence !== prepared.world.sequence) return;
-      if (result.outcome === 'plan' && steps) {
+      if (result.outcome === "plan" && steps) {
         await this.repository.finishDirectorJob(
           prepared.episode.id,
           prepared.job,
           lease.fencingToken,
           now.getTime(),
-          'plan',
+          "plan",
           undefined,
           {
             plan: { episodeId: prepared.episode.id, steps, nextStep: 0 },
@@ -1776,18 +1797,18 @@ export class LiveRoom {
           prepared.job,
           lease.fencingToken,
           now.getTime(),
-          result.outcome === 'error' ? result.reason : result.outcome,
+          result.outcome === "error" ? result.reason : result.outcome,
         );
         this.rootDiagnostics?.record({
-          kind: 'director-finished',
+          kind: "director-finished",
           reason:
-            result.outcome === 'error' && result.reason !== 'unrelated'
+            result.outcome === "error" && result.reason !== "unrelated"
               ? result.reason
-              : 'unsupported',
+              : "unsupported",
           detail:
-            result.outcome === 'impossible'
-              ? 'Suggestion cannot be completed'
-              : result.outcome === 'error' && result.stage
+            result.outcome === "impossible"
+              ? "Suggestion cannot be completed"
+              : result.outcome === "error" && result.stage
                 ? `Suggestion planner ${result.stage} failed`
                 : undefined,
         });
@@ -1797,8 +1818,8 @@ export class LiveRoom {
 
   private recordAssessmentUsage(inputTokens: number, outputTokens: number) {
     this.rootDiagnostics?.record({
-      kind: 'provider-usage',
-      purpose: 'suggestion-assessment',
+      kind: "provider-usage",
+      purpose: "suggestion-assessment",
       provider: this.providerKind,
       inputTokens,
       outputTokens,
