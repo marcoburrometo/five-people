@@ -1344,11 +1344,41 @@ test(
       nowMs += 1000;
       await room.tick();
       assert.equal(calls, 1);
+      const leaseRef = firestore
+        .collection('episodes')
+        .doc(episode.id)
+        .collection('leases')
+        .doc('simulation');
+      const firstLease = (await leaseRef.get()).data();
       await room.tick();
       assert.equal(calls, 1);
       nowMs += 600_000;
       await room.tick();
       assert.equal(calls, 2);
+      const secondLease = (await leaseRef.get()).data();
+      assert.ok(secondLease.fencingToken > firstLease.fencingToken);
+      assert.equal(
+        await repository.renewWorkerLease(
+          episode.id,
+          'worker',
+          firstLease.fencingToken,
+          15_000,
+          nowMs,
+        ),
+        undefined,
+      );
+      assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 2);
+      nowMs += 600_000;
+      const otherLease = await repository.acquireWorkerLease(
+        episode.id,
+        'other-worker',
+        15_000,
+        nowMs,
+      );
+      assert.ok(otherLease);
+      await room.tick();
+      assert.equal(calls, 2);
+      assert.equal((await leaseRef.get()).data().workerId, 'other-worker');
       assert.equal((await repository.readEventsAfter(episode.id, 0)).length, 2);
     } finally {
       await room.stop();

@@ -912,6 +912,8 @@ export class LiveRoom {
           this.episodeId = episode.id;
           this.nextAgent = 0;
         }
+        if (this.lease && this.lease.expiresAt <= now.getTime())
+          this.lease = undefined;
         this.lease = this.lease
           ? await this.repository.renewWorkerLease(
               episode.id,
