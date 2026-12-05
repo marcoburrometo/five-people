@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1080, height=1920">
+  <script src="assets/js/gsap.min.js"></script>
+  <style>
+    @font-face { font-family: Space; src: url("assets/fonts/space-grotesk.woff2"); font-weight: 700; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #f3f0e7; color: #242135; }
+    #film { position: relative; width: 1080px; height: 1920px; overflow: hidden; font-family: Space, sans-serif; }
+    .scene { position: absolute; inset: 0; background: #f3f0e7; }
+    .header { position: absolute; top: 300px; left: 120px; right: 150px; display: flex; justify-content: space-between; align-items: center; font: 700 28px Space, sans-serif; letter-spacing: 3px; }
+    .mark { display: flex; gap: 14px; align-items: center; }
+    .logo { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: #242135; color: #fffdf7; font-size: 32px; letter-spacing: 0; }
+    .live { color: #a72f25; font-size: 28px; }
+    .live::before { content: ""; display: inline-block; width: 13px; height: 13px; margin-right: 10px; border-radius: 50%; background: #a72f25; }
+    .headline { position: absolute; top: 390px; left: 120px; right: 120px; margin: 0; font-size: 105px; line-height: 1.04; letter-spacing: -5px; }
+    .headline.small { font-size: 79px; line-height: 1.08; letter-spacing: -3px; }
+    .sub { position: absolute; top: 635px; left: 120px; margin: 0; font: 28px/1.35 system-ui, sans-serif; color: #403b4f; }
+    .room-card { position: absolute; top: 710px; left: 120px; width: 840px; padding: 28px; background: #fffdf7; border: 2px solid #c9c3b5; box-shadow: 14px 14px 0 #e6e2f2; }
+    .room-top { display: flex; justify-content: space-between; align-items: center; height: 48px; margin-bottom: 20px; font-size: 28px; }
+    .room-top span { font: 700 28px system-ui, sans-serif; color: #a72f25; }
+    .room { display: block; width: 780px; height: 370px; background: #b19d7f; image-rendering: pixelated; }
+    .room-foot { display: flex; justify-content: space-between; padding-top: 21px; font: 28px system-ui, sans-serif; }
+    .chip { display: inline-block; background: #242135; color: #fffdf7; padding: 13px 22px; font: 700 28px Space, sans-serif; }
+    .lower { position: absolute; top: 1240px; left: 120px; right: 120px; font: 28px/1.4 system-ui, sans-serif; }
+    .panel { position: absolute; top: 720px; left: 120px; width: 840px; padding: 50px; border: 2px solid #c9c3b5; background: #fffdf7; box-shadow: 14px 14px 0 #e6e2f2; }
+    .eyebrow { margin: 0 0 32px; font: 700 28px Space, sans-serif; letter-spacing: 2px; color: #555066; }
+    .label { font: 700 29px Space, sans-serif; }
+    .input { margin: 20px 0 28px; padding: 28px; border: 2px solid #aaa4bd; font: 34px/1.35 system-ui, sans-serif; }
+    .button { display: inline-block; background: #242135; color: #fffdf7; padding: 22px 30px; font: 700 28px Space, sans-serif; }
+    .status { margin: 34px 0 0; font: 28px/1.4 system-ui, sans-serif; color: #22623f; }
+    .feed { background: #e6e2f2; }
+    .feed .line { border-top: 2px solid #c5bfd3; padding: 25px 0; font: 28px/1.4 system-ui, sans-serif; }
+    .feed .line strong { font-family: Space, sans-serif; }
+    .outro { background: #242135; color: #f3f0e7; }
+    .outro .header { color: #f3f0e7; }
+    .outro .logo { background: #f3f0e7; color: #242135; }
+    .outro .headline { top: 525px; font-size: 112px; }
+    .outro .lower { top: 1160px; font: 700 34px Space, sans-serif; }
+    .outro .dot { color: #ff8877; }
+  </style>
+</head>
+<body>
+<div id="film" data-composition-id="main" data-start="0" data-duration="20" data-width="1080" data-height="1920">
+  <section id="s1" class="clip scene" data-start="0" data-duration="3.5" data-track-index="0">
+    <div class="header"><div class="mark"><span class="logo">5</span> FIVE PEOPLE</div><span class="live">LIVE</span></div>
+    <h1 class="headline">Five lives.<br>One room.</h1>
+    <p class="sub">A shared world, in real time.</p>
+    <div class="room-card">
+      <div class="room-top">Inside the room <span>● LIVE</span></div>
+      <svg class="room" viewBox="0 0 410 315" xmlns="http://www.w3.org/2000/svg" aria-label="Illustrated pixel-art room with five fictional characters">
+        <defs>
+          <pattern id="tiles" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#c6ad88"/><path d="M0 0H32V32H0Z" fill="none" stroke="#ad9374" stroke-width="1"/></pattern>
+          <g id="person"><rect x="-7" y="-15" width="14" height="29" fill="#242135"/><rect x="-6" y="-14" width="12" height="5" fill="#544136"/><rect x="-5" y="-9" width="10" height="8" fill="#e0b28a"/><rect x="-6" y="-1" width="12" height="10" fill="currentColor"/><rect x="-5" y="9" width="4" height="5" fill="#374b5c"/><rect x="1" y="9" width="4" height="5" fill="#374b5c"/></g>
+        </defs>
+        <rect width="410" height="315" fill="#544b47"/><rect x="10" y="10" width="390" height="295" fill="url(#tiles)"/>
+        <rect x="28" y="28" width="100" height="65" fill="#695363"/><rect x="33" y="33" width="90" height="55" fill="#8e6274"/><rect x="38" y="38" width="27" height="20" fill="#f0e3c9"/>
+        <rect x="275" y="31" width="95" height="47" fill="#483e37"/><rect x="279" y="27" width="87" height="37" fill="#a77951"/><rect x="290" y="64" width="8" height="21" fill="#6a4d39"/><rect x="347" y="64" width="8" height="21" fill="#6a4d39"/>
+        <rect x="163" y="125" width="84" height="48" fill="#493c38"/><rect x="166" y="121" width="78" height="36" fill="#b4875e"/><rect x="196" y="128" width="12" height="12" fill="#f0e3c9"/>
+        <rect x="45" y="230" width="24" height="16" fill="#a5654d"/><rect x="48" y="206" width="17" height="26" fill="#5a9666"/><rect x="38" y="213" width="15" height="14" fill="#5a9666"/><rect x="60" y="209" width="15" height="14" fill="#5a9666"/>
+        <use href="#person" x="125" y="130" color="#69969a"/><use href="#person" x="195" y="84" color="#c47d68"/><use href="#person" x="274" y="155" color="#7a81a9"/><use href="#person" x="182" y="218" color="#a88a53"/><use href="#person" x="327" y="225" color="#739572"/>
+        <rect x="105" y="98" width="50" height="20" fill="#fffdf7"/><rect x="116" y="105" width="27" height="3" fill="#514b57"/>
+      </svg>
+      <div class="room-foot"><span>Five fictional characters</span><span>↗ Watch</span></div>
+    </div>
+  </section>
+  <section id="s2" class="clip scene" data-start="3.5" data-duration="4" data-track-index="0">
+    <div class="header"><div class="mark"><span class="logo">5</span> FIVE PEOPLE</div><span class="live">LIVE</span></div>
+    <h2 class="headline small">An AI reality<br>show.</h2><p class="sub">A new story every 24 hours.</p>
+    <div class="room-card">
+      <div class="room-top">Inside the room <span>● LIVE</span></div>
+      <svg class="room" viewBox="0 0 410 315" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="tiles2" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#c6ad88"/><path d="M0 0H32V32H0Z" fill="none" stroke="#ad9374" stroke-width="1"/></pattern><g id="person2"><rect x="-7" y="-15" width="14" height="29" fill="#242135"/><rect x="-6" y="-14" width="12" height="5" fill="#544136"/><rect x="-5" y="-9" width="10" height="8" fill="#e0b28a"/><rect x="-6" y="-1" width="12" height="10" fill="currentColor"/><rect x="-5" y="9" width="4" height="5" fill="#374b5c"/><rect x="1" y="9" width="4" height="5" fill="#374b5c"/></g></defs><rect width="410" height="315" fill="#544b47"/><rect x="10" y="10" width="390" height="295" fill="url(#tiles2)"/><rect x="28" y="28" width="100" height="65" fill="#8e6274"/><rect x="35" y="35" width="30" height="20" fill="#f0e3c9"/><rect x="275" y="30" width="95" height="40" fill="#a77951"/><rect x="163" y="125" width="84" height="40" fill="#b4875e"/><rect x="48" y="211" width="24" height="31" fill="#5a9666"/><use id="walker" href="#person2" x="136" y="142" color="#69969a"/><use href="#person2" x="195" y="84" color="#c47d68"/><use href="#person2" x="265" y="155" color="#7a81a9"/><use href="#person2" x="182" y="218" color="#a88a53"/><use href="#person2" x="327" y="225" color="#739572"/><rect x="106" y="100" width="69" height="25" fill="#fffdf7"/><rect x="116" y="109" width="45" height="3" fill="#514b57"/></svg>
+      <div class="room-foot"><span>Watch the story unfold</span><span>↗</span></div>
+    </div>
+  </section>
+  <section id="s3" class="clip scene" data-start="7.5" data-duration="4.5" data-track-index="0">
+    <div class="header"><div class="mark"><span class="logo">5</span> FIVE PEOPLE</div><span class="live">LIVE</span></div>
+    <h2 class="headline small">What would<br>you suggest?</h2>
+    <div class="panel"><p class="eyebrow">PARTICIPATE / SUGGESTIONS</p><p class="label">Your story suggestion</p><div class="input">A surprise parcel arrives.</div><div class="button">Submit suggestion ↗</div><p class="status">✓ Fictional example · joins the queue if approved</p></div>
+  </section>
+  <section id="s4" class="clip scene" data-start="12" data-duration="4" data-track-index="0">
+    <div class="header"><div class="mark"><span class="logo">5</span> FIVE PEOPLE</div><span class="live">LIVE</span></div>
+    <h2 class="headline small">Characters decide<br>what happens next.</h2>
+    <div class="panel feed"><p class="eyebrow">THE STORY / SO FAR</p><p class="label">What happened</p><div class="line"><strong>Mia</strong> notices a parcel.</div><div class="line"><strong>Leo</strong> calls everyone over.</div><div class="chip">↺ Watch from the beginning</div></div>
+  </section>
+  <section id="s5" class="clip scene outro" data-start="16" data-duration="4" data-track-index="0">
+    <div class="header"><div class="mark"><span class="logo">5</span> FIVE PEOPLE</div></div>
+    <h2 class="headline">Five lives<span class="dot">.</span><br>One room<span class="dot">.</span><br>Endless<br>possibilities<span class="dot">.</span></h2>
+    <p class="lower">five-people.live ↗</p>
+  </section>
+  <audio id="music" class="clip" data-start="0" data-duration="20" data-track-index="1" data-volume="0.35" src="assets/music/happy-beats-business-moves-vol-10-by-ende-dot-app.mp3"></audio>
+  <audio id="click" class="clip" data-start="8.22" data-duration="0.10" data-track-index="2" data-volume="0.22" src="assets/sfx/click_001.ogg"></audio>
+  <audio id="drop" class="clip" data-start="16" data-duration="0.11" data-track-index="2" data-volume="0.20" src="assets/sfx/drop_001.ogg"></audio>
+</div>
+<script>
+  window.__timelines = window.__timelines || {};
+  const tl = gsap.timeline({ paused: true });
+  ["#s1", "#s2", "#s3", "#s4", "#s5"].forEach((id, i) => {
+    const start = [0, 3.5, 7.5, 12, 16][i];
+    tl.fromTo(id + " .headline", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4, ease: "power3.out" }, start);
+    if (i < 4) tl.fromTo(id + " .room-card, " + id + " .panel", { y: 35, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, start + 0.15);
+  });
+  tl.to("#walker", { x: 25, duration: 1.6, ease: "sine.inOut" }, 4.5);
+  window.__timelines.main = tl;
+</script>
+</body>
+</html>

@@ -43,6 +43,13 @@ export function socialInteractionRange(interaction: SocialInteraction): number {
     : 1;
 }
 
+export const PlannerUnsupportedReasonSchema = z.enum([
+  'ambiguous',
+  'unsupported-consequence',
+  'unsafe',
+  'other',
+]);
+
 export const RootDiagnosticSchema = z
   .object({
     at: z.string().datetime(),
@@ -60,6 +67,7 @@ export const RootDiagnosticSchema = z
       'director-finished',
     ]),
     queueSequence: z.number().int().positive().optional(),
+    directorSequence: z.number().int().positive().optional(),
     queueError: z
       .enum(['conflict', 'discarded', 'full', 'unavailable'])
       .optional(),
@@ -93,6 +101,8 @@ export const RootDiagnosticSchema = z
       ])
       .optional(),
     detail: z.string().max(200).optional(),
+    validationIssues: z.string().max(200).optional(),
+    plannerUnsupportedReason: PlannerUnsupportedReasonSchema.optional(),
     suggestionFailure: z
       .enum([
         'A partially executed plan belongs to another episode',

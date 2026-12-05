@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "historyId": "56f3aeb4-cac3-4e92-8531-87b1fc9e4218",
+  "currentRevision": "21dec1b8-8aa7-46be-91ab-1b2c3c29e30d",
+  "pendingChanges": false,
+  "files": {
+    "assets/fonts/space-grotesk.woff2": {
+      "hash": "35f8aec56cfd5cbfdb03cc68733a54a0b05bb3617ffcd5fd332badc0b045ca55",
+      "content": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/35/35f8aec56cfd5cbfdb03cc68733a54a0b05bb3617ffcd5fd332badc0b045ca55"
+    },
+    "assets/js/gsap.min.js": {
+      "hash": "92bb9a96476f983d212a2bc4f54c889039c1696dd4461d40a736860938570fbb",
+      "content": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/92/92bb9a96476f983d212a2bc4f54c889039c1696dd4461d40a736860938570fbb"
+    },
+    "assets/sfx/click_001.ogg": {
+      "hash": "ccfb7fa0cccdd9faec0eb16033c732b1e308d139d80f799161495d58f7adcdb9",
+      "content": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/cc/ccfb7fa0cccdd9faec0eb16033c732b1e308d139d80f799161495d58f7adcdb9"
+    },
+    "assets/sfx/drop_001.ogg": {
+      "hash": "692ee3a6f1821402ca649ff735bee9591dc4846c8098fc7d6a90fd15fa57c1af",
+      "content": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/69/692ee3a6f1821402ca649ff735bee9591dc4846c8098fc7d6a90fd15fa57c1af"
+    },
+    "index.html": {
+      "hash": "95bfdf8b08f68ac439df9b1f5361e51550c6b39f51f01410f04e9bd63ccc6450",
+      "content": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/95/95bfdf8b08f68ac439df9b1f5361e51550c6b39f51f01410f04e9bd63ccc6450"
+    },
+    "assets/music/happy-beats-business-moves-vol-10-by-ende-dot-app.mp3": {
+      "hash": "f9912f2c962ada1e579f5ccc5a7d854d67e5e81ee96a7dd8c885a8480ae58d09",
+      "content": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/f9/f9912f2c962ada1e579f5ccc5a7d854d67e5e81ee96a7dd8c885a8480ae58d09"
+    }
+  },
+  "revisions": {
+    "6dd73e89-7d46-405c-b171-2648c994303b": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1796508840371,
+      "endedAt": 1796508840372,
+      "files": {
+        "index.html": {
+          "before": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/03/03d8ee10b0e0e8c98c15fc01987330a03b6fa5b191cbeb260c0da60cabb1a695",
+          "after": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/be/be54d2b5f447b4db2bed66ace6ed552c5ae3d5e1fb2f4a7f2e0d996916d117ca"
+        }
+      }
+    },
+    "870a7c62-3bcc-4a7d-be7b-a50e7182b26d": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1796508867827,
+      "endedAt": 1796508867828,
+      "files": {
+        "index.html": {
+          "before": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/be/be54d2b5f447b4db2bed66ace6ed552c5ae3d5e1fb2f4a7f2e0d996916d117ca",
+          "after": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/43/43ca57ac1cb708fa38669766530cdf3e0cf3ce1567384d4524ad188fc301b075"
+        }
+      }
+    },
+    "21dec1b8-8aa7-46be-91ab-1b2c3c29e30d": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1796508909055,
+      "endedAt": 1796508909055,
+      "files": {
+        "index.html": {
+          "before": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/43/43ca57ac1cb708fa38669766530cdf3e0cf3ce1567384d4524ad188fc301b075",
+          "after": "/Users/marco/.cache/hyperframes/history/56f3aeb4-cac3-4e92-8531-87b1fc9e4218/blobs/95/95bfdf8b08f68ac439df9b1f5361e51550c6b39f51f01410f04e9bd63ccc6450"
+        }
+      }
+    }
+  },
+  "checks": {
+    "latest": {
+      "revision": "21dec1b8-8aa7-46be-91ab-1b2c3c29e30d",
+      "id": "1059ea34-916f-45c7-ac18-9711b9a6b768"
+    },
+    "revisions": {
+      "6dd73e89-7d46-405c-b171-2648c994303b": [
+        {
+          "id": "1bdce8a4-c828-4db1-8b05-a6e182423d20",
+          "scope": "project",
+          "metadata": {
+            "ok": true,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1796508842588,
+          "contentHash": "90868ae60245b1a30cc92d2eb94d91c894f0de9af10a6a4a99ac5edfbeabad5d",
+          "revision": "6dd73e89-7d46-405c-b171-2648c994303b",
+          "inputFingerprint": "46fb32319ef51ac589fa7a0f938ca29a06f5e0b925d9757423d785b982a0a643",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision",
+          "status": "cleaned",
+          "cleanedAfterRender": "0def59b3-26e5-4bf8-bde0-ffc4805a04a5"
+        }
+      ],
+      "870a7c62-3bcc-4a7d-be7b-a50e7182b26d": [
+        {
+          "id": "04d46e40-d882-4a35-bc65-290499bbac52",
+          "scope": "project",
+          "report": "/Users/marco/Dev/five-people/brag-output/composition/.hyperframes/artifacts/checks/04d46e40-d882-4a35-bc65-290499bbac52.json",
+          "metadata": {
+            "ok": true,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1796508869425,
+          "contentHash": "5672bb8e74af6baa3926c5e0c00110b4f3ef552066025d841f50b85aa6976541",
+          "revision": "870a7c62-3bcc-4a7d-be7b-a50e7182b26d",
+          "inputFingerprint": "261da2cca87684662e18e581efd6dfb8630decf366331695fc6901dc56ae2663",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        }
+      ],
+      "21dec1b8-8aa7-46be-91ab-1b2c3c29e30d": [
+        {
+          "id": "1059ea34-916f-45c7-ac18-9711b9a6b768",
+          "scope": "project",
+          "report": "/Users/marco/Dev/five-people/brag-output/composition/.hyperframes/artifacts/checks/1059ea34-916f-45c7-ac18-9711b9a6b768.json",
+          "metadata": {
+            "ok": true,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1796508910520,
+          "contentHash": "ca4eee1e821caac7af79b8f44dae7f62829377fe892b71a25aef8d867bc5d6ea",
+          "revision": "21dec1b8-8aa7-46be-91ab-1b2c3c29e30d",
+          "inputFingerprint": "a161a65dc152ccf7c202aee2258228aa10be62517f396381d64543e2575e9371",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        }
+      ]
+    },
+    "unversioned": [
+      {
+        "id": "cd7e0f15-6659-401c-806d-4f1d624d6a8d",
+        "scope": "project",
+        "report": "/Users/marco/Dev/five-people/brag-output/composition/.hyperframes/artifacts/checks/cd7e0f15-6659-401c-806d-4f1d624d6a8d.json",
+        "metadata": {
+          "ok": false,
+          "browserSkipped": false,
+          "options": {
+            "samples": 9,
+            "atTransitions": false,
+            "maxIssues": 80,
+            "collapseStatic": true,
+            "tolerance": 2,
+            "timeout": 45000,
+            "cache": true,
+            "contrast": true,
+            "craft": true,
+            "strict": false,
+            "snapshots": false,
+            "safeZones": [
+              "tiktok",
+              "reels",
+              "shorts"
+            ],
+            "browserGpuMode": "auto",
+            "includeUnmounted": false
+          }
+        },
+        "createdAt": 1796508806278,
+        "contentHash": "30c69433912c65e2b17488e52907105a59f2b70cd587cbc7359de400f07da91a",
+        "revision": null,
+        "inputFingerprint": "6f97845c36b798ed68debcb02449d60a6ae393d703ce8f41909e46b5b17f7b33",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      }
+    ]
+  },
+  "snapshots": {
+    "latest": null,
+    "revisions": {},
+    "unversioned": []
+  },
+  "renders": {
+    "latest": {
+      "id": "8e3f5095-14a0-485e-b92d-08b6537181d9",
+      "completedAt": 1796508919697,
+      "output": "/Users/marco/Dev/five-people/brag-output/brag.mp4",
+      "status": "completed",
+      "revision": "21dec1b8-8aa7-46be-91ab-1b2c3c29e30d"
+    },
+    "retainedRevisions": [
+      "21dec1b8-8aa7-46be-91ab-1b2c3c29e30d",
+      "870a7c62-3bcc-4a7d-be7b-a50e7182b26d"
+    ]
+  },
+  "pendingArtifactCleanup": []
+}

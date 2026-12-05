@@ -16,7 +16,7 @@ import type {
   createRoomGame as createRoomGameType,
   RoomScene,
 } from '@five-people/game-engine/scene';
-import { describePublicEvent, PublicEventCursor } from './history.js';
+import { PublicEventCursor, PublicEventDescriptions } from './history.js';
 import './live-firebase.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { createPremiseView } from './premise.js';
@@ -208,7 +208,8 @@ async function main() {
       : loadEvents(episode.id, throughSequence),
     import('@five-people/game-engine/scene'),
   ]);
-  const names = new Map(snapshot.agents.map((agent) => [agent.id, agent.name]));
+  const eventDescriptions = new PublicEventDescriptions(snapshot);
+  for (const event of events) eventDescriptions.add(event);
   let game: ReturnType<typeof createRoomGameType>;
   let scene: RoomScene;
   let currentSpeed = 1;
@@ -252,7 +253,7 @@ async function main() {
       positionLabel.textContent = `Event ${position} of ${events.length}`;
       const event = events[position - 1];
       eventLabel.textContent = event
-        ? `#${event.sequence} · ${new Date(event.occurredAt).toISOString()} · ${describePublicEvent(event, names)}`
+        ? `#${event.sequence} · ${new Date(event.occurredAt).toISOString()} · ${eventDescriptions.describe(event)}`
         : 'Beginning of story';
     },
     (error) => {

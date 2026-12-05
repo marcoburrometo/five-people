@@ -286,6 +286,70 @@ test('model planner retries invalid structured output with the authoritative sch
   assert.match(diagnostics[1].detail, /assessment attempt 1/);
 });
 
+test('model planner retains only an allowed unsupported category', async () => {
+  const snapshot = toPublicSnapshot(
+    createOfficeWorld('unsupported-reason', '2035-05-01T00:00:00.000Z'),
+  );
+  const planner = createSuggestionPlanner({
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+    budget: new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 16000,
+      maxOutputTokens: 1024,
+    }),
+    timeoutMs: 2000,
+    async request() {
+      return {
+        output: { outcome: 'unsupported', reason: 'unsupported-consequence' },
+        usage: { inputTokens: 10, outputTokens: 10 },
+      };
+    },
+  });
+  assert.deepEqual(
+    await planner(
+      { sequence: 1, source: 'root', text: 'A story cue' },
+      snapshot,
+    ),
+    { outcome: 'unsupported', reason: 'unsupported-consequence' },
+  );
+});
+
+test('unsupported reason text outside the allowlist is rejected and redacted', async () => {
+  const secret = 'private-model-output-123';
+  const diagnostics = [];
+  const planner = createSuggestionPlanner({
+    clock: { now: () => new Date('2035-05-01T00:00:00.000Z') },
+    budget: new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 16000,
+      maxOutputTokens: 1024,
+    }),
+    timeoutMs: 2000,
+    async request() {
+      return {
+        output: { outcome: 'unsupported', reason: secret },
+        usage: { inputTokens: 10, outputTokens: 10 },
+      };
+    },
+  });
+  const result = await planner(
+    { sequence: 1, source: 'root', text: 'A story cue' },
+    toPublicSnapshot(
+      createOfficeWorld('reason-test', '2035-05-01T00:00:00.000Z'),
+    ),
+    undefined,
+    undefined,
+    (diagnostic) => diagnostics.push(diagnostic),
+  );
+  assert.equal(result.reason, 'invalid-output');
+  assert.equal(diagnostics.length, 2);
+  assert.equal(JSON.stringify(diagnostics).includes(secret), false);
+});
+
 test('diagnostic output preserves structure without revealing private values or unknown keys', () => {
   const secret = 'private-secret-or-token-123456789';
   const output = {
@@ -1192,6 +1256,7 @@ test(
         .entries.find((entry) => entry.kind === 'director-finished');
       assert.equal(diagnostic.reason, 'provider-error');
       assert.equal(diagnostic.queueSequence, 1);
+      assert.equal(diagnostic.directorSequence, 1);
       assert.equal(diagnostic.episodeId, episode.id);
       assert.equal(
         diagnostic.suggestionFailure,
@@ -3684,8 +3749,16 @@ test(
       ...settings,
       rootInterventions: true,
       rootDiagnostics: trace,
+      suggestionPlanner: async () => ({
+        outcome: 'unsupported',
+        reason: 'ambiguous',
+      }),
     });
     try {
+      await getFirestore(app)
+        .collection('suggestionDirector')
+        .doc('state')
+        .set({ lastEnqueued: 78, lastApplied: 78 });
       await repository.enqueueRootIntervention('root', {
         idempotencyKey: randomUUID(),
         text: 'Colleagues flirt.',
@@ -3701,6 +3774,8 @@ test(
         'Planner could not represent the suggestion',
       );
       assert.equal(diagnostic.queueSequence, 1);
+      assert.equal(diagnostic.directorSequence, 79);
+      assert.equal(diagnostic.plannerUnsupportedReason, 'ambiguous');
       time += 30_000;
       const later = new LiveRoom(
         repository,

@@ -61,6 +61,9 @@ test('production suggestions and restarts require admin, moderation and audited 
           kind: 'director-finished',
           detail: 'private',
           suggestionFailure: 'Proposed plan failed world-rule preflight',
+          validationIssues:
+            'proposal attempt 1: $.steps[0].type: invalid_value',
+          plannerUnsupportedReason: 'unsupported-consequence',
         },
       ],
     }),
@@ -153,6 +156,14 @@ test('production suggestions and restarts require admin, moderation and audited 
   assert.equal(
     diagnostic.body.entries[0].suggestionFailure,
     'Proposed plan failed world-rule preflight',
+  );
+  assert.equal(
+    diagnostic.body.entries[0].validationIssues,
+    'proposal attempt 1: $.steps[0].type: invalid_value',
+  );
+  assert.equal(
+    diagnostic.body.entries[0].plannerUnsupportedReason,
+    'unsupported-consequence',
   );
 });
 

@@ -14,6 +14,7 @@ import {
   LivePlaybackBacklog,
   LiveSceneContext,
   PublicEventCursor,
+  PublicEventDescriptions,
   showInHistory,
 } from '../apps/web/src/history.ts';
 
@@ -32,6 +33,79 @@ const event = (
   occurredAt: '2026-01-01T00:00:00.000Z',
   type,
   payload,
+});
+
+test('history and replay descriptions resolve object names in event order', () => {
+  const descriptions = new PublicEventDescriptions({
+    agents: [{ id: 'mara', name: 'Mara' }],
+    objects: [{ id: 'chair-1', kind: 'chair', position: { x: 1, y: 1 } }],
+  });
+  const use = (sequence, id, type = 'USE_OBJECT') =>
+    event(sequence, 'action.applied', {
+      agentId: 'mara',
+      action: { type, objectId: id },
+    });
+  const added = event(1, 'world.context_changed', {
+    change: {
+      type: 'add-object',
+      object: {
+        id: 'context-suggestion-68-1-2',
+        kind: 'coffee-machine',
+        position: { x: 2, y: 2 },
+      },
+    },
+    characterUpdates: [],
+  });
+  const used = use(2, 'context-suggestion-68-1-2');
+  const removed = event(3, 'world.object_removed', {
+    objectId: 'context-suggestion-68-1-2',
+  });
+  const unknown = use(4, 'context-suggestion-68-1-2');
+  const sitting = use(5, 'chair-1', 'SIT');
+  for (const entry of [added, used, removed, unknown, sitting])
+    descriptions.add(entry);
+  assert.equal(descriptions.describe(used), 'Mara used the coffee machine.');
+  assert.equal(
+    descriptions.describe(removed),
+    'Object removed: the coffee machine.',
+  );
+  assert.equal(descriptions.describe(unknown), 'Mara used an object.');
+  assert.equal(descriptions.describe(sitting), 'Mara sat on the chair.');
+  assert.equal(descriptions.describe(used), 'Mara used the coffee machine.');
+});
+
+test('scenario state does not mislabel ordinary object uses', () => {
+  const action = event(1, 'action.applied', {
+    agentId: 'mara',
+    action: { type: 'USE_OBJECT', objectId: 'guitar' },
+    scenarioState: {
+      scenarioId: 'the-party',
+      refreshments: 2,
+      musicPlaying: true,
+    },
+  });
+  const objects = new Map([
+    ['guitar', { id: 'guitar', kind: 'guitar', position: { x: 0, y: 0 } }],
+  ]);
+  assert.equal(
+    describePublicEvent(action, new Map([['mara', 'Mara']]), objects),
+    'Mara used the guitar.',
+  );
+});
+
+test('compound scene changes resolve objects added earlier in the same event', () => {
+  const object = { id: 'temporary', kind: 'cactus', position: { x: 1, y: 1 } };
+  const added = { type: 'add-object', object };
+  const removed = { type: 'remove-object', objectId: object.id };
+  const entry = event(1, 'world.context_changed', {
+    change: added,
+    changes: [added, removed],
+    characterUpdates: [],
+  });
+  assert.equal(
+    describePublicEvent(entry, new Map()),
+    'A cactus appeared in the room. Object removed: the cactus.',
+  );
 });
 
 test('scene context and history consume every compound change and recorded object repairs', () => {

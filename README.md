@@ -49,8 +49,9 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   Cast buttons also provide keyboard access to full character details.
 - A live event feed and episode timeline help viewers catch up. The feed
   follows new events at the end, while preserving the viewer's place when
-  reading earlier events; “Back to live” returns to the latest. Event times
-  are shown in UTC.
+  reading earlier events; “Back to live” returns to the latest. Object actions
+  use the recorded object type when available, including in replay. Event
+  times are shown in UTC.
 - The live room leads with a large scene and episode history alongside it on
   wide screens, with the story recap below the history. The suggestion shortcut
   and live statistics sit above the feed on wide screens and above the scene on

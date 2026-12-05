@@ -1,0 +1,1768 @@
+{
+  "ok": false,
+  "strict": false,
+  "browserSkipped": false,
+  "lint": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 6,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 5 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "/Users/marco/Dev/five-people/brag-output/composition/index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into separate .html files under compositions/ and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"s1\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#s1",
+        "dataAttributes": {},
+        "sourceFile": "/Users/marco/Dev/five-people/brag-output/composition/index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"s1\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"s2\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#s2",
+        "dataAttributes": {},
+        "sourceFile": "/Users/marco/Dev/five-people/brag-output/composition/index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"s2\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"s3\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#s3",
+        "dataAttributes": {},
+        "sourceFile": "/Users/marco/Dev/five-people/brag-output/composition/index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"s3\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"s4\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#s4",
+        "dataAttributes": {},
+        "sourceFile": "/Users/marco/Dev/five-people/brag-output/composition/index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"s4\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"s5\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#s5",
+        "dataAttributes": {},
+        "sourceFile": "/Users/marco/Dev/five-people/brag-output/composition/index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"s5\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      }
+    ],
+    "filesScanned": 1
+  },
+  "runtime": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 2,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "clip_media_fit",
+        "severity": "warning",
+        "message": "Audio \"click\" is 0.10s but its slot (data-duration) is 0.50s — the slot is shortened to the media length when rendered. Set data-duration to ~0.10s if that isn't intended.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {
+          "data-composition-id": "main",
+          "data-start": "0",
+          "data-duration": "20",
+          "data-width": "1080",
+          "data-height": "1920"
+        },
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 1080,
+          "height": 1920
+        },
+        "time": 0
+      },
+      {
+        "code": "clip_media_fit",
+        "severity": "warning",
+        "message": "Audio \"drop\" is 0.11s but its slot (data-duration) is 0.50s — the slot is shortened to the media length when rendered. Set data-duration to ~0.11s if that isn't intended.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {
+          "data-composition-id": "main",
+          "data-start": "0",
+          "data-duration": "20",
+          "data-width": "1080",
+          "data-height": "1920"
+        },
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 1080,
+          "height": 1920
+        },
+        "time": 0
+      }
+    ]
+  },
+  "layout": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 32,
+    "infoCount": 0,
+    "findings": [
+      {
+        "selector": "#s1 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 170,
+          "y": 202,
+          "width": 176.95,
+          "height": 32
+        },
+        "time": 1.111,
+        "rect": {
+          "left": 170,
+          "top": 202,
+          "right": 346.95,
+          "bottom": 234,
+          "width": 176.95,
+          "height": 32
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "FIVE PEOPLE",
+        "message": "<div> \"FIVE PEOPLE\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.111,
+        "lastSeen": 3.333,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          1.111,
+          3.333
+        ]
+      },
+      {
+        "selector": "#s1 > div:nth-of-type(1) > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 118.39,
+          "y": 198,
+          "width": 19.2,
+          "height": 40
+        },
+        "time": 1.111,
+        "rect": {
+          "left": 118.39,
+          "top": 198,
+          "right": 137.59,
+          "bottom": 238,
+          "width": 19.2,
+          "height": 40
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "5",
+        "message": "<span> \"5\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.111,
+        "lastSeen": 3.333,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          1.111,
+          3.333
+        ]
+      },
+      {
+        "selector": "#s1 > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 922.5,
+          "y": 203,
+          "width": 57.5,
+          "height": 30
+        },
+        "time": 1.111,
+        "rect": {
+          "left": 922.5,
+          "top": 203,
+          "right": 980,
+          "bottom": 233,
+          "width": 57.5,
+          "height": 30
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "LIVE",
+        "message": "<span> \"LIVE\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.111,
+        "lastSeen": 3.333,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          1.111,
+          3.333
+        ]
+      },
+      {
+        "selector": "h1.headline",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 310,
+          "width": 467.09,
+          "height": 243.19
+        },
+        "time": 1.111,
+        "rect": {
+          "left": 100,
+          "top": 310,
+          "right": 567.09,
+          "bottom": 553.19,
+          "width": 467.09,
+          "height": 243.19
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Five lives.One room.",
+        "message": "<h1> \"Five lives.One room.\" is outside the safe area: TikTok (left edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.111,
+        "lastSeen": 3.333,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          1.111,
+          3.333
+        ]
+      },
+      {
+        "selector": "#s1 > p:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 104,
+          "y": 609,
+          "width": 326.59,
+          "height": 33
+        },
+        "time": 1.111,
+        "rect": {
+          "left": 104,
+          "top": 609,
+          "right": 430.59,
+          "bottom": 642,
+          "width": 326.59,
+          "height": 33
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "A shared world, in real time.",
+        "message": "<p> \"A shared world, in real time.\" is outside the safe area: TikTok (left edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.111,
+        "lastSeen": 3.333,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          1.111,
+          3.333
+        ]
+      },
+      {
+        "selector": "#s1 > div:nth-of-type(2) > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 890.47,
+          "y": 763.5,
+          "width": 59.53,
+          "height": 21
+        },
+        "time": 1.111,
+        "rect": {
+          "left": 890.47,
+          "top": 763.5,
+          "right": 950,
+          "bottom": 784.5,
+          "width": 59.53,
+          "height": 21
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "● LIVE",
+        "message": "<span> \"● LIVE\" is outside the safe area: YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.111,
+        "lastSeen": 3.333,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          1.111,
+          3.333
+        ]
+      },
+      {
+        "selector": "#s1 > div:nth-of-type(2) > div:nth-of-type(2) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 130,
+          "y": 1469,
+          "width": 224.61,
+          "height": 26
+        },
+        "time": 1.111,
+        "rect": {
+          "left": 130,
+          "top": 1469,
+          "right": 354.61,
+          "bottom": 1495,
+          "width": 224.61,
+          "height": 26
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Five fictional characters",
+        "message": "<span> \"Five fictional characters\" is outside the safe area: TikTok (bottom edge), Instagram Reels (bottom edge), YouTube Shorts (bottom edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.111,
+        "lastSeen": 3.333,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          1.111,
+          3.333
+        ]
+      },
+      {
+        "selector": "#s1 > div:nth-of-type(2) > div:nth-of-type(2) > span:nth-of-type(2)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 867.59,
+          "y": 1469,
+          "width": 82.41,
+          "height": 26
+        },
+        "time": 1.111,
+        "rect": {
+          "left": 867.59,
+          "top": 1469,
+          "right": 950,
+          "bottom": 1495,
+          "width": 82.41,
+          "height": 26
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "↗ Watch",
+        "message": "<span> \"↗ Watch\" is outside the safe area: TikTok (bottom edge), Instagram Reels (bottom edge), YouTube Shorts (bottom edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.111,
+        "lastSeen": 3.333,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          1.111,
+          3.333
+        ]
+      },
+      {
+        "selector": "#s1 > p:nth-of-type(2)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 1579,
+          "width": 206.67,
+          "height": 30
+        },
+        "time": 1.111,
+        "rect": {
+          "left": 100,
+          "top": 1579,
+          "right": 306.67,
+          "bottom": 1609,
+          "width": 206.67,
+          "height": 30
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "An unfolding story.",
+        "message": "<p> \"An unfolding story.\" is outside the safe area: TikTok (bottom edge), Instagram Reels (bottom edge), YouTube Shorts (bottom edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.111,
+        "lastSeen": 3.333,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          1.111,
+          3.333
+        ]
+      },
+      {
+        "selector": "#s2 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 170,
+          "y": 202,
+          "width": 176.95,
+          "height": 32
+        },
+        "time": 5.556,
+        "rect": {
+          "left": 170,
+          "top": 202,
+          "right": 346.95,
+          "bottom": 234,
+          "width": 176.95,
+          "height": 32
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "FIVE PEOPLE",
+        "message": "<div> \"FIVE PEOPLE\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 5.556,
+        "lastSeen": 5.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          5.556
+        ]
+      },
+      {
+        "selector": "#s2 > div:nth-of-type(1) > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 118.39,
+          "y": 198,
+          "width": 19.2,
+          "height": 40
+        },
+        "time": 5.556,
+        "rect": {
+          "left": 118.39,
+          "top": 198,
+          "right": 137.59,
+          "bottom": 238,
+          "width": 19.2,
+          "height": 40
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "5",
+        "message": "<span> \"5\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 5.556,
+        "lastSeen": 5.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          5.556
+        ]
+      },
+      {
+        "selector": "#s2 > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 922.5,
+          "y": 203,
+          "width": 57.5,
+          "height": 30
+        },
+        "time": 5.556,
+        "rect": {
+          "left": 922.5,
+          "top": 203,
+          "right": 980,
+          "bottom": 233,
+          "width": 57.5,
+          "height": 30
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "LIVE",
+        "message": "<span> \"LIVE\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 5.556,
+        "lastSeen": 5.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          5.556
+        ]
+      },
+      {
+        "selector": "#s2 > h2:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 315,
+          "width": 417.7,
+          "height": 186.31
+        },
+        "time": 5.556,
+        "rect": {
+          "left": 100,
+          "top": 315,
+          "right": 517.7,
+          "bottom": 501.31,
+          "width": 417.7,
+          "height": 186.31
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "An AI realityshow.",
+        "message": "<h2> \"An AI realityshow.\" is outside the safe area: TikTok (left edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 5.556,
+        "lastSeen": 5.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          5.556
+        ]
+      },
+      {
+        "selector": "#s2 > p:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 104,
+          "y": 609,
+          "width": 332.77,
+          "height": 33
+        },
+        "time": 5.556,
+        "rect": {
+          "left": 104,
+          "top": 609,
+          "right": 436.77,
+          "bottom": 642,
+          "width": 332.77,
+          "height": 33
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "A new story every 24 hours.",
+        "message": "<p> \"A new story every 24 hours.\" is outside the safe area: TikTok (left edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 5.556,
+        "lastSeen": 5.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          5.556
+        ]
+      },
+      {
+        "selector": "#s2 > div:nth-of-type(2) > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 890.47,
+          "y": 763.5,
+          "width": 59.53,
+          "height": 21
+        },
+        "time": 5.556,
+        "rect": {
+          "left": 890.47,
+          "top": 763.5,
+          "right": 950,
+          "bottom": 784.5,
+          "width": 59.53,
+          "height": 21
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "● LIVE",
+        "message": "<span> \"● LIVE\" is outside the safe area: YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 5.556,
+        "lastSeen": 5.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          5.556
+        ]
+      },
+      {
+        "selector": "#s2 > div:nth-of-type(2) > div:nth-of-type(2) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 130,
+          "y": 1469,
+          "width": 213.98,
+          "height": 26
+        },
+        "time": 5.556,
+        "rect": {
+          "left": 130,
+          "top": 1469,
+          "right": 343.98,
+          "bottom": 1495,
+          "width": 213.98,
+          "height": 26
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Watch the story unfold",
+        "message": "<span> \"Watch the story unfold\" is outside the safe area: TikTok (bottom edge), Instagram Reels (bottom edge), YouTube Shorts (bottom edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 5.556,
+        "lastSeen": 5.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          5.556
+        ]
+      },
+      {
+        "selector": "#s2 > div:nth-of-type(2) > div:nth-of-type(2) > span:nth-of-type(2)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 933.44,
+          "y": 1469,
+          "width": 16.56,
+          "height": 26
+        },
+        "time": 5.556,
+        "rect": {
+          "left": 933.44,
+          "top": 1469,
+          "right": 950,
+          "bottom": 1495,
+          "width": 16.56,
+          "height": 26
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "↗",
+        "message": "<span> \"↗\" is outside the safe area: TikTok (bottom edge), Instagram Reels (bottom edge), YouTube Shorts (bottom edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 5.556,
+        "lastSeen": 5.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          5.556
+        ]
+      },
+      {
+        "selector": "#s2 > p:nth-of-type(2)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 1579,
+          "width": 408.88,
+          "height": 30
+        },
+        "time": 5.556,
+        "rect": {
+          "left": 100,
+          "top": 1579,
+          "right": 508.88,
+          "bottom": 1609,
+          "width": 408.88,
+          "height": 30
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Five characters. Their own decisions.",
+        "message": "<p> \"Five characters. Their own decisions.\" is outside the safe area: TikTok (bottom edge), Instagram Reels (bottom edge), YouTube Shorts (bottom edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 5.556,
+        "lastSeen": 5.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          5.556
+        ]
+      },
+      {
+        "selector": "#s3 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 170,
+          "y": 202,
+          "width": 176.95,
+          "height": 32
+        },
+        "time": 7.778,
+        "rect": {
+          "left": 170,
+          "top": 202,
+          "right": 346.95,
+          "bottom": 234,
+          "width": 176.95,
+          "height": 32
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "FIVE PEOPLE",
+        "message": "<div> \"FIVE PEOPLE\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.778,
+        "lastSeen": 10,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          7.778,
+          10
+        ]
+      },
+      {
+        "selector": "#s3 > div:nth-of-type(1) > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 118.39,
+          "y": 198,
+          "width": 19.2,
+          "height": 40
+        },
+        "time": 7.778,
+        "rect": {
+          "left": 118.39,
+          "top": 198,
+          "right": 137.59,
+          "bottom": 238,
+          "width": 19.2,
+          "height": 40
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "5",
+        "message": "<span> \"5\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.778,
+        "lastSeen": 10,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          7.778,
+          10
+        ]
+      },
+      {
+        "selector": "#s3 > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 922.5,
+          "y": 203,
+          "width": 57.5,
+          "height": 30
+        },
+        "time": 7.778,
+        "rect": {
+          "left": 922.5,
+          "top": 203,
+          "right": 980,
+          "bottom": 233,
+          "width": 57.5,
+          "height": 30
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "LIVE",
+        "message": "<span> \"LIVE\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.778,
+        "lastSeen": 10,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          7.778,
+          10
+        ]
+      },
+      {
+        "selector": "#s3 > h2:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 315.37,
+          "width": 488.48,
+          "height": 186.31
+        },
+        "time": 7.778,
+        "rect": {
+          "left": 100,
+          "top": 315.37,
+          "right": 588.48,
+          "bottom": 501.68,
+          "width": 488.48,
+          "height": 186.31
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "What wouldyou suggest?",
+        "message": "<h2> \"What wouldyou suggest?\" is outside the safe area: TikTok (left edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.778,
+        "lastSeen": 10,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          7.778,
+          10
+        ]
+      },
+      {
+        "selector": "#s3 > p:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 1579,
+          "width": 390.16,
+          "height": 30
+        },
+        "time": 7.778,
+        "rect": {
+          "left": 100,
+          "top": 1579,
+          "right": 490.16,
+          "bottom": 1609,
+          "width": 390.16,
+          "height": 30
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Suggest a small event for the room.",
+        "message": "<p> \"Suggest a small event for the room.\" is outside the safe area: TikTok (bottom edge), Instagram Reels (bottom edge), YouTube Shorts (bottom edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.778,
+        "lastSeen": 10,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          7.778,
+          10
+        ]
+      },
+      {
+        "selector": "#s4 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 170,
+          "y": 202,
+          "width": 176.95,
+          "height": 32
+        },
+        "time": 12.222,
+        "rect": {
+          "left": 170,
+          "top": 202,
+          "right": 346.95,
+          "bottom": 234,
+          "width": 176.95,
+          "height": 32
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "FIVE PEOPLE",
+        "message": "<div> \"FIVE PEOPLE\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.222,
+        "lastSeen": 14.444,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          12.222,
+          14.444
+        ]
+      },
+      {
+        "selector": "#s4 > div:nth-of-type(1) > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 118.39,
+          "y": 198,
+          "width": 19.2,
+          "height": 40
+        },
+        "time": 12.222,
+        "rect": {
+          "left": 118.39,
+          "top": 198,
+          "right": 137.59,
+          "bottom": 238,
+          "width": 19.2,
+          "height": 40
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "5",
+        "message": "<span> \"5\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.222,
+        "lastSeen": 14.444,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          12.222,
+          14.444
+        ]
+      },
+      {
+        "selector": "#s4 > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 922.5,
+          "y": 203,
+          "width": 57.5,
+          "height": 30
+        },
+        "time": 12.222,
+        "rect": {
+          "left": 922.5,
+          "top": 203,
+          "right": 980,
+          "bottom": 233,
+          "width": 57.5,
+          "height": 30
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "LIVE",
+        "message": "<span> \"LIVE\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.222,
+        "lastSeen": 14.444,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          12.222,
+          14.444
+        ]
+      },
+      {
+        "selector": "#s4 > h2:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 316.88,
+          "width": 704.41,
+          "height": 186.31
+        },
+        "time": 12.222,
+        "rect": {
+          "left": 100,
+          "top": 316.88,
+          "right": 804.41,
+          "bottom": 503.19,
+          "width": 704.41,
+          "height": 186.31
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Characters decidewhat happens next.",
+        "message": "<h2> \"Characters decidewhat happens next.\" is outside the safe area: TikTok (left edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.222,
+        "lastSeen": 14.444,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          12.222,
+          14.444
+        ]
+      },
+      {
+        "selector": "#s4 > p:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 1579,
+          "width": 358.03,
+          "height": 30
+        },
+        "time": 12.222,
+        "rect": {
+          "left": 100,
+          "top": 1579,
+          "right": 458.03,
+          "bottom": 1609,
+          "width": 358.03,
+          "height": 30
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Follow live. Catch up with replay.",
+        "message": "<p> \"Follow live. Catch up with replay.\" is outside the safe area: TikTok (bottom edge), Instagram Reels (bottom edge), YouTube Shorts (bottom edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.222,
+        "lastSeen": 14.444,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          12.222,
+          14.444
+        ]
+      },
+      {
+        "selector": "#s5 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 170,
+          "y": 202,
+          "width": 176.95,
+          "height": 32
+        },
+        "time": 16.667,
+        "rect": {
+          "left": 170,
+          "top": 202,
+          "right": 346.95,
+          "bottom": 234,
+          "width": 176.95,
+          "height": 32
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "FIVE PEOPLE",
+        "message": "<div> \"FIVE PEOPLE\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 16.667,
+        "lastSeen": 18.889,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          16.667,
+          18.889
+        ]
+      },
+      {
+        "selector": "#s5 > div:nth-of-type(1) > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 118.39,
+          "y": 198,
+          "width": 19.2,
+          "height": 40
+        },
+        "time": 16.667,
+        "rect": {
+          "left": 118.39,
+          "top": 198,
+          "right": 137.59,
+          "bottom": 238,
+          "width": 19.2,
+          "height": 40
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "5",
+        "message": "<span> \"5\" is outside the safe area: TikTok (top edge), Instagram Reels (top edge), YouTube Shorts (top edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 16.667,
+        "lastSeen": 18.889,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          16.667,
+          18.889
+        ]
+      },
+      {
+        "selector": "#s5 > h2:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 511,
+          "width": 615.58,
+          "height": 492.41
+        },
+        "time": 16.667,
+        "rect": {
+          "left": 100,
+          "top": 511,
+          "right": 715.58,
+          "bottom": 1003.41,
+          "width": 615.58,
+          "height": 492.41
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Five livesOne roomEndlesspossibilities . . .",
+        "message": "<h2> \"Five livesOne roomEndlesspossibilities . . .\" is outside the safe area: TikTok (left edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 16.667,
+        "lastSeen": 18.889,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          16.667,
+          18.889
+        ]
+      },
+      {
+        "selector": "#s5 > p:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 100,
+          "y": 1329,
+          "width": 296.28,
+          "height": 43
+        },
+        "time": 16.667,
+        "rect": {
+          "left": 100,
+          "top": 1329,
+          "right": 396.28,
+          "bottom": 1372,
+          "width": 296.28,
+          "height": 43
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "five-people.live ↗",
+        "message": "<p> \"five-people.live ↗\" is outside the safe area: TikTok (bottom edge), Instagram Reels (bottom edge), YouTube Shorts (bottom edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 16.667,
+        "lastSeen": 18.889,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          16.667,
+          18.889
+        ]
+      }
+    ],
+    "duration": 20,
+    "samples": [
+      1.111,
+      3.333,
+      5.556,
+      7.778,
+      10,
+      12.222,
+      14.444,
+      16.667,
+      18.889
+    ],
+    "transitionSamples": [],
+    "transitionSamplesDropped": 0,
+    "tolerance": 2,
+    "totalIssueCount": 32,
+    "truncated": false,
+    "faceCheck": {
+      "ran": true,
+      "candidates": 0,
+      "faces": 0
+    }
+  },
+  "motion": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": false,
+    "samples": 0
+  },
+  "contrast": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "samples": [
+      1.111,
+      5.556,
+      10,
+      14.444,
+      18.889
+    ],
+    "checked": 48,
+    "passed": 48
+  },
+  "craft": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 5,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and 31 text elements stay under it for 0.5 s or more, the smallest \"● LIVE\" at 18 px: set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "● LIVE",
+        "selector": "#s1 > div:nth-of-type(2) > div:nth-of-type(1) > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 890.47,
+          "y": 778.93,
+          "width": 59.53,
+          "height": 21
+        },
+        "time": 0.25,
+        "times": [
+          0,
+          0,
+          0,
+          0.25,
+          0.25,
+          0.25,
+          0.25,
+          3.5,
+          3.5,
+          3.5,
+          3.75,
+          3.75,
+          3.75,
+          7.5,
+          7.5,
+          7.5,
+          7.75,
+          7.75,
+          7.75,
+          12,
+          12,
+          12,
+          12.25,
+          12.25,
+          12.25,
+          12.25,
+          12.25,
+          12.25,
+          12.25,
+          12.25,
+          16
+        ],
+        "fontPx": 18,
+        "floorPx": 28,
+        "seconds": 3.25,
+        "elements": [
+          {
+            "selector": "#s1 > div:nth-of-type(2) > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "● LIVE",
+            "fontPx": 18,
+            "time": 0.25,
+            "seconds": 3.25
+          },
+          {
+            "selector": "#s2 > div:nth-of-type(2) > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "● LIVE",
+            "fontPx": 18,
+            "time": 3.75,
+            "seconds": 3.75
+          },
+          {
+            "selector": "div.chip",
+            "text": "↺ Watch from the beginning",
+            "fontPx": 21,
+            "time": 12.25,
+            "seconds": 3.75
+          },
+          {
+            "selector": "#s1 > div:nth-of-type(2) > div:nth-of-type(2) > span:nth-of-type(1)",
+            "text": "Five fictional characters",
+            "fontPx": 22,
+            "time": 0.25,
+            "seconds": 3.25
+          },
+          {
+            "selector": "#s1 > div:nth-of-type(2) > div:nth-of-type(2) > span:nth-of-type(2)",
+            "text": "↗ Watch",
+            "fontPx": 22,
+            "time": 0.25,
+            "seconds": 3.25
+          },
+          {
+            "selector": "#s2 > div:nth-of-type(2) > div:nth-of-type(2) > span:nth-of-type(1)",
+            "text": "Watch the story unfold",
+            "fontPx": 22,
+            "time": 3.75,
+            "seconds": 3.75
+          },
+          {
+            "selector": "#s3 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "PARTICIPATE / SUGGESTIONS",
+            "fontPx": 22,
+            "time": 7.75,
+            "seconds": 4.25
+          },
+          {
+            "selector": "div.panel.feed > p:nth-of-type(1)",
+            "text": "THE STORY / SO FAR",
+            "fontPx": 22,
+            "time": 12.25,
+            "seconds": 3.75
+          },
+          {
+            "selector": "#s1 > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "LIVE",
+            "fontPx": 23,
+            "time": 0,
+            "seconds": 3.5
+          },
+          {
+            "selector": "#s2 > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "LIVE",
+            "fontPx": 23,
+            "time": 3.5,
+            "seconds": 4
+          },
+          {
+            "selector": "#s3 > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "LIVE",
+            "fontPx": 23,
+            "time": 7.5,
+            "seconds": 4.5
+          },
+          {
+            "selector": "#s4 > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "LIVE",
+            "fontPx": 23,
+            "time": 12,
+            "seconds": 4
+          },
+          {
+            "selector": "p.status",
+            "text": "✓ Fictional example · joins the queue if approved",
+            "fontPx": 24,
+            "time": 7.75,
+            "seconds": 4.25
+          },
+          {
+            "selector": "#s1 > div:nth-of-type(1) > div:nth-of-type(1)",
+            "text": "FIVE PEOPLE",
+            "fontPx": 25,
+            "time": 0,
+            "seconds": 3.5
+          },
+          {
+            "selector": "#s1 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Inside the room",
+            "fontPx": 25,
+            "time": 0.25,
+            "seconds": 3.25
+          },
+          {
+            "selector": "#s2 > div:nth-of-type(1) > div:nth-of-type(1)",
+            "text": "FIVE PEOPLE",
+            "fontPx": 25,
+            "time": 3.5,
+            "seconds": 4
+          },
+          {
+            "selector": "#s2 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Inside the room",
+            "fontPx": 25,
+            "time": 3.75,
+            "seconds": 3.75
+          },
+          {
+            "selector": "#s3 > div:nth-of-type(1) > div:nth-of-type(1)",
+            "text": "FIVE PEOPLE",
+            "fontPx": 25,
+            "time": 7.5,
+            "seconds": 4.5
+          },
+          {
+            "selector": "#s4 > div:nth-of-type(1) > div:nth-of-type(1)",
+            "text": "FIVE PEOPLE",
+            "fontPx": 25,
+            "time": 12,
+            "seconds": 4
+          },
+          {
+            "selector": "#s5 > div:nth-of-type(1) > div:nth-of-type(1)",
+            "text": "FIVE PEOPLE",
+            "fontPx": 25,
+            "time": 16,
+            "seconds": 4
+          },
+          {
+            "selector": "#s1 > p:nth-of-type(2)",
+            "text": "An unfolding story.",
+            "fontPx": 26,
+            "time": 0,
+            "seconds": 3.5
+          },
+          {
+            "selector": "#s2 > p:nth-of-type(2)",
+            "text": "Five characters. Their own decisions.",
+            "fontPx": 26,
+            "time": 3.5,
+            "seconds": 4
+          },
+          {
+            "selector": "#s3 > p:nth-of-type(1)",
+            "text": "Suggest a small event for the room.",
+            "fontPx": 26,
+            "time": 7.5,
+            "seconds": 4.5
+          },
+          {
+            "selector": "#s4 > p:nth-of-type(1)",
+            "text": "Follow live. Catch up with replay.",
+            "fontPx": 26,
+            "time": 12,
+            "seconds": 4
+          },
+          {
+            "selector": "div.button",
+            "text": "Submit suggestion ↗",
+            "fontPx": 27,
+            "time": 7.75,
+            "seconds": 4.25
+          },
+          {
+            "selector": "div.panel.feed > div:nth-of-type(1)",
+            "text": "notices something by the door.",
+            "fontPx": 27,
+            "time": 12.25,
+            "seconds": 3.75
+          },
+          {
+            "selector": "div.panel.feed > div:nth-of-type(1) > strong:nth-of-type(1)",
+            "text": "Mia",
+            "fontPx": 27,
+            "time": 12.25,
+            "seconds": 3.75
+          },
+          {
+            "selector": "div.panel.feed > div:nth-of-type(2)",
+            "text": "brings everyone together.",
+            "fontPx": 27,
+            "time": 12.25,
+            "seconds": 3.75
+          },
+          {
+            "selector": "div.panel.feed > div:nth-of-type(2) > strong:nth-of-type(1)",
+            "text": "Leo",
+            "fontPx": 27,
+            "time": 12.25,
+            "seconds": 3.75
+          },
+          {
+            "selector": "div.panel.feed > div:nth-of-type(3)",
+            "text": "has a question.",
+            "fontPx": 27,
+            "time": 12.25,
+            "seconds": 3.75
+          },
+          {
+            "selector": "div.panel.feed > div:nth-of-type(3) > strong:nth-of-type(1)",
+            "text": "Sam",
+            "fontPx": 27,
+            "time": 12.25,
+            "seconds": 3.75
+          }
+        ]
+      },
+      {
+        "code": "dead_stretch",
+        "severity": "warning",
+        "message": "Nothing on screen changes for 3.25 s (4.13–7.38 s): start the next move within 3 s, or put data-hold on the element whose stillness is deliberate; see references/motion.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 4.125,
+        "seconds": 3.25,
+        "floorSeconds": 3,
+        "until": 7.375
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"PARTICIPATE / SUGGESTIONS Your story suggestion A surpris...\" (18 words) is on screen 4.27 s (±0.01 s), under its 4.42 s floor: hold it about 0.5 s + 0.3 s a word (5.90 s here) before it leaves or changes; see references/motion.md.",
+        "text": "PARTICIPATE / SUGGESTIONS Your story suggestion A surprise parcel arrives. Submit suggestion ↗ ✓ Fictional example · joins the queue if approved",
+        "selector": "#s3 > div:nth-of-type(2)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 182,
+          "y": 1073.32,
+          "width": 280.83,
+          "height": 35
+        },
+        "time": 7.734,
+        "words": 18,
+        "seconds": 4.266,
+        "floorSeconds": 4.425,
+        "measured": [
+          {
+            "time": 7.375,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 7.5,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 7.625,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 7.75,
+            "opacity": 0.56,
+            "heightPx": 35
+          },
+          {
+            "time": 7.875,
+            "opacity": 0.93,
+            "heightPx": 35
+          },
+          {
+            "time": 8,
+            "opacity": 1,
+            "heightPx": 35
+          },
+          {
+            "time": 8.125,
+            "opacity": 1,
+            "heightPx": 35
+          },
+          {
+            "time": 11.5,
+            "opacity": 1,
+            "heightPx": 35
+          },
+          {
+            "time": 11.625,
+            "opacity": 1,
+            "heightPx": 35
+          },
+          {
+            "time": 11.75,
+            "opacity": 1,
+            "heightPx": 35
+          },
+          {
+            "time": 11.875,
+            "opacity": 1,
+            "heightPx": 35
+          },
+          {
+            "time": 12,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 12.125,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 12.25,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "dead_stretch",
+        "severity": "warning",
+        "message": "Nothing on screen changes for 3.75 s (8.13–11.88 s): start the next move within 3 s, or put data-hold on the element whose stillness is deliberate; see references/motion.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 8.125,
+        "seconds": 3.75,
+        "floorSeconds": 3,
+        "until": 11.875
+      },
+      {
+        "code": "dead_stretch",
+        "severity": "warning",
+        "message": "Nothing on screen changes for 3.25 s (12.63–15.88 s): start the next move within 3 s, or put data-hold on the element whose stillness is deliberate; see references/motion.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 12.625,
+        "seconds": 3.25,
+        "floorSeconds": 3,
+        "until": 15.875
+      }
+    ],
+    "enabled": true,
+    "step": 0.125,
+    "samples": 160
+  },
+  "audio": {
+    "ok": false,
+    "errorCount": 3,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "audio_source_unreadable",
+        "severity": "error",
+        "message": "assets/music/happy-beats-business-moves-vol-10-by-ende-dot-app.mp3 cannot be read as audio ([FFmpeg] ffprobe not found. Please install FFmpeg.), so the render's audio mix fails and the render stops.",
+        "selector": "#music",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "timeRange": [
+          0,
+          20
+        ],
+        "fixHint": "Point src at a file with an audio track, or re-export this one."
+      },
+      {
+        "code": "audio_source_unreadable",
+        "severity": "error",
+        "message": "assets/sfx/click_001.ogg cannot be read as audio ([FFmpeg] ffprobe not found. Please install FFmpeg.), so the render's audio mix fails and the render stops.",
+        "selector": "#click",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 8.22,
+        "timeRange": [
+          8.22,
+          8.72
+        ],
+        "fixHint": "Point src at a file with an audio track, or re-export this one."
+      },
+      {
+        "code": "audio_source_unreadable",
+        "severity": "error",
+        "message": "assets/sfx/drop_001.ogg cannot be read as audio ([FFmpeg] ffprobe not found. Please install FFmpeg.), so the render's audio mix fails and the render stops.",
+        "selector": "#drop",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 16,
+        "timeRange": [
+          16,
+          16.5
+        ],
+        "fixHint": "Point src at a file with an audio track, or re-export this one."
+      }
+    ]
+  },
+  "hdr": {
+    "autoPromotion": null,
+    "inspection": "available"
+  },
+  "snapshots": {
+    "enabled": false,
+    "files": [],
+    "times": [],
+    "findingFiles": []
+  }
+}

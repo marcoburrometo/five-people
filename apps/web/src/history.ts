@@ -40,6 +40,46 @@ export class LivePlaybackBacklog {
   }
 }
 
+export class PublicEventDescriptions {
+  private readonly objects: Map<string, MapObject>;
+  private readonly descriptions = new WeakMap<PublicWorldEvent, string>();
+  private readonly names: ReadonlyMap<string, string>;
+
+  constructor(snapshot: Pick<PublicSnapshot, 'objects' | 'agents'>) {
+    this.objects = new Map(
+      snapshot.objects.map((object) => [object.id, object]),
+    );
+    this.names = new Map(
+      snapshot.agents.map((agent) => [agent.id, agent.name]),
+    );
+  }
+
+  add(event: PublicWorldEvent): void {
+    this.descriptions.set(
+      event,
+      describePublicEvent(event, this.names, this.objects),
+    );
+    if (event.type === 'world.object_added')
+      this.objects.set(event.payload.object.id, event.payload.object);
+    if (event.type === 'world.object_removed')
+      this.objects.delete(event.payload.objectId);
+    if (event.type === 'world.context_changed')
+      for (const change of event.payload.changes ?? [event.payload.change]) {
+        if (change.type === 'add-object')
+          this.objects.set(change.object.id, change.object);
+        if (change.type === 'remove-object')
+          this.objects.delete(change.objectId);
+      }
+  }
+
+  describe(event: PublicWorldEvent): string {
+    return (
+      this.descriptions.get(event) ??
+      describePublicEvent(event, this.names, this.objects)
+    );
+  }
+}
+
 export function formatHistoryTime(occurredAt: string): string {
   return `${new Date(occurredAt).toISOString().slice(11, 19)} UTC`;
 }
@@ -257,7 +297,13 @@ export class LiveSceneContext {
 export function describePublicEvent(
   event: PublicWorldEvent,
   names: ReadonlyMap<string, string>,
+  objects?: ReadonlyMap<string, MapObject>,
 ): string {
+  const objectName = (id: string) => {
+    const kind = objects?.get(id)?.kind;
+    if (!kind || kind === 'other') return 'an object';
+    return `the ${kind === 'person' ? 'visitor' : kind.replaceAll('-', ' ')}`;
+  };
   switch (event.type) {
     case 'root.intervention':
       return event.payload.text
@@ -268,16 +314,17 @@ export function describePublicEvent(
     case 'agent.status_changed':
       return `${names.get(event.payload.agentId) ?? event.payload.agentId} is ${event.payload.status}.`;
     case 'world.object_added':
-      return `Object added: ${event.payload.object.id}.`;
+      return `Object added: ${event.payload.object.kind.replaceAll('-', ' ')}.`;
     case 'world.object_removed':
-      return `Object removed: ${event.payload.objectId}.`;
+      return `Object removed: ${objectName(event.payload.objectId)}.`;
     case 'world.weather_changed':
       return `Weather changed to ${event.payload.weather}.`;
     case 'world.context_changed': {
-      if (event.payload.changes)
+      if (event.payload.changes) {
+        const currentObjects = new Map(objects);
         return event.payload.changes
-          .map((change) =>
-            describePublicEvent(
+          .map((change) => {
+            const description = describePublicEvent(
               {
                 ...event,
                 payload: {
@@ -286,9 +333,16 @@ export function describePublicEvent(
                 },
               },
               names,
-            ),
-          )
+              currentObjects,
+            );
+            if (change.type === 'add-object')
+              currentObjects.set(change.object.id, change.object);
+            if (change.type === 'remove-object')
+              currentObjects.delete(change.objectId);
+            return description;
+          })
           .join(' ');
+      }
       const change = event.payload.change;
       switch (change.type) {
         case 'fire':
@@ -322,7 +376,7 @@ export function describePublicEvent(
             return 'A rug appeared in the room.';
           return `Object added: ${change.object.kind}.`;
         case 'remove-object':
-          return `Object removed: ${change.objectId}.`;
+          return `Object removed: ${objectName(change.objectId)}.`;
       }
       throw new Error('Unsupported scene change');
     }
@@ -365,14 +419,23 @@ export function describePublicEvent(
             if (state.scenarioId === 'the-party') {
               if (action.objectId === 'scenario-music')
                 return `${name} turned the music ${state.musicPlaying ? 'on' : 'off'}.`;
-              return `${name} ${action.objectId === 'scenario-supplies' ? 'prepared' : 'enjoyed'} refreshments. ${state.refreshments} servings ready.`;
+              if (
+                action.objectId === 'scenario-supplies' ||
+                action.objectId === 'scenario-refreshments'
+              )
+                return `${name} ${action.objectId === 'scenario-supplies' ? 'prepared' : 'enjoyed'} refreshments. ${state.refreshments} servings ready.`;
             }
             if (state.scenarioId === 'the-cabin') {
               if (action.objectId === 'scenario-heater')
                 return `${name} turned the heating ${state.heating ? 'on' : 'off'}. Fuel: ${state.fuel}.`;
-              return `${name} replenished fuel. ${state.fuelSupply} in reserve.`;
+              if (action.objectId === 'scenario-fuel')
+                return `${name} replenished fuel. ${state.fuelSupply} in reserve.`;
             }
-            if (state.scenarioId === 'the-spaceship')
+            if (
+              state.scenarioId === 'the-spaceship' &&
+              (action.objectId === 'scenario-console' ||
+                action.objectId === 'scenario-energy')
+            )
               return action.objectId === 'scenario-console'
                 ? `${name} advanced the mission to stage ${state.missionStage} of 3.`
                 : `${name} replenished energy. Reserve: ${state.energy}.`;
@@ -391,17 +454,17 @@ export function describePublicEvent(
             event.payload.environment?.lighting === 'normal' &&
             event.payload.objectEffect === 'restore-power'
           )
-            return `${name} restored the power using ${action.objectId}.`;
+            return `${name} restored the power using ${objectName(action.objectId)}.`;
           if (
             event.payload.environment?.fire === null &&
             event.payload.objectEffect === 'extinguish-fire'
           )
-            return `${name} extinguished the fire using ${action.objectId}.`;
-          return `${name} used ${action.objectId}.`;
+            return `${name} extinguished the fire using ${objectName(action.objectId)}.`;
+          return `${name} used ${objectName(action.objectId)}.`;
         case 'WAIT':
           return `${name} waited ${action.seconds} seconds.`;
         case 'SIT':
-          return `${name} sat on ${action.objectId}.`;
+          return `${name} sat on ${objectName(action.objectId)}.`;
         case 'SLEEP':
           return `${name} slept.`;
         case 'REACT':

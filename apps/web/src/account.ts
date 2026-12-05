@@ -545,6 +545,9 @@ export function initializeAccountUi() {
               entry.queueSequence !== undefined
                 ? `queue #${entry.queueSequence}`
                 : '',
+              entry.directorSequence !== undefined
+                ? `director job #${entry.directorSequence}`
+                : '',
               entry.queueError ? `queue error: ${entry.queueError}` : '',
               entry.episodeId ?? '',
               entry.worldSequence !== undefined
@@ -558,6 +561,12 @@ export function initializeAccountUi() {
                 : '',
               entry.reason ? `result: ${entry.reason}` : '',
               entry.suggestionFailure ?? '',
+              entry.plannerUnsupportedReason
+                ? `planner's reported reason: ${entry.plannerUnsupportedReason}`
+                : '',
+              entry.validationIssues
+                ? `validation: ${entry.validationIssues}`
+                : '',
               entry.detail ?? '',
               entry.actionType ? `action: ${entry.actionType}` : '',
               entry.inputTokens !== undefined
@@ -580,7 +589,7 @@ export function initializeAccountUi() {
           }),
       );
       diagnosticsStatus.textContent = payload.entries.length
-        ? 'Live diagnostics (newest first).'
+        ? `Live diagnostics (newest first): ${payload.entries.length} retained in this process.`
         : 'No observations in this server process yet.';
     } catch (error) {
       if (currentRevision !== revision || controller.signal.aborted) return;

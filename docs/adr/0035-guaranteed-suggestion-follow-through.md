@@ -75,6 +75,11 @@ included.
 Terminal diagnostics include the queue sequence, episode, and a safe failure
 stage for unsupported or impossible plans. They do not include suggestion
 text, private state, or untrusted validation error messages.
+Planner-declared unsupported categories and redacted schema issue paths are
+available to authenticated administrators. The planner's category is a model
+report, not a verified cause. Director job IDs are displayed separately from
+submission queue IDs. The panel retains at most 200 entries per process and is
+not a durable or complete cross-worker log.
 
 If a proposed plan fails world-rule preflight, ask the planner once to produce
 another complete plan using the same snapshot and a generic validation

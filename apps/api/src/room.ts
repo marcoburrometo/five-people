@@ -1014,7 +1014,8 @@ export class LiveRoom {
                 this.rootDiagnostics?.record({
                   kind: 'director-finished',
                   reason: 'impossible',
-                  queueSequence: planned.sequence,
+                  queueSequence: planned.queueSequence,
+                  directorSequence: planned.sequence,
                   episodeId: episode.id,
                   suggestionFailure:
                     'A partially executed plan belongs to another episode',
@@ -1035,7 +1036,8 @@ export class LiveRoom {
               this.rootDiagnostics?.record({
                 kind: 'director-finished',
                 reason: 'impossible',
-                queueSequence: planned.sequence,
+                queueSequence: planned.queueSequence,
+                directorSequence: planned.sequence,
                 episodeId: episode.id,
                 suggestionFailure: step
                   ? 'Remaining plan failed world-rule preflight'
@@ -1459,6 +1461,8 @@ export class LiveRoom {
           kind: 'provider-usage',
           purpose: 'director',
           provider: this.providerKind,
+          queueSequence: prepared.job.queueSequence,
+          directorSequence: prepared.job.sequence,
           episodeId: prepared.episode.id,
           worldSequence: prepared.snapshot.sequence,
           inputTokens,
@@ -1737,8 +1741,10 @@ export class LiveRoom {
             this.rootDiagnostics?.record({
               kind: 'director-finished',
               reason: 'invalid-output',
-              queueSequence: prepared.job.sequence,
-              detail,
+              queueSequence: prepared.job.queueSequence,
+              directorSequence: prepared.job.sequence,
+              episodeId: prepared.episode.id,
+              validationIssues: detail,
               outputShape,
             }),
           preflightFailed,
@@ -1747,7 +1753,11 @@ export class LiveRoom {
       ? 'A previous consequence belongs to another episode'
       : result.outcome === 'unsupported'
         ? 'Planner could not represent the suggestion'
-        : undefined;
+        : result.outcome === 'error' && result.reason === 'unrelated'
+          ? 'Plan did not pass the relevance assessment'
+          : undefined;
+    const plannerUnsupportedReason =
+      result.outcome === 'unsupported' ? result.reason : undefined;
     let steps: ReturnType<typeof normalizeSuggestionPlan> | undefined;
     if (result.outcome === 'plan') {
       const parsed = SuggestionPlanStepSchema.array()
@@ -1924,7 +1934,8 @@ export class LiveRoom {
         );
         this.rootDiagnostics?.record({
           kind: 'director-finished',
-          queueSequence: prepared.job.sequence,
+          queueSequence: prepared.job.queueSequence,
+          directorSequence: prepared.job.sequence,
           episodeId: prepared.episode.id,
           reason:
             result.outcome === 'error'
@@ -1935,6 +1946,7 @@ export class LiveRoom {
                 ? 'impossible'
                 : 'unsupported',
           suggestionFailure: failureDetail,
+          plannerUnsupportedReason,
           detail: retryableResult
             ? 'Plan did not pass relevance assessment; retrying'
             : result.outcome === 'impossible'

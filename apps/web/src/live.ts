@@ -23,13 +23,13 @@ import {
 } from './characters.js';
 import { initializeFullscreen } from './fullscreen.js';
 import {
-  describePublicEvent,
   EpisodeRecap,
   formatHistoryTime,
   historyEventCategory,
   LivePlaybackBacklog,
   LiveSceneContext,
   PublicEventCursor,
+  PublicEventDescriptions,
   showInHistory,
 } from './history.js';
 import { followHistory } from './history-scroll.js';
@@ -216,9 +216,7 @@ async function run() {
         snapshot.sequence === 0
           ? 'No events yet.'
           : 'Loading earlier events...';
-      const names = new Map(
-        snapshot.agents.map((agent) => [agent.id, agent.name]),
-      );
+      const eventDescriptions = new PublicEventDescriptions(snapshot);
       const characters = structuredClone(snapshot.agents);
       const characterButtons = new Map<string, HTMLButtonElement>();
       let selectedCharacter: string | undefined;
@@ -471,12 +469,12 @@ async function run() {
         );
         const loading = cursor.sequence < snapshot.sequence;
         dialogueElement.textContent = view.dialogue
-          ? `#${view.dialogue.sequence} · ${describePublicEvent(view.dialogue, names)}`
+          ? `#${view.dialogue.sequence} · ${eventDescriptions.describe(view.dialogue)}`
           : loading
             ? 'Loading public events...'
             : 'No public dialogue yet.';
         actionElement.textContent = view.action
-          ? `#${view.action.sequence} · ${describePublicEvent(view.action, names)}`
+          ? `#${view.action.sequence} · ${eventDescriptions.describe(view.action)}`
           : loading
             ? 'Loading public events...'
             : 'No visible action yet.';
@@ -508,7 +506,7 @@ async function run() {
         ) => {
           const entries = events.map((event) => {
             const item = document.createElement('li');
-            item.textContent = `#${event.sequence} · ${describePublicEvent(event, names)}`;
+            item.textContent = `#${event.sequence} · ${eventDescriptions.describe(event)}`;
             return item;
           });
           if (entries.length === 0) {
@@ -568,6 +566,7 @@ async function run() {
             .then(async () => {
               if (reset) return;
               if (!cursor.accept(event)) return;
+              eventDescriptions.add(event);
               recap.add(event);
               if (cursor.sequence % 50 === 0)
                 void refreshLiveRecap(cursor.sequence);
@@ -590,7 +589,7 @@ async function run() {
                 metadata.append(label, timestamp);
                 const description = document.createElement('p');
                 description.className = 'history-description';
-                description.textContent = describePublicEvent(event, names);
+                description.textContent = eventDescriptions.describe(event);
                 entry.append(metadata, description);
                 pending.push(entry);
                 visibleEvents += 1;
