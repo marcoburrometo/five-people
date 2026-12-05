@@ -35,6 +35,7 @@ import { followHistory } from './history-scroll.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { createPremiseView } from './premise.js';
 import { initializeShareRoom } from './share.js';
+import { initializeSound } from './sound.js';
 import { createStoryElapsedView } from './stats.js';
 import { createSuggestionCastView } from './suggestion-cast.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
@@ -44,6 +45,7 @@ import './live.css';
 import './experience.css';
 
 initializeTheme();
+initializeSound();
 initializeSuggestionDrawer();
 initializeAccountUi();
 initializeFullscreen();

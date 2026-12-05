@@ -72,6 +72,12 @@ const CHARACTER_COLORS = [
 ];
 
 export class RoomScene extends Phaser.Scene {
+  private audioContext: AudioContext | undefined;
+  private soundEnabled = false;
+  private readonly soundChanged = (event: Event) => {
+    const custom = event as CustomEvent<{ enabled: boolean }>;
+    this.setSoundEnabled(custom.detail.enabled);
+  };
   private readonly initialSnapshot: PublicSnapshot;
   private readonly agentPositions = new Map<string, Position>();
   private readonly agentStatuses = new Map<string, AgentStatus>();
@@ -110,6 +116,13 @@ export class RoomScene extends Phaser.Scene {
     super({ key: 'FivePeopleRoom' });
     this.initialSnapshot = PublicSnapshotSchema.parse(snapshot);
     this.onInspectAgent = onInspectAgent;
+    try {
+      this.soundEnabled =
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem('five-people-sound') === 'on';
+    } catch {
+      this.soundEnabled = false;
+    }
     this.sequence = this.initialSnapshot.sequence;
     this.environment = structuredClone(
       this.initialSnapshot.environment ?? {
@@ -131,6 +144,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   create() {
+    window.addEventListener('five-people:sound-changed', this.soundChanged);
     this.createFloor();
     this.createRoomFrame();
     for (const object of this.objects.values()) {
@@ -162,6 +176,7 @@ export class RoomScene extends Phaser.Scene {
     ) {
       throw new Error('Public event does not follow the current room state');
     }
+    this.playPublicEventSound(event);
 
     if (
       event.type === 'action.applied' ||
@@ -1597,10 +1612,84 @@ export class RoomScene extends Phaser.Scene {
   private onShutdown() {
     this.scale.off(Phaser.Scale.Events.RESIZE, this.resizeCamera, this);
     document.removeEventListener('keydown', this.dismissRecapOnEscape);
+    window.removeEventListener('five-people:sound-changed', this.soundChanged);
     this.recapDismissal?.remove();
     this.subtitle?.remove();
     this.characterRecap?.remove();
     this.speechBubble?.remove();
+    void this.audioContext?.close();
+    this.audioContext = undefined;
+  }
+
+  setSoundEnabled(enabled: boolean) {
+    this.soundEnabled = enabled;
+    if (!enabled) return;
+    if (!this.audioContext) this.audioContext = new AudioContext();
+    void this.audioContext.resume();
+  }
+
+  private playTone(
+    frequency: number,
+    duration = 0.08,
+    type: OscillatorType = 'sine',
+  ) {
+    if (!this.soundEnabled || typeof AudioContext === 'undefined') return;
+    if (!this.audioContext) this.audioContext = new AudioContext();
+    if (this.audioContext.state !== 'running') return;
+
+    const oscillator = this.audioContext.createOscillator();
+    const gain = this.audioContext.createGain();
+    const now = this.audioContext.currentTime;
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, now);
+    gain.gain.setValueAtTime(0.035, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    oscillator.connect(gain);
+    gain.connect(this.audioContext.destination);
+    oscillator.start(now);
+    oscillator.stop(now + duration);
+  }
+
+  private playPublicEventSound(event: PublicWorldEvent) {
+    if (!this.soundEnabled) return;
+    switch (event.type) {
+      case 'action.applied':
+        switch (event.payload.action.type) {
+          case 'SPEAK':
+            this.playTone(520, 0.07);
+            break;
+          case 'INTERACT':
+            this.playTone(
+              event.payload.action.interaction === 'punch' ||
+                event.payload.action.interaction === 'kick' ||
+                event.payload.action.interaction === 'slap'
+                ? 180
+                : 620,
+              0.11,
+              'triangle',
+            );
+            break;
+          case 'REACT':
+            this.playTone(420, 0.09, 'triangle');
+            break;
+          case 'USE_OBJECT':
+            this.playTone(360, 0.12, 'square');
+            break;
+        }
+        break;
+      case 'world.context_changed':
+        this.playTone(280, 0.1, 'triangle');
+        break;
+      case 'world.weather_changed':
+        this.playTone(220, 0.14, 'sine');
+        break;
+      case 'world.object_added':
+        this.playTone(480, 0.08, 'sine');
+        break;
+      case 'world.object_removed':
+        this.playTone(260, 0.08, 'triangle');
+        break;
+    }
   }
 
   private requireAgent(agentId: string) {
