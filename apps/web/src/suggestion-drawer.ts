@@ -66,8 +66,8 @@ export function initializeSuggestionDrawer() {
   };
   open.addEventListener('click', () => {
     show(drawer);
-    let target: HTMLElement = accountLink;
-    let content: HTMLElement = accountLink;
+    let target: HTMLElement = accountLink.hidden ? close : accountLink;
+    let content: HTMLElement = target;
     if (!paidPanel.hidden) {
       target = paidInput.disabled ? paidForm : paidInput;
       content = paidForm;

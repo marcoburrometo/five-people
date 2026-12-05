@@ -25,6 +25,7 @@
           <a href="/replays/">All replays</a>
           <a href="/about/">About</a>
           <a href="https://github.com/marcoburrometo/five-people" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://www.instagram.com/five.peoplelive/" target="_blank" rel="noopener noreferrer">Instagram @five.peoplelive</a>
           <a href="#account-heading">Account</a>
           <button id="sound-toggle" class="theme-toggle" type="button" aria-pressed="false" hidden>Sounds <span id="sound-state" aria-hidden="true">Off</span></button>
           <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" hidden>Dark theme <span id="theme-state" aria-hidden="true">Off</span></button>
@@ -34,7 +35,7 @@
         <div class="live-toolbar">
           <div class="show-actions">
             <button id="suggestions-open" class="participate-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Make a suggestion <span aria-hidden="true">↗</span></button>
-            <p id="signup-offer" class="signup-offer" hidden>Create a free account to get <strong>2 credits</strong> toward a story suggestion. The characters decide how it unfolds. Emails with + before @ are not eligible. <a id="signup-offer-link" href="#account-heading">Join in</a></p>
+            <p id="signup-offer" class="signup-offer" hidden>Have an idea for the room? Eligible new accounts start with <strong>2 free credits</strong>. <a id="signup-offer-link" href="#account-heading">Join the story</a></p>
             <div id="wallet-shortcut" class="wallet-shortcut" hidden>
               <p aria-live="polite" aria-atomic="true"><strong id="wallet-shortcut-count">—</strong> <span id="wallet-shortcut-label">credits available</span></p>
               <button id="wallet-add" class="primary" type="button" aria-haspopup="dialog" aria-controls="wallet-drawer" disabled>Add credits</button>
@@ -186,9 +187,9 @@
           <button id="suggestions-close" type="button" autofocus>Close</button>
         </div>
         <p class="suggestions-intro">Suggest a small event for the room. If approved, it joins the public queue; the characters decide how to respond.</p>
-        <p id="suggestions-account-prompt" class="suggestions-account-prompt">Help shape what happens next. Create a free account and get 2 credits toward a story suggestion; the characters choose how to respond. Emails with + before @ are not eligible.</p>
-        <a id="suggestions-account-link" class="suggestion-account-action" href="#account-heading">Create account · Get 2 free credits</a>
-        <p id="suggestions-signin-prompt" class="suggestions-signin-prompt">Already have an account? <a id="suggestions-signin-link" href="#account-heading">Sign in</a></p>
+        <p id="suggestions-account-prompt" class="suggestions-account-prompt" hidden>Join the story with your own idea. Eligible new accounts start with 2 free credits; approved suggestions enter the queue and the characters decide how to respond.</p>
+        <a id="suggestions-account-link" class="suggestion-account-action" href="#account-heading" hidden>Create a free account</a>
+        <p id="suggestions-signin-prompt" class="suggestions-signin-prompt" hidden>Already have an account? <a id="suggestions-signin-link" href="#account-heading">Sign in</a></p>
         <section id="root-suggestion" hidden aria-label="Administrator story suggestion">
           <form id="root-form" tabindex="-1">
             <label for="root-text">Your story suggestion</label>
@@ -297,8 +298,11 @@
         <section class="account" aria-labelledby="account-heading">
           <p class="section-number">03 / PARTICIPATE</p>
           <h2 id="account-heading" tabindex="-1">Spectator account</h2>
-          <div id="account-guest">
-            <p>Create a free account to get 2 credits toward story suggestions. Characters decide how they respond. Emails with + before @ are not eligible.</p>
+          <div id="account-guest" hidden>
+            <div class="account-invitation">
+              <h3>Bring your ideas into the room.</h3>
+              <p>Create a free account to suggest what happens next. Eligible new accounts start with <strong>2 free credits</strong>; the characters decide how the story unfolds.</p>
+            </div>
             <form id="account-form">
               <label>
                 Email
@@ -309,16 +313,16 @@
                 <input
                   name="password"
                   type="password"
-                  autocomplete="current-password"
+                  autocomplete="new-password"
                   minlength="6"
                   required
                 />
               </label>
-              <button id="account-sign-in" type="submit" name="action" value="sign-in" class="primary">
-                Sign in
+              <button id="account-register" type="submit" name="action" value="register" class="primary">
+                Create free account
               </button>
-              <button id="account-register" type="submit" name="action" value="register">
-                Create account
+              <button id="account-sign-in" type="submit" name="action" value="sign-in">
+                Sign in
               </button>
             </form>
           </div>
@@ -382,7 +386,7 @@
             </details>
           </div>
           <p id="account-status" role="status">
-            Sign in to use a spectator credit wallet.
+            Checking account...
           </p>
         </section>
       </div>

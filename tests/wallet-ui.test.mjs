@@ -362,3 +362,30 @@ test('paused top-ups cannot be started and admin accounts do not display a purch
   assert.equal(ui.node('wallet-shortcut').hidden, true);
   assert.equal(ui.node('paid-suggestions').hidden, true);
 });
+
+test('an insufficient balance highlights the available top-up action', async (t) => {
+  const ui = setup(t);
+  ui.balance.availableCredits = 0;
+  await ui.setAccount(ui.user);
+  assert.equal(ui.node('paid-suggestion-submit').disabled, true);
+  assert.equal(ui.node('suggestion-wallet-open').disabled, false);
+  assert.equal(
+    ui.node('suggestion-wallet-open').textContent,
+    'Add credits to continue',
+  );
+  assert.equal(
+    ui.node('suggestion-wallet-open').attributes.get('data-needed'),
+    'true',
+  );
+});
+
+test('unavailable top-ups are not promoted for an insufficient balance', async (t) => {
+  const ui = setup(t, { config: { topUpsEnabled: false } });
+  ui.balance.availableCredits = 0;
+  await ui.setAccount(ui.user);
+  assert.equal(ui.node('suggestion-wallet-open').disabled, true);
+  assert.equal(
+    ui.node('suggestion-wallet-open').attributes.get('data-needed'),
+    'false',
+  );
+});

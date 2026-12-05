@@ -194,6 +194,18 @@ test('a locked suggestion remains visible without focusing a hidden sign-in link
   }
 });
 
+test('opening while account state loads focuses the close button, not a hidden signup link', () => {
+  const ui = setup();
+  try {
+    ui.accountLink.hidden = true;
+    ui.open.emit('click');
+    assert.equal(ui.close.focused, true);
+    assert.equal(ui.accountLink.focused, undefined);
+  } finally {
+    ui.cleanup();
+  }
+});
+
 test('Add credits opens only the wallet, and switching drawers preserves the scroll lock', () => {
   const ui = setup();
   try {

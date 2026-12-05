@@ -35,7 +35,8 @@ an empty queue. Recent suggestion responses remain available in a disclosure.
 Suggestions and wallet management use independent native drawers. The
 suggestion CTA focuses the eligible text input; Add credits opens only the
 wallet's balance, offers and transaction history. A low-balance spectator can
-also switch to the wallet from the form without losing their text. Selecting
+also switch to the wallet from an emphasized, contextual action without losing
+their text, provided top-ups are available. Selecting
 an available character inserts their current name at the suggestion cursor.
 Names update with the current public cast and are unavailable when the room
 cannot be loaded. Selecting
@@ -59,11 +60,14 @@ publish a separate public synopsis; unreviewed episodes say so explicitly.
 The same control lets an administrator review, edit and publish each
 character's public role, traits and history. The cast detail panel updates
 after publication and keeps unpublished and private material out of view.
-Guests see the two-free-credit offer beside the suggestion action, in the
-suggestion drawer and next to account registration. The toolbar offer links
+Guests see the eligible-account credit offer beside the suggestion action, in
+the suggestion drawer and next to account registration. The toolbar offer links
 directly to registration and disappears after sign-in. The drawer separates
-create-account and sign-in actions; after successful authentication from either
-entry point, it returns the viewer to the suggestion composer.
+create-account and sign-in actions, and hides both while authentication is
+unresolved or the viewer is signed in. Registration leads with the value of
+joining the story; its primary action matches the entry point, including Enter.
+After successful authentication from either entry point, the viewer returns to
+the suggestion composer.
 
 Connection and simulation statuses must reflect their real state; loading,
 empty and error messages remain visible. A skip link, focus indicators,

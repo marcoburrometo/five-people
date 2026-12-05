@@ -875,7 +875,7 @@ html.suggestions-open {
   line-height: 1.5;
 }
 
-.suggestion-account-action {
+.suggestion-account-action:not([hidden]) {
   display: flex;
   justify-content: center;
   margin: 0.75rem 0;
@@ -968,6 +968,16 @@ html.suggestions-open {
 #wallet-summary {
   margin: 0;
   color: var(--cream-dim);
+}
+
+#suggestion-wallet-open[data-needed="true"]:not(:disabled) {
+  border-color: #242135;
+  background: #d7ed88;
+  color: #242135;
+}
+
+#suggestion-wallet-open[data-needed="true"]:not(:disabled):hover {
+  background: #c6df70;
 }
 
 .wallet-topups {
@@ -1202,6 +1212,23 @@ html.suggestions-open {
 
 #account-guest {
   width: 100%;
+}
+
+.account-invitation {
+  margin-bottom: 1.25rem;
+  padding: 1.25rem;
+  background: var(--story-panel);
+}
+
+.account-invitation h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.3rem;
+}
+
+.account-invitation p {
+  max-width: 55ch;
+  margin: 0;
+  line-height: 1.5;
 }
 
 #account-form label {

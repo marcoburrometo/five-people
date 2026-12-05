@@ -62,6 +62,7 @@ export function initializeWalletSuggestions(
   let busy = false;
   let cost = 0;
   let available = 0;
+  let balanceLoaded = false;
   let deficit = 0;
   let live = false;
   let suggestionsEnabled = false;
@@ -84,12 +85,20 @@ export function initializeWalletSuggestions(
     });
   };
   const updateSubmit = () => {
+    const needsCredits =
+      balanceLoaded && suggestionsEnabled && available < cost && deficit === 0;
     submit.disabled =
       !suggestionsEnabled ||
       busy ||
       Boolean(suggestionId) ||
       available < cost ||
       deficit > 0;
+    suggestionWallet.textContent =
+      needsCredits && topUpsEnabled ? 'Add credits to continue' : 'Add credits';
+    suggestionWallet.setAttribute(
+      'data-needed',
+      String(needsCredits && topUpsEnabled),
+    );
   };
   const updateTopUps = () => {
     addCredits.disabled = !topUpsEnabled;
@@ -120,6 +129,7 @@ export function initializeWalletSuggestions(
       if (currentRevision !== revision) return;
       available = wallet.balance.availableCredits;
       deficit = wallet.balance.creditDeficit ?? 0;
+      balanceLoaded = true;
       showBalance(wallet.balance);
       showSummary(
         `${available} credit${available === 1 ? '' : 's'} available. Each suggestion costs ${cost} credit${cost === 1 ? '' : 's'}. Credits are non-transferable and don't expire.${deficit > 0 ? ` Balance adjustment: ${deficit} credit${deficit === 1 ? '' : 's'} outstanding. New suggestions are paused; top-ups and released credits cover this first. No automatic charge is made.` : ''}${!suggestionsEnabled ? ' New suggestions are temporarily paused.' : ''}`,
@@ -142,6 +152,7 @@ export function initializeWalletSuggestions(
         "Couldn't load your balance. Check your connection or reload the page to try again.",
       );
       available = 0;
+      balanceLoaded = false;
       showBalance(undefined);
       updateSubmit();
     }
@@ -297,6 +308,7 @@ export function initializeWalletSuggestions(
     lastSuggestionFeedback = undefined;
     busy = false;
     available = 0;
+    balanceLoaded = false;
     deficit = 0;
     suggestionsEnabled = false;
     topUpsEnabled = false;

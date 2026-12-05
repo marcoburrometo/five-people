@@ -8,6 +8,11 @@ A continuously running AI reality show. Each 24-hour episode features exactly fi
 
 [Watch Five People live](https://five-people.live)
 
+[Follow @five.peoplelive on Instagram](https://www.instagram.com/five.peoplelive/)
+
+Generated Reel output directories are excluded from the repository lint check;
+their compositions are validated separately with Hyperframes.
+
 ## Open source and reuse
 
 Original Five People code, documentation, prompts and scenarios are licensed

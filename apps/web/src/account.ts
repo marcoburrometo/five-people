@@ -666,6 +666,10 @@ export function initializeAccountUi() {
   const setAccountAction = (action: 'register' | 'sign-in') => {
     signInButton.classList.toggle('primary', action === 'sign-in');
     registerButton.classList.toggle('primary', action === 'register');
+    const primaryButton = action === 'register' ? registerButton : signInButton;
+    const secondaryButton =
+      action === 'register' ? signInButton : registerButton;
+    form.insertBefore(primaryButton, secondaryButton);
     passwordInput.autocomplete =
       action === 'register' ? 'new-password' : 'current-password';
   };
@@ -703,6 +707,7 @@ export function initializeAccountUi() {
     pendingRestart = undefined;
     const currentRevision = revision;
     if (!user) {
+      setAccountAction('register');
       guestPanel.hidden = false;
       signedInPanel.hidden = true;
       status.textContent = 'Sign in to use a spectator credit wallet.';
