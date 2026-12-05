@@ -116,7 +116,10 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   episodes can use Gemini-generated drafts based only on public episode
   information or have profiles written manually. Draft generation is
   unavailable with the fake provider. Drafts are not visible before approval.
-  Generated episodes show an unpublished state until reviewed; the authored
+  Midnight (UTC) daily episodes publish their generated plot and cast
+  automatically, without admin review; if auto-publishing fails, manual review
+  remains available. Generated administrative restarts show an unpublished
+  state until reviewed; the authored
   daily scenario displays its existing public setting. The live room and replay
   show the approved plot without exposing the private setup.
 - An explicit restart discards unfinished suggestions from the old story.

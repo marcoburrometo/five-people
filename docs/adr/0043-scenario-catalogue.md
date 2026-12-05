@@ -23,6 +23,11 @@ is distinct from a visual room theme and may require different world rules.
   provider input and output as untrusted. If generation is unavailable or
   invalid, persist the authored cast and story for the same scenario and expose
   the fallback to administrators. Never log private prompts or secrets.
+- Generated daily (midnight) setups are published automatically after the
+  same public-premise and cast safety validation used for manual review; a
+  failed auto-publish falls back to manual admin review. Administrative
+  restarts still require review. Daily scenario selection is an independent
+  seeded uniform draw over every template.
 - Author scenario maps and bounded server-authoritative mechanics. Validate
   actions and record effects for deterministic replay; rendering is
   presentation-only and cannot generate state or invoke models.
