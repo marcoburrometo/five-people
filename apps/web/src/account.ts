@@ -557,6 +557,7 @@ export function initializeAccountUi() {
                 ? `suggestions in provider context: ${entry.suggestionsInContext}`
                 : '',
               entry.reason ? `result: ${entry.reason}` : '',
+              entry.suggestionFailure ?? '',
               entry.detail ?? '',
               entry.actionType ? `action: ${entry.actionType}` : '',
               entry.inputTokens !== undefined

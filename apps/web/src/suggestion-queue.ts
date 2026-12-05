@@ -52,8 +52,11 @@ export function createSuggestionQueueView() {
               : 'Processing failed; will retry',
           responded: 'Relevant response or interaction recorded',
           completed: 'Suggestion completed',
-          unsupported: 'Could not interpret or support this suggestion',
-          impossible: 'The suggestion cannot be completed in this episode',
+          unsupported:
+            entry.sequence !== undefined
+              ? 'Added as a story cue; no supported outcome confirmed'
+              : 'Could not interpret or support this suggestion',
+          impossible: 'Could not validate a plan in this episode',
           discarded: 'Discarded when a new episode started',
         };
         const label =

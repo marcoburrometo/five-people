@@ -61,7 +61,7 @@ export function createRootApi(
       userId: string,
       value: unknown,
     ): Promise<{ sequence: number; duplicate: boolean } | undefined>;
-    publicSuggestionQueue(): Promise<unknown>;
+    publicSuggestionQueue(episodeId?: string): Promise<unknown>;
   },
   settings: Parameters<typeof assertLocalRootEnvironment>[0],
   diagnostics?: RootDiagnostics,
@@ -70,6 +70,7 @@ export function createRootApi(
       userId: string,
       value: unknown,
     ): Promise<{ episodeId: string; duplicate: boolean }>;
+    currentEpisode?(): Promise<{ id: string }>;
     existingEpisodeRestart?(
       userId: string,
       value: unknown,
@@ -137,7 +138,8 @@ export function createRootApi(
         return response.status(405).json({ error: 'Method not allowed' });
       response.setHeader?.('Cache-Control', 'no-store');
       try {
-        return response.json(await queue.publicSuggestionQueue());
+        const episode = await restart?.currentEpisode?.();
+        return response.json(await queue.publicSuggestionQueue(episode?.id));
       } catch {
         console.error('Suggestion queue unavailable.');
         return response

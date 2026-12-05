@@ -90,6 +90,7 @@ test('queue failure clears stale entries and counts instead of claiming there ar
       { sequence: 8, text: 'Mara hugs Jules.', status: 'executing' },
     ],
   });
+
   assert.match(
     node('suggestion-follow-through').children[0].textContent,
     /Relevant response or interaction recorded/,
@@ -106,4 +107,26 @@ test('queue failure clears stale entries and counts instead of claiming there ar
   assert.match(node('suggestions-status').textContent, /unavailable; retrying/);
   view.render(pending);
   assert.equal(node('queue-count').textContent, '2 waiting');
+});
+
+test('unsupported queued suggestions are identified as cues, not completed outcomes', (t) => {
+  const { view, node } = setup(t);
+  view.render({
+    entries: [],
+    nextEligibleAt: null,
+    followThrough: [
+      {
+        sequence: 63,
+        text: 'A character shares news.',
+        status: 'unsupported',
+      },
+      { initialEpisodeId: 'episode-1', status: 'unsupported' },
+    ],
+  });
+  const entries = node('suggestion-follow-through').children;
+  assert.match(
+    entries[0].textContent,
+    /story cue; no supported outcome confirmed/,
+  );
+  assert.match(entries[1].textContent, /Could not interpret or support/);
 });

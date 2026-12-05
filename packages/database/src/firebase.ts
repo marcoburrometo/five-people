@@ -2165,7 +2165,7 @@ export class FirestoreSimulationRepository
     return QueuedInterventionSchema.parse(entry.data());
   }
 
-  async publicSuggestionQueue() {
+  async publicSuggestionQueue(episodeId?: string) {
     const queueRef = this.firestore
       .collection('rootInterventionQueue')
       .doc('state');
@@ -2211,7 +2211,9 @@ export class FirestoreSimulationRepository
         .map((document) => DirectorJobSchema.parse(document.data()))
         .filter(
           (job, index, all) =>
-            all.findIndex((other) => other.sequence === job.sequence) === index,
+            all.findIndex((other) => other.sequence === job.sequence) ===
+              index &&
+            (episodeId === undefined || job.originEpisodeId === episodeId),
         )
         .slice(0, 100);
       const outcomes = jobs.length

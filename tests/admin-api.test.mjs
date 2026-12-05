@@ -55,7 +55,14 @@ test('production suggestions and restarts require admin, moderation and audited 
     record() {},
     snapshot: () => ({
       history: 'current-process-only',
-      entries: [{ at, kind: 'decision-finished', detail: 'private' }],
+      entries: [
+        {
+          at,
+          kind: 'director-finished',
+          detail: 'private',
+          suggestionFailure: 'Proposed plan failed world-rule preflight',
+        },
+      ],
     }),
   };
   const controls = {
@@ -143,6 +150,10 @@ test('production suggestions and restarts require admin, moderation and audited 
   );
   assert.equal(diagnostic.status, 200);
   assert.equal(diagnostic.body.entries[0].detail, undefined);
+  assert.equal(
+    diagnostic.body.entries[0].suggestionFailure,
+    'Proposed plan failed world-rule preflight',
+  );
 });
 
 test('production initial setup requires the admin claim', async () => {

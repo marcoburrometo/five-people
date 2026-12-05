@@ -53,6 +53,7 @@ export type SuggestionPlanner = (
     detail: string;
     outputShape: string;
   }) => void,
+  preflightFailed?: boolean,
 ) => Promise<SuggestionPlanResult>;
 
 export function createFakeSuggestionPlanner(): SuggestionPlanner {
@@ -146,7 +147,14 @@ export function createSuggestionPlanner(options: {
   clock: { now(): Date };
   timeoutMs: number;
 }): SuggestionPlanner {
-  return async (job, snapshot, onUsage, previousEvents, onInvalidOutput) => {
+  return async (
+    job,
+    snapshot,
+    onUsage,
+    previousEvents,
+    onInvalidOutput,
+    preflightFailed,
+  ) => {
     const call = async (system: string, input: unknown) => {
       const reservation = options.budget.reserve(
         options.clock.now().toISOString().slice(0, 10),
@@ -211,6 +219,12 @@ export function createSuggestionPlanner(options: {
       objects: snapshot.objects,
       environment: snapshot.environment,
       previousEvents: previousEvents ?? [],
+      ...(preflightFailed
+        ? {
+            feedback:
+              'The previous plan failed world-rule validation. Produce a different valid plan using the available characters, objects and positions, or return unsupported.',
+          }
+        : {}),
       objectKinds: MapObjectKindSchema.options.filter(
         (kind) => kind !== 'other',
       ),

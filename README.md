@@ -57,7 +57,9 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   narrow screens; the introduction follows the scene. A full-screen control
   expands the live page where the browser supports it; on wide screens,
   Expand room gives the scene the full width and places history below. The public suggestion
-  queue has pending counts, explicit positions and recent response details. A shortcut
+  queue has pending counts, explicit positions and recent response details for
+  suggestions applied in the current episode. An unsupported queued suggestion
+  is still a story cue, not a confirmed outcome. A shortcut
   beside the suggestion CTA links to it. Share the room opens the device's share
   sheet or copies the room link; if neither works, the link can be copied manually.
   The Suggestions drawer opens directly on the eligible submission input and

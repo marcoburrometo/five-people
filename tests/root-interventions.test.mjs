@@ -271,6 +271,7 @@ test('model planner retries invalid structured output with the authoritative sch
     undefined,
     undefined,
     (diagnostic) => diagnostics.push(diagnostic),
+    true,
   );
   assert.equal(result.outcome, 'plan');
   assert.equal(calls.length, 4);
@@ -278,6 +279,7 @@ test('model planner retries invalid structured output with the authoritative sch
   assert.match(calls[0][0].content, /"weather"/);
   assert.match(calls[1][0].content, /previous response was invalid/);
   assert.match(calls[3][0].content, /previous response was invalid/);
+  assert.match(JSON.parse(calls[0][1].content).feedback, /failed world-rule/);
   assert.equal(diagnostics.length, 2);
   assert.match(diagnostics[0].detail, /proposal attempt 1/);
   assert.match(diagnostics[0].outputShape, /"weather"/);
@@ -1053,6 +1055,160 @@ test(
 );
 
 test(
+  'a failed plan preflight is replanned once before committing a valid consequence',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const app = initializeApp(
+      { projectId: `demo-preflight-retry-${randomUUID()}` },
+      randomUUID(),
+    );
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app));
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const feedback = [];
+    const room = new LiveRoom(repository, clock, settings.provider, 'worker', {
+      ...settings,
+      rootInterventions: true,
+      suggestionAssessor: async () => 'related',
+      suggestionPlanner: async (
+        _job,
+        _snapshot,
+        _usage,
+        _previous,
+        _invalid,
+        retry,
+      ) => {
+        feedback.push(retry);
+        return {
+          outcome: 'plan',
+          steps: retry
+            ? [
+                {
+                  type: 'scene',
+                  changes: [{ type: 'weather', weather: 'rain' }],
+                },
+              ]
+            : [
+                {
+                  type: 'action',
+                  command: {
+                    agentId: 'mara-chen',
+                    action: {
+                      type: 'INTERACT',
+                      targetAgentId: 'missing',
+                      interaction: 'kiss',
+                    },
+                  },
+                },
+              ],
+        };
+      },
+    });
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'It rains',
+      });
+      await room.tick();
+      const episode = await room.currentEpisode();
+      await waitForSuggestionPlanning(repository, episode.id);
+      assert.deepEqual(feedback, [false, true]);
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'executing',
+      );
+      await room.tick();
+      await room.stop();
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'completed',
+      );
+      const events = await repository.readEventsAfter(episode.id, 0);
+      assert.deepEqual(
+        events.map((event) => event.type),
+        ['root.intervention', 'world.context_changed'],
+      );
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'an unrelated durable plan retries with safe diagnostic details',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-unrelated-${randomUUID()}` },
+      randomUUID(),
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app));
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const trace = createRootDiagnostics(clock);
+    const room = new LiveRoom(repository, clock, settings.provider, 'worker', {
+      ...settings,
+      rootInterventions: true,
+      rootDiagnostics: trace,
+      suggestionAssessor: async () => 'unrelated',
+      suggestionPlanner: async () => ({
+        outcome: 'plan',
+        steps: [
+          { type: 'scene', changes: [{ type: 'weather', weather: 'rain' }] },
+        ],
+      }),
+    });
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'It snows',
+      });
+      await room.tick();
+      await room.stop();
+      const episode = await room.currentEpisode();
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'retrying',
+      );
+      const diagnostic = trace
+        .snapshot()
+        .entries.find((entry) => entry.kind === 'director-finished');
+      assert.equal(diagnostic.reason, 'provider-error');
+      assert.equal(diagnostic.queueSequence, 1);
+      assert.equal(diagnostic.episodeId, episode.id);
+      assert.equal(
+        diagnostic.suggestionFailure,
+        'Plan did not pass the relevance assessment',
+      );
+      assert.equal(
+        diagnostic.detail,
+        'Plan did not pass relevance assessment; retrying',
+      );
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
   'an invalid later plan step prevents earlier consequences from committing',
   { skip: !process.env.FIRESTORE_EMULATOR_HOST },
   async () => {
@@ -1073,6 +1229,8 @@ test(
     });
     const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
     const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const trace = createRootDiagnostics(clock);
+    let planningAttempts = 0;
     const room = new LiveRoom(
       repository,
       clock,
@@ -1081,7 +1239,9 @@ test(
       {
         ...settings,
         rootInterventions: true,
+        rootDiagnostics: trace,
         async suggestionPlanner() {
+          planningAttempts += 1;
           return {
             outcome: 'plan',
             steps: [
@@ -1117,6 +1277,17 @@ test(
         (await repository.publicSuggestionQueue()).followThrough[0].status,
         'impossible',
       );
+      assert.equal(planningAttempts, 2);
+      const diagnostic = trace
+        .snapshot()
+        .entries.find((entry) => entry.kind === 'director-finished');
+      assert.equal(diagnostic.reason, 'impossible');
+      assert.equal(
+        diagnostic.suggestionFailure,
+        'Proposed plan failed world-rule preflight',
+      );
+      assert.equal(diagnostic.queueSequence, 1);
+      assert.equal(diagnostic.episodeId, episode.id);
       assert.deepEqual(
         (await repository.readEventsAfter(episode.id, 0)).map(
           (event) => event.type,
@@ -2010,11 +2181,18 @@ test('public queue endpoint returns only the repository projection without authe
       async enqueueRootIntervention() {
         assert.fail('Unexpected enqueue');
       },
-      async publicSuggestionQueue() {
+      async publicSuggestionQueue(episodeId) {
+        assert.equal(episodeId, 'episode-current');
         return projection;
       },
     },
     settings,
+    undefined,
+    {
+      async currentEpisode() {
+        return { id: 'episode-current' };
+      },
+    },
   );
   const response = await dispatch(
     handler,
@@ -2064,6 +2242,78 @@ test('public queue endpoint returns only the repository projection without authe
     503,
   );
 });
+
+test(
+  'recent suggestion responses are scoped to their originating episode while pending entries remain global',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-queue-episode-${randomUUID()}` },
+      `queue-episode-${randomUUID()}`,
+    );
+    const firestore = getFirestore(app);
+    const repository = new FirestoreSimulationRepository(firestore);
+    try {
+      const state = firestore.collection('suggestionDirector').doc('state');
+      const batch = firestore.batch();
+      batch.set(state, { lastEnqueued: 3, lastApplied: 2 });
+      for (const [sequence, originEpisodeId, status] of [
+        [1, 'episode-old', 'done'],
+        [2, 'episode-current', 'done'],
+        [3, 'episode-old', 'pending'],
+      ]) {
+        const id = String(sequence).padStart(16, '0');
+        batch.set(state.collection('jobs').doc(id), {
+          sequence,
+          source: 'root',
+          text: `Suggestion ${sequence}`,
+          durable: true,
+          state: status,
+          originEpisodeId,
+          queueSequence: sequence,
+        });
+        if (status === 'done')
+          batch.set(state.collection('outcomes').doc(id), {
+            outcome: 'unsupported',
+            at: 1,
+          });
+      }
+      await batch.commit();
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'Still waiting',
+      });
+      const current = await repository.publicSuggestionQueue('episode-current');
+      assert.deepEqual(
+        current.entries.map((entry) => entry.text),
+        ['Still waiting'],
+      );
+      assert.deepEqual(
+        current.followThrough.map((entry) => entry.sequence),
+        [2],
+      );
+      const next = await repository.publicSuggestionQueue('episode-next');
+      assert.equal(next.followThrough, undefined);
+      assert.equal(next.entries.length, 1);
+      assert.deepEqual(
+        (
+          await repository.publicSuggestionQueue('episode-old')
+        ).followThrough.map((entry) => entry.sequence),
+        [3, 1],
+      );
+    } finally {
+      await deleteApp(app);
+    }
+  },
+);
 
 test('simulation status is public but only root can pause and resume', async () => {
   let running = true;
@@ -3429,9 +3679,11 @@ test(
     let time = Date.parse('2035-05-01T12:00:00.000Z');
     const clock = { now: () => new Date(time) };
     const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const trace = createRootDiagnostics(clock);
     const room = new LiveRoom(repository, clock, settings.provider, 'worker', {
       ...settings,
       rootInterventions: true,
+      rootDiagnostics: trace,
     });
     try {
       await repository.enqueueRootIntervention('root', {
@@ -3440,6 +3692,15 @@ test(
       });
       await room.tick();
       await room.stop();
+      const diagnostic = trace
+        .snapshot()
+        .entries.find((entry) => entry.kind === 'director-finished');
+      assert.equal(diagnostic.reason, 'unsupported');
+      assert.equal(
+        diagnostic.suggestionFailure,
+        'Planner could not represent the suggestion',
+      );
+      assert.equal(diagnostic.queueSequence, 1);
       time += 30_000;
       const later = new LiveRoom(
         repository,

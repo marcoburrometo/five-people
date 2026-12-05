@@ -13,6 +13,7 @@ import {
   PublishCastRequestSchema,
   PublishPremiseRequestSchema,
   publicGeneratedProfiles,
+  type RootDiagnostic,
   RootEpisodeRestartRequestSchema,
   RootInitialSetupSchema,
   SuggestionPlanStepSchema,
@@ -1009,6 +1010,15 @@ export class LiveRoom {
                 now.getTime(),
                 planned.plan.nextStep === 0 ? 'reset-plan' : 'impossible',
               );
+              if (planned.plan.nextStep !== 0)
+                this.rootDiagnostics?.record({
+                  kind: 'director-finished',
+                  reason: 'impossible',
+                  queueSequence: planned.sequence,
+                  episodeId: episode.id,
+                  suggestionFailure:
+                    'A partially executed plan belongs to another episode',
+                });
               return;
             }
             const remaining = planned.plan.steps.slice(planned.plan.nextStep);
@@ -1022,6 +1032,15 @@ export class LiveRoom {
                 now.getTime(),
                 'impossible',
               );
+              this.rootDiagnostics?.record({
+                kind: 'director-finished',
+                reason: 'impossible',
+                queueSequence: planned.sequence,
+                episodeId: episode.id,
+                suggestionFailure: step
+                  ? 'Remaining plan failed world-rule preflight'
+                  : 'Remaining plan has no executable step',
+              });
               return;
             }
             const applied = applySuggestionStep(
@@ -1667,13 +1686,16 @@ export class LiveRoom {
     });
   }
 
-  private async planSuggestion(prepared: {
-    episode: PublicEpisode;
-    job: DirectorJob;
-    world: WorldState;
-    snapshot: PublicSnapshot;
-    fencingToken: number;
-  }) {
+  private async planSuggestion(
+    prepared: {
+      episode: PublicEpisode;
+      job: DirectorJob;
+      world: WorldState;
+      snapshot: PublicSnapshot;
+      fencingToken: number;
+    },
+    preflightFailed = false,
+  ) {
     if (!this.suggestionPlanner) return;
     const previousEvents: PublicWorldEvent[] = [];
     let previousUnavailable = false;
@@ -1719,7 +1741,13 @@ export class LiveRoom {
               detail,
               outputShape,
             }),
+          preflightFailed,
         );
+    let failureDetail: RootDiagnostic['suggestionFailure'] = previousUnavailable
+      ? 'A previous consequence belongs to another episode'
+      : result.outcome === 'unsupported'
+        ? 'Planner could not represent the suggestion'
+        : undefined;
     let steps: ReturnType<typeof normalizeSuggestionPlan> | undefined;
     if (result.outcome === 'plan') {
       const parsed = SuggestionPlanStepSchema.array()
@@ -1740,13 +1768,24 @@ export class LiveRoom {
         prepared.snapshot,
         prepared.job.text,
       )
-    )
+    ) {
       result = { outcome: 'unsupported' };
+      failureDetail = 'Animal removal could not be identified unambiguously';
+    }
     if (result.outcome === 'plan') {
       try {
         steps = normalizeSuggestionPlan(result.steps, prepared.job.sequence);
-      } catch {
-        console.error('Suggestion plan normalization failed.');
+      } catch (error) {
+        const detail =
+          error instanceof Error &&
+          error.message === 'Duplicate proposed object ID'
+            ? 'Plan contains duplicate proposed object IDs'
+            : error instanceof Error &&
+                error.message === 'Unsupported scene object'
+              ? 'Plan contains an unsupported scene object'
+              : 'Suggestion plan normalization failed';
+        console.error(detail);
+        failureDetail = detail;
         result = {
           outcome: 'error',
           reason: 'invalid-output',
@@ -1777,6 +1816,7 @@ export class LiveRoom {
           )
         ) {
           result = { outcome: 'unsupported' };
+          failureDetail = 'Proposed speech failed privacy or safety checks';
           break;
         }
         if (!this.planSpeechModerator) {
@@ -1786,6 +1826,7 @@ export class LiveRoom {
         try {
           if (!(await this.planSpeechModerator(text))) {
             result = { outcome: 'unsupported' };
+            failureDetail = 'Proposed speech was rejected by moderation';
             break;
           }
         } catch {
@@ -1801,7 +1842,12 @@ export class LiveRoom {
         this.clock.now(),
       );
       if (!checked.ok) {
+        if (!preflightFailed) {
+          await this.planSuggestion(prepared, true);
+          return;
+        }
         result = { outcome: 'impossible' };
+        failureDetail = 'Proposed plan failed world-rule preflight';
       } else {
         const assessment = await this.suggestionAssessor?.(
           prepared.job,
@@ -1816,11 +1862,14 @@ export class LiveRoom {
           (inputTokens, outputTokens) =>
             this.recordAssessmentUsage(inputTokens, outputTokens),
         );
-        if (assessment !== 'related')
+        if (assessment !== 'related') {
           result = {
             outcome: 'error',
             reason: assessment === 'unrelated' ? 'unrelated' : 'provider-error',
           };
+          if (assessment === 'unrelated')
+            failureDetail = 'Plan did not pass the relevance assessment';
+        }
       }
     }
     await this.exclusive(async () => {
@@ -1875,13 +1924,17 @@ export class LiveRoom {
         );
         this.rootDiagnostics?.record({
           kind: 'director-finished',
-          reason: retryableResult
-            ? 'provider-error'
-            : result.outcome === 'error'
+          queueSequence: prepared.job.sequence,
+          episodeId: prepared.episode.id,
+          reason:
+            result.outcome === 'error'
               ? result.reason === 'unrelated'
                 ? 'provider-error'
                 : result.reason
-              : 'unsupported',
+              : result.outcome === 'impossible'
+                ? 'impossible'
+                : 'unsupported',
+          suggestionFailure: failureDetail,
           detail: retryableResult
             ? 'Plan did not pass relevance assessment; retrying'
             : result.outcome === 'impossible'

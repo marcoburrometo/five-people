@@ -203,7 +203,10 @@ export async function createProductionServer(options: {
       if (request.method?.toUpperCase() !== 'GET')
         return response.status(405).json({ error: 'Method not allowed' });
       try {
-        return response.json(await repository.publicSuggestionQueue());
+        const episode = await room.currentEpisode();
+        return response.json(
+          await repository.publicSuggestionQueue(episode.id),
+        );
       } catch {
         console.error('Suggestion queue unavailable.');
         return response.status(503).json({ error: 'Suggestions unavailable' });

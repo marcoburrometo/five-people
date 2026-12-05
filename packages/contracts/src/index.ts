@@ -89,9 +89,27 @@ export const RootDiagnosticSchema = z
         'invalid-action',
         'private-suggestion',
         'unsupported',
+        'impossible',
       ])
       .optional(),
     detail: z.string().max(200).optional(),
+    suggestionFailure: z
+      .enum([
+        'A partially executed plan belongs to another episode',
+        'Remaining plan failed world-rule preflight',
+        'Remaining plan has no executable step',
+        'A previous consequence belongs to another episode',
+        'Planner could not represent the suggestion',
+        'Animal removal could not be identified unambiguously',
+        'Plan contains duplicate proposed object IDs',
+        'Plan contains an unsupported scene object',
+        'Suggestion plan normalization failed',
+        'Proposed speech failed privacy or safety checks',
+        'Proposed speech was rejected by moderation',
+        'Proposed plan failed world-rule preflight',
+        'Plan did not pass the relevance assessment',
+      ])
+      .optional(),
     outputShape: z.string().max(1500).optional(),
     actionType: z
       .enum([

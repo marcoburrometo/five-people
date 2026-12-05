@@ -54,6 +54,8 @@ including private goals and secrets.
 - Update product copy and contracts to distinguish queued, executing,
   completed, unsupported and retrying outcomes. Existing recorded episodes
   and their replay semantics remain unchanged.
+- The live recent-response list includes only suggestions originating in the
+  current episode; the pending queue remains global across episode boundaries.
 
 ## Limitations
 
@@ -70,6 +72,16 @@ Root diagnostics identify the failing stage and safe schema issue paths. They
 show only a bounded output structure with untrusted values and unknown field
 names redacted; suggestions, private context and raw provider output are not
 included.
+Terminal diagnostics include the queue sequence, episode, and a safe failure
+stage for unsupported or impossible plans. They do not include suggestion
+text, private state, or untrusted validation error messages.
+
+If a proposed plan fails world-rule preflight, ask the planner once to produce
+another complete plan using the same snapshot and a generic validation
+failure notice. The replacement is subject to the same schema, moderation,
+world-rule and relevance checks. If it also fails preflight, report the
+request as impossible; no partial consequences are committed. Provider and
+budget failures retain their normal retry behavior.
 
 This changes character autonomy and the interpretation of audience
 interventions. It does not authorize deployment or changes to payment policy.
