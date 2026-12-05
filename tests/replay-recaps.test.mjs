@@ -182,10 +182,7 @@ test('replay catalog API serves the catalog, replays, event pages and recaps', a
   assert.equal(catalog.body.replays[0].episode.id, episode.id);
   assert.equal((await call('/', 'POST')).status, 405);
   assert.equal((await call('/missing')).status, 404);
-  assert.equal(
-    (await call('/episode-1/premise')).body.text,
-    'A quiet start.',
-  );
+  assert.equal((await call('/episode-1/premise')).body.text, 'A quiet start.');
   assert.equal((await call('/live/recap')).status, 404);
   assert.equal((await call('/episode-1/recap')).status, 503);
   assert.equal((await call('/episode-1/other')).status, 404);

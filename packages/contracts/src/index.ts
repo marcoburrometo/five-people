@@ -1011,10 +1011,7 @@ export const PublicEpisodeRecapSchema = z
   .object({
     episodeId: z.string().min(1).max(128),
     summary: z.string().trim().min(1).max(900),
-    highlights: z
-      .array(z.string().trim().min(1).max(200))
-      .min(1)
-      .max(5),
+    highlights: z.array(z.string().trim().min(1).max(200)).min(1).max(5),
     generatedAt: z.string().datetime(),
     throughSequence: z.number().int().nonnegative().safe(),
   })

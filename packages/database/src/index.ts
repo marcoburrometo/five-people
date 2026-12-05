@@ -221,8 +221,8 @@ export {
 } from './credits.ts';
 export {
   type DirectorJob,
-  EpisodeRestartConflictError,
   type EpisodeListing,
+  EpisodeRestartConflictError,
   type FencedSimulationRepository,
   FirestoreSimulationRepository,
   InterventionQueueError,

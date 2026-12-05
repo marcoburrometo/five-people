@@ -52,7 +52,8 @@ export function createReplayCatalogApi(options: {
     if (
       extra !== undefined ||
       (id && !id.success) ||
-      (section !== undefined && section !== 'recap' &&
+      (section !== undefined &&
+        section !== 'recap' &&
         section !== 'events' &&
         section !== 'premise')
     )

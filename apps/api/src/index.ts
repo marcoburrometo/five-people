@@ -240,12 +240,7 @@ app.use(
   '/api/replays',
   createReplayCatalogApi({
     room,
-    recaps: new EpisodeRecaps(
-      room,
-      repository,
-      settings.recapProvider,
-      clock,
-    ),
+    recaps: new EpisodeRecaps(room, repository, settings.recapProvider, clock),
   }),
 );
 app.use(

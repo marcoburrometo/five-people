@@ -6,7 +6,7 @@ import {
   PublicEpisodeRecapSchema,
   type PublicWorldEvent,
 } from '@five-people/contracts';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { containsCredential } from './reflections.ts';
 
 const MAX_EVENTS = 50_000;
@@ -215,14 +215,25 @@ export class EpisodeRecaps {
     Promise<PublicEpisodeRecap | undefined>
   >();
   private readonly failedAt = new Map<string, number>();
+  private readonly room: RecapRoom;
+  private readonly store: RecapStore;
+  private readonly provider: RecapProvider | undefined;
+  private readonly clock: { now(): Date };
+  private readonly apiKey: string | undefined;
 
   constructor(
-    private readonly room: RecapRoom,
-    private readonly store: RecapStore,
-    private readonly provider: RecapProvider | undefined,
-    private readonly clock: { now(): Date },
-    private readonly apiKey?: string,
-  ) {}
+    room: RecapRoom,
+    store: RecapStore,
+    provider: RecapProvider | undefined,
+    clock: { now(): Date },
+    apiKey?: string,
+  ) {
+    this.room = room;
+    this.store = store;
+    this.provider = provider;
+    this.clock = clock;
+    this.apiKey = apiKey;
+  }
 
   async recap(episodeId: string): Promise<PublicEpisodeRecap | undefined> {
     if (!(await this.room.isFinishedEpisode(episodeId)))
