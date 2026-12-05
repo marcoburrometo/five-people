@@ -868,6 +868,34 @@ html.suggestions-open {
   color: var(--cream-dim);
 }
 
+.suggestions-content > .suggestions-account-prompt {
+  margin-bottom: 0.75rem;
+  color: var(--cream);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.suggestion-account-action {
+  display: flex;
+  justify-content: center;
+  margin: 0.75rem 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--cream);
+  background: var(--cream);
+  color: var(--on-cream);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.suggestion-account-action:hover {
+  background: #fff8e8;
+}
+
+.suggestions-content > .suggestions-signin-prompt {
+  margin: 0 0 1.5rem;
+}
+
 .suggestion-queue,
 #root-suggestion,
 #paid-suggestions {

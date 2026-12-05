@@ -71,6 +71,7 @@ function setup(url = 'http://localhost/') {
   const rootInput = new Element();
   const rootForm = new Element();
   const accountHeading = new Element();
+  const signInLink = new Element();
   accountHeading.focus = () => {
     accountHeading.focused = true;
   };
@@ -89,6 +90,7 @@ function setup(url = 'http://localhost/') {
     '#wallet-account-link': walletAccountLink,
     '#wallet-topups-heading': topUpsHeading,
     '#suggestions-account-link': accountLink,
+    '#suggestions-signin-link': signInLink,
     '#account-heading': accountHeading,
     '#paid-suggestions': paidPanel,
     '#paid-suggestion-text': paidInput,
@@ -121,6 +123,7 @@ function setup(url = 'http://localhost/') {
     walletAccountLink,
     topUpsHeading,
     accountLink,
+    signInLink,
     accountHeading,
     paidPanel,
     paidInput,
@@ -219,13 +222,26 @@ test('Add credits opens only the wallet, and switching drawers preserves the scr
   }
 });
 
-test('checkout return opens drawer and account link closes it and focuses account', () => {
+test('checkout return opens drawer and create-account link focuses account', () => {
   const ui = setup('http://localhost/?suggestion_purchase=test');
   try {
     assert.equal(ui.drawer.open, true);
     ui.accountLink.emit('click');
     assert.equal(ui.drawer.open, false);
     assert.equal(ui.classes.has('suggestions-open'), false);
+    assert.equal(ui.accountHeading.focused, true);
+    assert.equal(ui.accountHeading.scrolled, true);
+  } finally {
+    ui.cleanup();
+  }
+});
+
+test('sign-in link closes the suggestion drawer and focuses account', () => {
+  const ui = setup();
+  try {
+    ui.open.emit('click');
+    ui.signInLink.emit('click');
+    assert.equal(ui.drawer.open, false);
     assert.equal(ui.accountHeading.focused, true);
     assert.equal(ui.accountHeading.scrolled, true);
   } finally {
