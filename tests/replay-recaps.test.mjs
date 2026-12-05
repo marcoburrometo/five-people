@@ -60,14 +60,24 @@ function fakeRoom(events, finished = true) {
 
 function fakeStore() {
   const saved = new Map();
+  const liveSaved = new Map();
   return {
     saved,
+    liveSaved,
     async loadEpisodeRecap(id) {
       return saved.get(id);
     },
     async saveEpisodeRecap(recap) {
       if (!saved.has(recap.episodeId)) saved.set(recap.episodeId, recap);
       return saved.get(recap.episodeId);
+    },
+    async loadLiveEpisodeRecap(id, boundary) {
+      return liveSaved.get(`${id}:${boundary}`);
+    },
+    async saveLiveEpisodeRecap(recap) {
+      const key = `${recap.episodeId}:${recap.throughSequence}`;
+      if (!liveSaved.has(key)) liveSaved.set(key, recap);
+      return liveSaved.get(key);
     },
   };
 }
@@ -108,6 +118,34 @@ test('recaps are generated once, stored and served from storage', async () => {
   assert.equal(first.generatedAt, '2035-05-03T00:00:00.000Z');
   assert.equal(await recaps.recap(episode.id), first);
   assert.equal(calls, 1);
+});
+
+test('live recaps are generated at 50-event boundaries and cached', async () => {
+  const events = Array.from({ length: 100 }, (_, index) =>
+    speak(index + 1, index % 2 ? 'ben' : 'ada', `Line ${index + 1}`),
+  );
+  const store = fakeStore();
+  let calls = 0;
+  const base = createTemplateRecapProvider();
+  const recaps = new EpisodeRecaps(
+    fakeRoom(events, false),
+    store,
+    async (input) => {
+      calls += 1;
+      return base(input);
+    },
+    clock,
+  );
+  const [first, second] = await Promise.all([
+    recaps.liveRecap(episode.id, 50),
+    recaps.liveRecap(episode.id, 50),
+  ]);
+  assert.deepEqual(first, second);
+  assert.equal(first.throughSequence, 50);
+  assert.equal(calls, 1);
+  assert.equal(await recaps.liveRecap(episode.id, 50), first);
+  assert.equal(calls, 1);
+  assert.equal(await recaps.liveRecap(episode.id, 51), undefined);
 });
 
 test('recaps are refused for unfinished episodes and rejected when unsafe', async () => {
@@ -156,6 +194,11 @@ test('replay catalog API serves the catalog, replays, event pages and recaps', a
         if (id === 'live') throw new EpisodeNotFinishedError();
         return undefined;
       },
+      async liveRecap(id, through) {
+        if (id === 'live') return undefined;
+        assert.equal(through, 50);
+        return undefined;
+      },
     },
   });
   const call = async (url, method = 'GET') => {
@@ -185,6 +228,7 @@ test('replay catalog API serves the catalog, replays, event pages and recaps', a
   assert.equal((await call('/episode-1/premise')).body.text, 'A quiet start.');
   assert.equal((await call('/live/recap')).status, 404);
   assert.equal((await call('/episode-1/recap')).status, 503);
+  assert.equal((await call('/episode-1/recap?through=50')).status, 503);
   assert.equal((await call('/episode-1/other')).status, 404);
   assert.equal((await call('/episode-1/events?after=x')).status, 400);
   const page = await call('/episode-1/events?after=3');

@@ -752,6 +752,44 @@ export class FirestoreSimulationRepository
     });
   }
 
+  async loadLiveEpisodeRecap(
+    episodeId: string,
+    throughSequence: number,
+  ): Promise<PublicEpisodeRecap | undefined> {
+    const snapshot = await this.episodeRef(episodeId)
+      .collection('publicMetadata')
+      .doc('liveRecaps')
+      .collection('boundaries')
+      .doc(String(throughSequence))
+      .get();
+    if (!snapshot.exists) return undefined;
+    const recap = PublicEpisodeRecapSchema.parse(snapshot.data());
+    if (
+      recap.episodeId !== episodeId ||
+      recap.throughSequence !== throughSequence
+    )
+      throw new TypeError('Live recap belongs to a different episode boundary');
+    return recap;
+  }
+
+  async saveLiveEpisodeRecap(
+    recapValue: PublicEpisodeRecap,
+  ): Promise<PublicEpisodeRecap> {
+    const recap = PublicEpisodeRecapSchema.parse(recapValue);
+    const ref = this.episodeRef(recap.episodeId)
+      .collection('publicMetadata')
+      .doc('liveRecaps')
+      .collection('boundaries')
+      .doc(String(recap.throughSequence));
+    return this.firestore.runTransaction(async (transaction) => {
+      const existing = await transaction.get(ref);
+      if (existing.exists)
+        return PublicEpisodeRecapSchema.parse(existing.data());
+      transaction.create(ref, recap);
+      return recap;
+    });
+  }
+
   async publicPremise(episodeId: string): Promise<string | null> {
     const snapshot = await this.episodeRef(episodeId)
       .collection('publicMetadata')

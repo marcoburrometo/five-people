@@ -23,7 +23,7 @@ type Room = {
 // the one-time recap of a finished episode.
 export function createReplayCatalogApi(options: {
   room: Room;
-  recaps: Pick<EpisodeRecaps, 'recap'>;
+  recaps: Pick<EpisodeRecaps, 'recap' | 'liveRecap'>;
 }) {
   return async (
     request: { method?: string; url?: string },
@@ -68,6 +68,22 @@ export function createReplayCatalogApi(options: {
           PublicPremiseSchema.parse(await options.room.publicPremise(id.data)),
         );
       if (section === 'recap') {
+        const rawThrough = url.searchParams.get('through');
+        if (rawThrough !== null) {
+          if (!/^\d{1,15}$/.test(rawThrough))
+            return response
+              .status(400)
+              .json({ error: 'Invalid recap boundary' });
+          const through = Number(rawThrough);
+          if (!Number.isSafeInteger(through) || through < 50)
+            return response
+              .status(400)
+              .json({ error: 'Invalid recap boundary' });
+          const recap = await options.recaps.liveRecap(id.data, through);
+          return recap
+            ? response.json(PublicEpisodeRecapSchema.parse(recap))
+            : response.status(503).json({ error: 'Recap unavailable' });
+        }
         const recap = await options.recaps.recap(id.data);
         return recap
           ? response.json(PublicEpisodeRecapSchema.parse(recap))
