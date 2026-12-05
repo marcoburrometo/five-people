@@ -1,4 +1,5 @@
 import {
+  PublicEpisodeRecapSchema,
   PublicRoomSchema,
   PublicRoomStatsSchema,
   PublicSuggestionQueueSchema,
@@ -35,6 +36,7 @@ import { followHistory } from './history-scroll.js';
 import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { createPremiseView } from './premise.js';
 import { initializeShareRoom } from './share.js';
+import { initializeSound } from './sound.js';
 import { createStoryElapsedView } from './stats.js';
 import { createSuggestionCastView } from './suggestion-cast.js';
 import { initializeSuggestionDrawer } from './suggestion-drawer.js';
@@ -44,6 +46,7 @@ import './live.css';
 import './experience.css';
 
 initializeTheme();
+initializeSound();
 initializeSuggestionDrawer();
 initializeAccountUi();
 initializeFullscreen();
@@ -118,6 +121,9 @@ const historyReturnLive = document.querySelector<HTMLButtonElement>(
 );
 const historyStatus = document.querySelector<HTMLElement>('#history-status');
 const recapStatus = document.querySelector<HTMLElement>('#recap-status');
+const recapSummary = document.querySelector<HTMLElement>('#recap-summary');
+const recapHighlights =
+  document.querySelector<HTMLUListElement>('#recap-highlights');
 const recapDevelopments = document.querySelector<HTMLUListElement>(
   '#recap-developments',
 );
@@ -141,6 +147,8 @@ if (
   !historyReturnLive ||
   !historyStatus ||
   !recapStatus ||
+  !recapSummary ||
+  !recapHighlights ||
   !recapDevelopments ||
   !recapInteractions ||
   !castList ||
@@ -164,6 +172,8 @@ const historyElement = historyList;
 const historyFollowing = followHistory(historyElement, historyReturnLive);
 const historyStatusElement = historyStatus;
 const recapStatusElement = recapStatus;
+const recapSummaryElement = recapSummary;
+const recapHighlightsElement = recapHighlights;
 const recapDevelopmentsElement = recapDevelopments;
 const recapInteractionsElement = recapInteractions;
 const castElement = castList;
@@ -199,6 +209,9 @@ async function run() {
       recapDevelopmentsElement.replaceChildren();
       recapInteractionsElement.replaceChildren();
       recapStatusElement.textContent = 'Loading public events...';
+      recapSummaryElement.textContent =
+        'The recap will be generated every 50 public events.';
+      recapHighlightsElement.replaceChildren();
       historyStatusElement.textContent =
         snapshot.sequence === 0
           ? 'No events yet.'
@@ -398,6 +411,55 @@ async function run() {
       const cursor = new PublicEventCursor(snapshot.episodeId);
       const recap = new EpisodeRecap();
       const sceneContext = new LiveSceneContext(snapshot);
+      const liveRecapCache = new Map<
+        number,
+        ReturnType<typeof PublicEpisodeRecapSchema.parse>
+      >();
+      const renderLiveRecap = (
+        liveRecap: ReturnType<typeof PublicEpisodeRecapSchema.parse>,
+      ) => {
+        recapSummaryElement.textContent = liveRecap.summary;
+        recapHighlightsElement.replaceChildren(
+          ...liveRecap.highlights.map((text) => {
+            const item = document.createElement('li');
+            item.textContent = text;
+            return item;
+          }),
+        );
+        recapStatusElement.textContent = `Episode recap through public event ${liveRecap.throughSequence}.`;
+      };
+      const liveRecapInFlight = new Set<number>();
+      const refreshLiveRecap = async (sequence: number) => {
+        const boundary = Math.floor(sequence / 50) * 50;
+        if (boundary < 50 || liveRecapInFlight.has(boundary)) return;
+        if (liveRecapCache.has(boundary)) {
+          const cached = liveRecapCache.get(boundary);
+          if (cached) renderLiveRecap(cached);
+          return;
+        }
+        liveRecapInFlight.add(boundary);
+        recapStatusElement.textContent = `Generating episode recap through event ${boundary}...`;
+        try {
+          const response = await fetch(
+            apiUrl(
+              `/api/replays/${encodeURIComponent(snapshot.episodeId)}/recap?through=${boundary}`,
+            ),
+            { cache: 'no-store' },
+          );
+          if (!response.ok)
+            throw new Error(`Live recap HTTP ${response.status}`);
+          const liveRecap = PublicEpisodeRecapSchema.parse(
+            await response.json(),
+          );
+          liveRecapCache.set(boundary, liveRecap);
+          renderLiveRecap(liveRecap);
+        } catch (error) {
+          console.error('Live episode recap unavailable:', error);
+          recapStatusElement.textContent = `Episode recap unavailable at event ${boundary}; retrying on the next update.`;
+        } finally {
+          liveRecapInFlight.delete(boundary);
+        }
+      };
       const renderSceneContext = () => {
         const view = sceneContext.view();
         conditionsElement.replaceChildren(
@@ -420,6 +482,7 @@ async function run() {
             : 'No visible action yet.';
       };
       renderSceneContext();
+      void refreshLiveRecap(snapshot.sequence);
       let visibleEvents = 0;
       let pending: HTMLLIElement[] = [];
       const flushHistory = () => {
@@ -506,6 +569,8 @@ async function run() {
               if (reset) return;
               if (!cursor.accept(event)) return;
               recap.add(event);
+              if (cursor.sequence % 50 === 0)
+                void refreshLiveRecap(cursor.sequence);
               sceneContext.add(event, event.sequence > snapshot.sequence);
               if (showInHistory(event)) {
                 const entry = document.createElement('li');
@@ -599,6 +664,9 @@ async function run() {
       )
         historyStatusElement.textContent = 'History unavailable; retrying...';
       recapStatusElement.textContent = 'Room unavailable; retrying...';
+      recapSummaryElement.textContent =
+        'The recap is unavailable while the room is reconnecting.';
+      recapHighlightsElement.replaceChildren();
       historyElement.replaceChildren();
       historyFollowing.reset();
       recapDevelopmentsElement.replaceChildren();

@@ -200,6 +200,11 @@ export interface RecapRoom {
 export interface RecapStore {
   loadEpisodeRecap(episodeId: string): Promise<PublicEpisodeRecap | undefined>;
   saveEpisodeRecap(recap: PublicEpisodeRecap): Promise<PublicEpisodeRecap>;
+  loadLiveEpisodeRecap(
+    episodeId: string,
+    throughSequence: number,
+  ): Promise<PublicEpisodeRecap | undefined>;
+  saveLiveEpisodeRecap(recap: PublicEpisodeRecap): Promise<PublicEpisodeRecap>;
 }
 
 export class EpisodeNotFinishedError extends Error {
@@ -256,19 +261,64 @@ export class EpisodeRecaps {
     return running;
   }
 
+  async liveRecap(
+    episodeId: string,
+    throughSequence: number,
+  ): Promise<PublicEpisodeRecap | undefined> {
+    if (
+      !Number.isSafeInteger(throughSequence) ||
+      throughSequence < 50 ||
+      throughSequence % 50 !== 0
+    )
+      return undefined;
+    const replay = await this.room.replay(episodeId);
+    if (replay.throughSequence < throughSequence) return undefined;
+    const stored = await this.store.loadLiveEpisodeRecap(
+      episodeId,
+      throughSequence,
+    );
+    if (stored || !this.provider) return stored;
+    const key = `${episodeId}:${throughSequence}`;
+    const failed = this.failedAt.get(key);
+    if (
+      failed !== undefined &&
+      this.clock.now().getTime() < failed + FAILURE_COOLDOWN_MS
+    )
+      return undefined;
+    let running = this.pending.get(key);
+    if (!running) {
+      running = this.generate(
+        episodeId,
+        this.provider,
+        throughSequence,
+      ).finally(() => this.pending.delete(key));
+      this.pending.set(key, running);
+    }
+    return running;
+  }
+
   private async generate(
     episodeId: string,
     provider: RecapProvider,
+    requestedThroughSequence?: number,
   ): Promise<PublicEpisodeRecap | undefined> {
     const { episode, snapshot, throughSequence } =
       await this.room.replay(episodeId);
+    const targetThroughSequence =
+      requestedThroughSequence === undefined
+        ? throughSequence
+        : Math.min(requestedThroughSequence, throughSequence);
     const events: PublicWorldEvent[] = [];
     let after = 0;
-    while (after < throughSequence && events.length < MAX_EVENTS) {
+    while (after < targetThroughSequence && events.length < MAX_EVENTS) {
       const page = await this.room.events(episodeId, after, PAGE_SIZE);
       if (page.length === 0) break;
-      events.push(...page);
+      for (const event of page) {
+        if (event.sequence > targetThroughSequence) break;
+        events.push(event);
+      }
       after = page[page.length - 1]?.sequence ?? throughSequence;
+      if (after >= targetThroughSequence) break;
     }
     const names = new Map(
       snapshot.agents.map((agent) => [agent.id, agent.name]),
@@ -284,15 +334,21 @@ export class EpisodeRecaps {
       containsCredential(draft.summary, this.apiKey) ||
       draft.highlights.some((line) => containsCredential(line, this.apiKey))
     ) {
-      this.failedAt.set(episodeId, this.clock.now().getTime());
+      const cacheKey =
+        requestedThroughSequence === undefined
+          ? episodeId
+          : `${episodeId}:${requestedThroughSequence}`;
+      this.failedAt.set(cacheKey, this.clock.now().getTime());
       return undefined;
     }
     const recap = PublicEpisodeRecapSchema.parse({
       episodeId,
       ...draft,
       generatedAt: this.clock.now().toISOString(),
-      throughSequence,
+      throughSequence: targetThroughSequence,
     });
-    return this.store.saveEpisodeRecap(recap);
+    return requestedThroughSequence === undefined
+      ? this.store.saveEpisodeRecap(recap)
+      : this.store.saveLiveEpisodeRecap(recap);
   }
 }

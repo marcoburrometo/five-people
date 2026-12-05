@@ -22,12 +22,14 @@ import { apiUrl, eventStreamUrl } from './live-transport.js';
 import { createPremiseView } from './premise.js';
 import { requestedEpisode } from './replay-catalog.js';
 import { ReplayPlayer } from './replay-player.js';
+import { initializeSound } from './sound.js';
 import { initializeTheme } from './theme.js';
 import './live.css';
 import './experience.css';
 import './replay.css';
 
 initializeTheme();
+initializeSound();
 
 function element<T extends HTMLElement>(selector: string): T {
   const result = document.querySelector<T>(selector);
