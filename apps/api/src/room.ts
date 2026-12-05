@@ -1862,6 +1862,10 @@ export class LiveRoom {
           },
         );
       } else {
+        const retryableResult =
+          prepared.job.durable &&
+          result.outcome === 'error' &&
+          result.reason === 'unrelated';
         await this.repository.finishDirectorJob(
           prepared.episode.id,
           prepared.job,
@@ -1871,12 +1875,16 @@ export class LiveRoom {
         );
         this.rootDiagnostics?.record({
           kind: 'director-finished',
-          reason:
-            result.outcome === 'error' && result.reason !== 'unrelated'
-              ? result.reason
+          reason: retryableResult
+            ? 'provider-error'
+            : result.outcome === 'error'
+              ? result.reason === 'unrelated'
+                ? 'provider-error'
+                : result.reason
               : 'unsupported',
-          detail:
-            result.outcome === 'impossible'
+          detail: retryableResult
+            ? 'Plan did not pass relevance assessment; retrying'
+            : result.outcome === 'impossible'
               ? 'Suggestion cannot be completed'
               : result.outcome === 'error' && result.stage
                 ? `Suggestion planner ${result.stage} failed`
