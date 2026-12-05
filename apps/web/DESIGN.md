@@ -61,7 +61,9 @@ character's public role, traits and history. The cast detail panel updates
 after publication and keeps unpublished and private material out of view.
 Guests see the two-free-credit offer beside the suggestion action, in the
 suggestion drawer and next to account registration. The toolbar offer links
-directly to registration and disappears after sign-in.
+directly to registration and disappears after sign-in. The drawer separates
+create-account and sign-in actions; after successful authentication from either
+entry point, it returns the viewer to the suggestion composer.
 
 Connection and simulation statuses must reflect their real state; loading,
 empty and error messages remain visible. A skip link, focus indicators,

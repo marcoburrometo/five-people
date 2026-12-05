@@ -32,10 +32,28 @@ function requiredElement<T extends HTMLElement>(id: string): T {
 
 export function initializeAccountUi() {
   const form = requiredElement<HTMLFormElement>('account-form');
+  const signInButton = requiredElement<HTMLButtonElement>('account-sign-in');
+  const registerButton = requiredElement<HTMLButtonElement>('account-register');
+  const passwordInput = form.querySelector<HTMLInputElement>(
+    'input[name="password"]',
+  );
+  if (!passwordInput) throw new Error('Account password input is missing');
   const guestPanel = requiredElement<HTMLElement>('account-guest');
   const signupOffer = requiredElement<HTMLElement>('signup-offer');
+  const signupOfferLink =
+    requiredElement<HTMLAnchorElement>('signup-offer-link');
+  const suggestionAccountLink = requiredElement<HTMLAnchorElement>(
+    'suggestions-account-link',
+  );
+  const suggestionSignInLink = requiredElement<HTMLAnchorElement>(
+    'suggestions-signin-link',
+  );
+  const suggestionOpen = requiredElement<HTMLButtonElement>('suggestions-open');
   const suggestionAccountPrompt = requiredElement<HTMLElement>(
     'suggestions-account-prompt',
+  );
+  const suggestionSignInPrompt = requiredElement<HTMLElement>(
+    'suggestions-signin-prompt',
   );
   const suggestionFeedback = requiredElement<HTMLElement>(
     'suggestion-feedback',
@@ -148,6 +166,7 @@ export function initializeAccountUi() {
   );
   if (!restartSubmit) throw new Error('Restart submit button is missing');
   let revision = 0;
+  let returnToSuggestionAfterAuthentication = false;
   let pending: { text: string; idempotencyKey: string } | undefined;
   let pendingRestart:
     | {
@@ -604,7 +623,10 @@ export function initializeAccountUi() {
     }
   };
 
-  const loadBalance = async (user: User, currentRevision: number) => {
+  const loadBalance = async (
+    user: User,
+    currentRevision: number,
+  ): Promise<boolean> => {
     try {
       const token = await user.getIdToken();
       const response = await fetch(apiUrl('/api/account'), {
@@ -620,9 +642,9 @@ export function initializeAccountUi() {
       const accountBalance: CreditBalance = CreditBalanceSchema.parse(
         payload.balance,
       );
-      if (currentRevision !== revision) return;
+      if (currentRevision !== revision) return false;
       const hasControls = payload.isRoot === true || payload.isAdmin === true;
-      void setPaidSuggestionAccount(user, hasControls);
+      const suggestionUiReady = setPaidSuggestionAccount(user, hasControls);
       rootControls.hidden = !hasControls;
       rootSuggestion.hidden = !hasControls;
       rootDiagnostics.hidden = !hasControls;
@@ -631,18 +653,43 @@ export function initializeAccountUi() {
       renderBalance(accountBalance);
       status.textContent =
         'Non-transferable credits (see wallet in Suggestions for payment mode and details)';
+      await suggestionUiReady;
+      return true;
     } catch (error) {
-      if (currentRevision !== revision) return;
+      if (currentRevision !== revision) return false;
       console.error('Account balance unavailable:', error);
       status.textContent = 'Account unavailable; try refreshing.';
+      return false;
     }
   };
+
+  const setAccountAction = (action: 'register' | 'sign-in') => {
+    signInButton.classList.toggle('primary', action === 'sign-in');
+    registerButton.classList.toggle('primary', action === 'register');
+    passwordInput.autocomplete =
+      action === 'register' ? 'new-password' : 'current-password';
+  };
+  const chooseAccountAction = (action: 'register' | 'sign-in') => {
+    returnToSuggestionAfterAuthentication = true;
+    setAccountAction(action);
+  };
+  signupOfferLink.addEventListener('click', () =>
+    chooseAccountAction('register'),
+  );
+  suggestionAccountLink.addEventListener('click', () =>
+    chooseAccountAction('register'),
+  );
+  suggestionSignInLink.addEventListener('click', () =>
+    chooseAccountAction('sign-in'),
+  );
 
   onAuthStateChanged(auth, (user) => {
     revision += 1;
     signupOffer.hidden = Boolean(user);
     suggestionAccountPrompt.hidden = Boolean(user);
-    void setPaidSuggestionAccount();
+    suggestionSignInPrompt.hidden = Boolean(user);
+    suggestionAccountLink.hidden = Boolean(user);
+    if (!user) void setPaidSuggestionAccount();
     stopDiagnostics();
     rootControls.hidden = true;
     rootSuggestion.hidden = true;
@@ -667,7 +714,13 @@ export function initializeAccountUi() {
     identity.textContent = user.email ?? 'Signed-in spectator';
     balance.textContent = 'Loading credits...';
     status.textContent = 'Loading account...';
-    void loadBalance(user, currentRevision);
+    const shouldReturnToSuggestion = returnToSuggestionAfterAuthentication;
+    returnToSuggestionAfterAuthentication = false;
+    void loadBalance(user, currentRevision).then((loaded) => {
+      if (!shouldReturnToSuggestion || !loaded || currentRevision !== revision)
+        return;
+      suggestionOpen.click();
+    });
   });
 
   form.addEventListener('submit', async (event) => {
@@ -676,6 +729,7 @@ export function initializeAccountUi() {
     const email = String(data.get('email') ?? '').trim();
     const password = String(data.get('password') ?? '');
     const action = (event.submitter as HTMLButtonElement | null)?.value;
+    if (action === 'register' || action === 'sign-in') setAccountAction(action);
     status.textContent =
       action === 'register' ? 'Creating account...' : 'Signing in...';
     try {

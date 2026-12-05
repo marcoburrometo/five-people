@@ -20,6 +20,9 @@ export function initializeSuggestionDrawer() {
   const accountLink = document.querySelector<HTMLAnchorElement>(
     '#suggestions-account-link',
   );
+  const signInLink = document.querySelector<HTMLAnchorElement>(
+    '#suggestions-signin-link',
+  );
   const accountHeading =
     document.querySelector<HTMLElement>('#account-heading');
   const paidPanel = document.querySelector<HTMLElement>('#paid-suggestions');
@@ -43,6 +46,7 @@ export function initializeSuggestionDrawer() {
     !walletAccountLink ||
     !topUpsHeading ||
     !accountLink ||
+    !signInLink ||
     !accountHeading ||
     !paidPanel ||
     !paidInput ||
@@ -81,9 +85,9 @@ export function initializeSuggestionDrawer() {
   };
   addCredits.addEventListener('click', showWallet);
   suggestionWallet.addEventListener('click', showWallet);
-  for (const [dialog, closeButton, link] of [
-    [drawer, close, accountLink],
-    [wallet, walletClose, walletAccountLink],
+  for (const [dialog, closeButton, links] of [
+    [drawer, close, [accountLink, signInLink]],
+    [wallet, walletClose, [walletAccountLink]],
   ] as const) {
     closeButton.addEventListener('click', () => dialog.close());
     dialog.addEventListener('keydown', (event) => {
@@ -114,12 +118,13 @@ export function initializeSuggestionDrawer() {
       )
         dialog.close();
     });
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      dialog.close();
-      accountHeading.focus();
-      accountHeading.scrollIntoView();
-    });
+    for (const link of links)
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        dialog.close();
+        accountHeading.focus();
+        accountHeading.scrollIntoView();
+      });
   }
   const params = new URL(location.href).searchParams;
   if (params.has('wallet_topup')) show(wallet);
