@@ -21,6 +21,7 @@ import {
   getSceneCameraZoom,
   movementStepDuration,
   ROOM_TILE_SIZE,
+  speechPanelDuration,
   validatePublicReplay,
 } from './index.js';
 
@@ -103,6 +104,7 @@ export class RoomScene extends Phaser.Scene {
   private recapDismissal: Phaser.Time.TimerEvent | undefined;
   private speechBubble: HTMLDivElement | undefined;
   private speakingAgent: string | undefined;
+  private speechDismissal: Phaser.Time.TimerEvent | undefined;
   private actionCue: Phaser.GameObjects.Container | undefined;
   private weatherOverlay: Phaser.GameObjects.Rectangle | undefined;
   private sceneOverlay: Phaser.GameObjects.Graphics | undefined;
@@ -1107,10 +1109,7 @@ export class RoomScene extends Phaser.Scene {
           this.subtitle.textContent = `${actor.name.text}: ${formatSpeech(action.text, action.delivery)}`;
         }
         if (!instant)
-          await this.showSpeech(
-            agentId,
-            formatSpeech(action.text, action.delivery),
-          );
+          this.showSpeech(agentId, formatSpeech(action.text, action.delivery));
         break;
       case 'SIT': {
         const object = this.objects.get(action.objectId);
@@ -1216,26 +1215,26 @@ export class RoomScene extends Phaser.Scene {
     this.setAgentPosition(agentId, target);
   }
 
-  private async showSpeech(agentId: string, text: string) {
+  private showSpeech(agentId: string, text: string) {
     const bubble = this.speechBubble;
-    if (bubble) {
-      const name = document.createElement('strong');
-      name.textContent = this.requireAgent(agentId).name.text;
-      const dialogue = document.createElement('p');
-      dialogue.textContent = text;
-      bubble.replaceChildren(name, dialogue);
-      bubble.hidden = false;
-      this.speakingAgent = agentId;
-      this.positionScenePanel(bubble, agentId);
-    }
-    await new Promise<void>((resolve) => {
-      this.time.delayedCall(
-        Math.min(5000, Math.max(1400, text.length * 24)),
-        () => resolve(),
-      );
-    });
-    if (bubble) bubble.hidden = true;
-    this.speakingAgent = undefined;
+    if (!bubble) return;
+    const name = document.createElement('strong');
+    name.textContent = this.requireAgent(agentId).name.text;
+    const dialogue = document.createElement('p');
+    dialogue.textContent = text;
+    bubble.replaceChildren(name, dialogue);
+    bubble.hidden = false;
+    this.speakingAgent = agentId;
+    this.positionScenePanel(bubble, agentId);
+    this.speechDismissal?.remove(false);
+    this.speechDismissal = this.time.delayedCall(
+      speechPanelDuration(text.length),
+      () => {
+        bubble.hidden = true;
+        this.speakingAgent = undefined;
+        this.speechDismissal = undefined;
+      },
+    );
   }
 
   private react(

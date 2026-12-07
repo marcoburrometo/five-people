@@ -316,6 +316,12 @@ voices and follow-up on unresolved questions, without prescribing a reply.
 The fixture does not exercise that prompt, so this is not proof of improvement
 in live-model dialogue.
 
+The live prompt treats the episode premise and goals as context rather than a
+turn-by-turn script. It encourages personality-fitting humor, warmth,
+nonsexual affection and brief harmless tangents, while keeping dialogue
+connected to the scene and allowing it to return naturally to the premise.
+World rules and validated actions are unchanged.
+
 For a live evaluation, use consented, sanitized public event transcripts from
 multiple episodes and seeds, with no private memories or prompts. Have human
 reviewers independently sample consecutive turns, noting naturalness,

@@ -22,6 +22,9 @@ this is not proof of an external event or a physical world change. The
 relevance assessor may count a specific account addressing the requested news,
 but not a generic acknowledgement. Physical effects still require committed
 world events, and failures or unrelated responses remain pending.
+Unsupported social poses, such as sitting on another character's lap, are
+likewise cues for independent character decisions rather than guaranteed
+physical outcomes.
 Major, unexpected personal news should noticeably interrupt the recipient's
 attention in the immediate response rather than being promptly subordinated
 to unrelated work; it need not derail the story indefinitely.

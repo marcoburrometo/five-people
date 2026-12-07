@@ -116,6 +116,10 @@ export function movementStepDuration(pathLength: number): number {
   return pathLength > 0 ? Math.min(200, 4000 / pathLength) : 0;
 }
 
+export function speechPanelDuration(textLength: number): number {
+  return Math.min(10_000, Math.max(2_800, textLength * 45));
+}
+
 export type CharacterMood =
   | 'calm'
   | 'positive'

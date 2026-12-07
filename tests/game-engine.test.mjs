@@ -6,6 +6,7 @@ import {
   getResponsiveCameraZoom,
   getSceneCameraZoom,
   movementStepDuration,
+  speechPanelDuration,
   validatePublicReplay,
 } from '../packages/game-engine/src/index.ts';
 
@@ -15,6 +16,13 @@ test('movement is visible while long paths have bounded playback time', () => {
   assert.equal(movementStepDuration(0), 0);
   assert.equal(movementStepDuration(5), 200);
   assert.equal(movementStepDuration(40) * 40, 4000);
+});
+
+test('speech panels stay readable with a bounded duration for longer lines', () => {
+  assert.equal(speechPanelDuration(0), 2800);
+  assert.equal(speechPanelDuration(20), 2800);
+  assert.equal(speechPanelDuration(100), 4500);
+  assert.equal(speechPanelDuration(500), 10000);
 });
 
 test('rendered moods use the same public condition thresholds as character details', () => {

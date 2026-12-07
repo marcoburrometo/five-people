@@ -69,8 +69,14 @@ test('action prompt grounds physical claims and describes affordance use', async
   );
   assert.match(prompt, /private goals and personality/);
   assert.match(prompt, /do not repeat the same wording/);
+  assert.match(prompt, /premise and goals are context, not a script/);
+  assert.match(
+    prompt,
+    /light nonsexual affection without waiting for an audience prompt/,
+  );
+  assert.match(prompt, /brief, harmless tangents/);
   assert.match(prompt, /Build on what someone nearby just said/);
-  assert.match(prompt, /anchored to the established scene/);
+  assert.match(prompt, /connected to the established scene/);
   assert.match(
     prompt,
     /unrelated technical topics, business jargon or invented products/,

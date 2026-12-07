@@ -1504,7 +1504,7 @@ test('director rejects unsupported, hypothetical and invalid model output withou
   );
 });
 
-test('fake director routes consensual adult intimacy suggestions to social response', async () => {
+test('fake director routes intimacy and lap-pose suggestions to social response', async () => {
   const fake = createFakeDirector();
   const snapshot = toPublicSnapshot(
     createOfficeWorld('director-social-test', '2035-05-01T00:00:00.000Z'),
@@ -1519,6 +1519,17 @@ test('fake director routes consensual adult intimacy suggestions to social respo
   assert.deepEqual(
     await fake(
       { sequence: 2, source: 'root', text: 'Inez is undressing.' },
+      snapshot,
+    ),
+    { outcome: 'social' },
+  );
+  assert.deepEqual(
+    await fake(
+      {
+        sequence: 3,
+        source: 'root',
+        text: '#83 Clara Vance has to sit on the chair, Elias Thorne on her legs, and Dr. Aris Thorne again on the legs of the last',
+      },
       snapshot,
     ),
     { outcome: 'social' },
