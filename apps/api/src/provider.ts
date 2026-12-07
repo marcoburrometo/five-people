@@ -3,6 +3,7 @@ import {
   type AgentContext,
   createOpenAICompatibleProvider,
   createOpenAIJsonProvider,
+  createQuietSkipProvider,
   createScriptedFakeProvider,
   type DecisionProvider,
 } from '@five-people/ai-provider';
@@ -77,6 +78,20 @@ function liveIdleTickMs(env: NodeJS.ProcessEnv): number {
   return value;
 }
 
+function optionalInteger(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  fallback: number,
+): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 16 || value > 8192) {
+    throw new Error(`${name} must be an integer between 16 and 8192`);
+  }
+  return value;
+}
+
 export function createGeminiBudget(env: NodeJS.ProcessEnv): DailyBudget {
   const positive = (name: string) => {
     const raw = env[name]?.trim();
@@ -90,7 +105,7 @@ export function createGeminiBudget(env: NodeJS.ProcessEnv): DailyBudget {
     inputCostPerToken: positive('LIVE_AI_INPUT_USD_PER_MILLION') / 1e6,
     outputCostPerToken: positive('LIVE_AI_OUTPUT_USD_PER_MILLION') / 1e6,
     maxInputTokens: 16_000,
-    maxOutputTokens: 1024,
+    maxOutputTokens: optionalInteger(env, 'LIVE_AI_MAX_OUTPUT_TOKENS', 1024),
   };
   if (
     options.maxInputTokens * options.inputCostPerToken +
@@ -335,6 +350,9 @@ export function createLiveProvider(
   const model = required('GEMINI_MODEL');
   diagnostics.started('gemini', model, apiKey);
   const budget = createGeminiBudget(env);
+  const skipQuiet = ['1', 'true'].includes(
+    env.LIVE_AI_SKIP_QUIET?.trim().toLowerCase() ?? '',
+  );
   const providerOptions = {
     endpoint: GEMINI_ENDPOINT,
     apiKey,
@@ -350,7 +368,9 @@ export function createLiveProvider(
   return {
     kind,
     diagnostics,
-    provider: createOpenAICompatibleProvider(providerOptions),
+    provider: skipQuiet
+      ? createQuietSkipProvider(createOpenAICompatibleProvider(providerOptions))
+      : createOpenAICompatibleProvider(providerOptions),
     directorProvider: createDirector({
       request: reflectionClient.request,
       budget,

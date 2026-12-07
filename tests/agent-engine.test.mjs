@@ -929,6 +929,34 @@ test('context trimming retains the newest suggestion and recent ordinary memory'
   assert.equal(initial.agents[0].private.memories.length, 10);
 });
 
+test('context selection caps memory count and drops duplicate memories', async () => {
+  const initial = world();
+  initial.agents[0].private.memories = [
+    ...Array.from({ length: 30 }, (_, index) => ({
+      recordedAt: time,
+      content: `memory-${index}`,
+    })),
+    { recordedAt: time, content: 'memory-29' },
+  ];
+  const sizes = [];
+  const provider = {
+    async decide(context) {
+      sizes.push(context.self.private.memories.map((m) => m.content));
+      return { output: wait, usage: { inputTokens: 10, outputTokens: 2 } };
+    },
+  };
+  await decideAgentAction(initial, 'agent-0', deps(provider));
+  await decideAgentAction(
+    initial,
+    'agent-0',
+    deps(provider, { maxContextMemories: 5 }),
+  );
+  assert.equal(sizes[0].length, 24);
+  assert.equal(new Set(sizes[0]).size, 24);
+  assert.equal(sizes[1].length, 5);
+  assert.ok(sizes[1].includes('memory-29'));
+});
+
 test('context selection retains an older goal-relevant memory within its budget', async () => {
   const initial = world();
   initial.agents[0].private.goals = ['Earn the promotion'];

@@ -637,6 +637,13 @@ minutes; `0` restores the old pause-until-a-viewer-joins behaviour; otherwise
 budget, validation and fencing as viewed ticks, and a viewer joining resumes
 the normal `LIVE_TICK_MS` cadence.
 
+Two optional settings reduce token use. `LIVE_AI_SKIP_QUIET=1` skips the model
+call (and its cost) when a character is alone with no hazard, scenario state,
+suggestion, whisper or reported speech in recent memories; the character waits
+60 seconds instead. `LIVE_AI_MAX_OUTPUT_TOKENS` (16-8192, default 1024) sets the
+per-call output cap and the budget reservation. See
+[ADR 0045](docs/adr/0045-decision-context-token-budget.md).
+
 To debug `invalid-output` fallbacks, set `LIVE_AI_LOG_INVALID_OUTPUT=1` to
 additionally log the rejected provider output (truncated) to the API console.
 Local debugging only: the rejected output can echo private agent context, so
