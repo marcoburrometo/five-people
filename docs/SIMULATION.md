@@ -57,7 +57,10 @@ Each moderated suggestion can produce a durable plan of up to eight typed
 scene or character-action steps. The worker preflights the entire plan and
 assesses its relevance before committing any step. Each step is recorded in
 order; its progress and the final outcome are committed transactionally with
-the corresponding event. A later world change can make the remaining steps
+the corresponding event. Plans may add playful, scene-appropriate effects
+without contradicting or undoing the requested consequences; all steps remain
+subject to the same checks. See [ADR 0046](adr/0046-creative-suggestion-plans.md).
+A later world change can make the remaining steps
 impossible, in which case any earlier recorded effects remain visible but the
 suggestion is not marked complete.
 Effects persist until another supported

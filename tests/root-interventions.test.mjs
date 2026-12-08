@@ -42,6 +42,7 @@ import {
   PublicSuggestionQueueSchema,
   RootDiagnosticsSchema,
   toPublicSnapshot,
+  toPublicWorldEvent,
 } from '../packages/contracts/src/index.ts';
 import {
   EpisodeRestartConflictError,
@@ -170,6 +171,116 @@ test('model plans require a complete, schema-valid and independently assessed pr
   const context = JSON.parse(calls[0][1].content);
   assert.ok(context.agents.every((agent) => !('private' in agent)));
   assert.doesNotMatch(JSON.stringify(context), /memories|secrets|credentials/);
+});
+
+test('plan prompts permit creative additions without relaxing completion', async () => {
+  const now = new Date('2035-05-01T00:00:00.000Z');
+  const world = createOfficeWorld('creative-plan', now.toISOString());
+  const snapshot = toPublicSnapshot(world);
+  const job = { sequence: 1, source: 'root', text: 'It rains' };
+  const steps = [
+    { type: 'scene', changes: [{ type: 'weather', weather: 'rain' }] },
+    { type: 'scene', changes: [{ type: 'lighting', lighting: 'outage' }] },
+  ];
+  const prompts = [];
+  const options = {
+    clock: { now: () => now },
+    budget: new DailyBudget({
+      dailyLimit: 1,
+      inputCostPerToken: 0,
+      outputCostPerToken: 0,
+      maxInputTokens: 16000,
+      maxOutputTokens: 1024,
+    }),
+    timeoutMs: 2000,
+    async request(messages) {
+      prompts.push(messages[0].content);
+      return {
+        output:
+          prompts.length === 1 ? { outcome: 'plan', steps } : { related: true },
+        usage: { inputTokens: 10, outputTokens: 10 },
+      };
+    },
+  };
+  const plan = await createSuggestionPlanner(options)(job, snapshot);
+  assert.deepEqual(plan, { outcome: 'plan', steps });
+  const checked = preflightSuggestionPlan(world, steps, now);
+  assert.equal(checked.ok, true);
+  const assessment = await createSuggestionAssessor(options)(job, snapshot, {
+    type: 'plan',
+    steps,
+    events: checked.events.map(toPublicWorldEvent),
+    previousEvents: [],
+    finalSnapshot: toPublicSnapshot(checked.state),
+  });
+  assert.equal(assessment, 'related');
+  assert.equal(prompts.length, 3);
+  for (const prompt of prompts) {
+    assert.match(prompt, /playful, scene-appropriate/);
+    assert.match(prompt, /contradict or undo requested consequences/);
+    assert.match(
+      prompt,
+      /ALL requested consequences|ALL clauses|every requested consequence/,
+    );
+  }
+  for (const prompt of prompts.slice(1)) {
+    assert.match(
+      prompt,
+      /do not reject a complete plan merely because it includes them/,
+    );
+    assert.match(prompt, /without repeating previously committed consequences/);
+  }
+  assert.deepEqual(replayWorldEvents(world, checked.events), checked.state);
+});
+
+test('both plan assessments still honor rejection of incomplete or contradictory proposals', async () => {
+  const now = new Date('2035-05-01T00:00:00.000Z');
+  const world = createOfficeWorld('creative-rejection', now.toISOString());
+  const snapshot = toPublicSnapshot(world);
+  const job = { sequence: 1, source: 'root', text: 'It rains' };
+  for (const steps of [
+    [{ type: 'scene', changes: [{ type: 'lighting', lighting: 'outage' }] }],
+    [
+      { type: 'scene', changes: [{ type: 'weather', weather: 'rain' }] },
+      { type: 'scene', changes: [{ type: 'weather', weather: 'clear' }] },
+    ],
+  ]) {
+    let calls = 0;
+    const options = {
+      clock: { now: () => now },
+      budget: new DailyBudget({
+        dailyLimit: 1,
+        inputCostPerToken: 0,
+        outputCostPerToken: 0,
+        maxInputTokens: 16000,
+        maxOutputTokens: 1024,
+      }),
+      timeoutMs: 2000,
+      async request() {
+        calls++;
+        return {
+          output: calls === 1 ? { outcome: 'plan', steps } : { related: false },
+          usage: { inputTokens: 10, outputTokens: 10 },
+        };
+      },
+    };
+    assert.deepEqual(await createSuggestionPlanner(options)(job, snapshot), {
+      outcome: 'error',
+      reason: 'unrelated',
+    });
+    const checked = preflightSuggestionPlan(world, steps, now);
+    assert.equal(checked.ok, true);
+    assert.equal(
+      await createSuggestionAssessor(options)(job, snapshot, {
+        type: 'plan',
+        steps,
+        events: checked.events.map(toPublicWorldEvent),
+        previousEvents: [],
+        finalSnapshot: toPublicSnapshot(checked.state),
+      }),
+      'unrelated',
+    );
+  }
 });
 
 test('model planner supports a generic animal without exposing its species in the plan', async () => {
@@ -1199,6 +1310,89 @@ test(
       assert.deepEqual(
         events.map((event) => event.type),
         ['root.intervention', 'world.context_changed'],
+      );
+    } finally {
+      await room.stop();
+      await deleteApp(app);
+    }
+  },
+);
+
+test(
+  'complete creative plans are recorded and replayed through the durable workflow',
+  { skip: !process.env.FIRESTORE_EMULATOR_HOST },
+  async () => {
+    const require = createRequire(
+      new URL('../packages/database/package.json', import.meta.url),
+    );
+    const { initializeApp, deleteApp } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const { FirestoreSimulationRepository } = await import(
+      '../packages/database/src/index.ts'
+    );
+    const app = initializeApp(
+      { projectId: `demo-creative-${randomUUID()}` },
+      randomUUID(),
+    );
+    const repository = new FirestoreSimulationRepository(getFirestore(app));
+    const clock = { now: () => new Date('2035-05-01T12:00:00.000Z') };
+    const settings = createLiveProvider({ LIVE_AI_PROVIDER: 'fake' });
+    const steps = [
+      { type: 'scene', changes: [{ type: 'weather', weather: 'rain' }] },
+      { type: 'scene', changes: [{ type: 'lighting', lighting: 'outage' }] },
+    ];
+    let calls = 0;
+    const options = {
+      budget: settings.budget,
+      clock,
+      timeoutMs: 2000,
+      async request() {
+        calls++;
+        return {
+          output: calls === 1 ? { outcome: 'plan', steps } : { related: true },
+          usage: { inputTokens: 1, outputTokens: 1 },
+        };
+      },
+    };
+    const room = new LiveRoom(repository, clock, settings.provider, 'worker', {
+      ...settings,
+      rootInterventions: true,
+      suggestionPlanner: createSuggestionPlanner(options),
+      suggestionAssessor: createSuggestionAssessor(options),
+    });
+    try {
+      await repository.enqueueRootIntervention('root', {
+        idempotencyKey: randomUUID(),
+        text: 'It rains',
+      });
+      await room.tick();
+      const episode = await room.currentEpisode();
+      await waitForSuggestionPlanning(repository, episode.id);
+      assert.equal(calls, 3);
+      await room.tick();
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'executing',
+      );
+      await room.tick();
+      await room.stop();
+      assert.equal(
+        (await repository.publicSuggestionQueue()).followThrough[0].status,
+        'completed',
+      );
+      const events = await repository.readEventsAfter(episode.id, 0);
+      assert.deepEqual(
+        events
+          .filter((event) => event.type === 'world.context_changed')
+          .map((event) => event.payload.change),
+        [steps[0].changes[0], steps[1].changes[0]],
+      );
+      assert.deepEqual(
+        replayWorldEvents(
+          createOfficeWorld(episode.id, episode.startsAt),
+          events,
+        ),
+        await repository.loadCurrentState(episode.id),
       );
     } finally {
       await room.stop();

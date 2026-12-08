@@ -199,9 +199,12 @@ Supported suggestions are executed as validated, durable plans, including
 character gestures and compound scene/action sequences. Progress and completion
 refer to recorded events, not merely dialogue about an intended action. A
 partially completed plan can become impossible if the world changes.
+Plans may include playful, scene-appropriate additions while still fulfilling
+the request; all additions remain subject to the same validation.
 Interpretation and relevance assessment are fallible; speech does not create
 physical world effects. See
-[ADR 0035](docs/adr/0035-guaranteed-suggestion-follow-through.md).
+[ADR 0035](docs/adr/0035-guaranteed-suggestion-follow-through.md) and
+[ADR 0046](docs/adr/0046-creative-suggestion-plans.md).
 Private memories retain evidence provenance; relevant memories and advice
 derived from the character's own goals, personality and repeated behavior guide
 decisions without sharing private state. Offline experiments report grounding,
