@@ -5,7 +5,10 @@ import {
   runOfficeExperiment,
 } from '../apps/simulation/src/index.ts';
 import { buildAgentContext } from '../packages/agent-engine/src/index.ts';
-import { createOpenAICompatibleProvider } from '../packages/ai-provider/src/index.ts';
+import {
+  createOpenAICompatibleProvider,
+  createQuietSkipProvider,
+} from '../packages/ai-provider/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 
 function makeContext() {
@@ -122,4 +125,41 @@ test('offline experiment evaluates runtime effects, diversity, cost and replay',
   assert.equal(reproducibility.runs, 2);
   assert.equal(reproducibility.identicalReplays, true);
   assert.equal(reproducibility.identicalReports, true);
+});
+
+test('quiet skip provider avoids model calls only when nothing needs a reaction', async () => {
+  let calls = 0;
+  const inner = {
+    async decide() {
+      calls += 1;
+      return {
+        output: { action: { type: 'WAIT', seconds: 5 } },
+        usage: { inputTokens: 1, outputTokens: 1 },
+      };
+    },
+  };
+  const provider = createQuietSkipProvider(inner);
+  const options = { signal: new AbortController().signal, maxOutputTokens: 10 };
+  const quiet = makeContext();
+  quiet.agents = [];
+  const skipped = await provider.decide(quiet, options);
+  assert.equal(calls, 0);
+  assert.deepEqual(skipped.usage, { inputTokens: 0, outputTokens: 0 });
+  assert.deepEqual(skipped.output, { action: { type: 'WAIT', seconds: 60 } });
+
+  const social = structuredClone(quiet);
+  social.self.private.memories = [
+    {
+      recordedAt: '2026-04-06T09:00:00.000Z',
+      content: 'Someone said hi',
+      provenance: 'reported-speech',
+    },
+  ];
+  await provider.decide(social, options);
+  const company = structuredClone(quiet);
+  company.agents = [
+    { id: 'x', name: 'X', position: { x: 0, y: 0 }, status: 'idle' },
+  ];
+  await provider.decide(company, options);
+  assert.equal(calls, 2);
 });

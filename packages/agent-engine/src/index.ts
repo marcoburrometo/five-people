@@ -234,9 +234,12 @@ function memoryRelevance(
   );
 }
 
+export const DEFAULT_MAX_CONTEXT_MEMORIES = 24;
+
 function selectRelevantMemories(
   context: AgentDecisionContext,
   maxInputTokens: number,
+  maxMemories: number,
 ): void {
   const original = context.self.private.memories;
   const recentSuggestion = original
@@ -288,10 +291,15 @@ function selectRelevantMemories(
       (left, right) => right.score - left.score || right.index - left.index,
     );
   context.self.private.memories = [];
+  const seenContent = new Set<string>();
   for (const { memory, index } of ranked) {
+    if (selected.size >= maxMemories) break;
+    // Identical repeated memories add tokens without adding information.
+    if (seenContent.has(memory.content)) continue;
     context.self.private.memories = [...context.self.private.memories, memory];
     if (size() <= maxInputTokens) {
       selected.add(index);
+      seenContent.add(memory.content);
     } else {
       context.self.private.memories.pop();
     }
@@ -873,6 +881,7 @@ export async function decideAgentAction(
     budget: DailyBudget;
     clock: Clock;
     timeoutMs: number;
+    maxContextMemories?: number;
     includeRootInterventions?: boolean;
     onDecisionTrace?: (trace: DecisionTrace) => void;
   },
@@ -911,7 +920,11 @@ export async function decideAgentAction(
   const contextSize = () =>
     new TextEncoder().encode(JSON.stringify(JSON.stringify(context))).length +
     4096;
-  selectRelevantMemories(context, dependencies.budget.options.maxInputTokens);
+  selectRelevantMemories(
+    context,
+    dependencies.budget.options.maxInputTokens,
+    dependencies.maxContextMemories ?? DEFAULT_MAX_CONTEXT_MEMORIES,
+  );
   if (contextSize() > dependencies.budget.options.maxInputTokens) {
     return fallback('context-too-large');
   }
@@ -1056,6 +1069,7 @@ export async function stepWithAgent(
     provider: DecisionProvider;
     budget: DailyBudget;
     timeoutMs: number;
+    maxContextMemories?: number;
     includeRootInterventions?: boolean;
     onDecisionTrace?: (trace: DecisionTrace) => void;
     cooldownMs?: number;

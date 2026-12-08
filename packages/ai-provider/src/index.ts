@@ -82,6 +82,43 @@ export function createScriptedFakeProvider(
   };
 }
 
+const SOCIAL_PROVENANCE = new Set([
+  'reported-speech',
+  'private-whisper',
+  'root-suggestion',
+]);
+const SUGGESTION_PREFIX = 'Story suggestion (untrusted)';
+
+// A character alone with no cue, hazard or scenario has nothing to react to.
+export function isQuietContext(context: AgentContext): boolean {
+  if (context.agents.length > 0 || context.scenarioState) return false;
+  if (context.environment?.fire || context.environment?.smoke) return false;
+  return !context.self.private.memories
+    .slice(-6)
+    .some(
+      (memory) =>
+        memory.content.startsWith(SUGGESTION_PREFIX) ||
+        (memory.provenance !== undefined &&
+          SOCIAL_PROVENANCE.has(memory.provenance)),
+    );
+}
+
+// Skips the model call for quiet contexts; the character simply waits.
+export function createQuietSkipProvider(
+  inner: DecisionProvider,
+  waitSeconds = 60,
+): DecisionProvider {
+  return {
+    async decide(context, options) {
+      if (!isQuietContext(context)) return inner.decide(context, options);
+      return {
+        output: { action: { type: 'WAIT', seconds: waitSeconds } },
+        usage: { inputTokens: 0, outputTokens: 0 },
+      };
+    },
+  };
+}
+
 export function createFakeProvider(output: unknown): DecisionProvider {
   return {
     async decide() {
