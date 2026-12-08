@@ -9,7 +9,10 @@ import {
   buildAgentContext,
   decideAgentAction,
 } from '../packages/agent-engine/src/index.ts';
-import { toPublicSnapshot } from '../packages/contracts/src/index.ts';
+import {
+  ScenarioIdSchema,
+  toPublicSnapshot,
+} from '../packages/contracts/src/index.ts';
 import { createOfficeWorld } from '../packages/scenarios/src/index.ts';
 
 const time = '2035-05-01T12:00:00.000Z';
@@ -174,6 +177,10 @@ test('office generator sends the premise as data and rejects invalid output', as
     premise: 'An office mystery.',
     seed: 'seed-1',
   });
+  assert.match(
+    request.messages[0].content,
+    /When a premise is supplied, honor its requested tone and events/,
+  );
   assert.deepEqual(usage, [[300, 200]]);
   assert.ok(settings.budget.total('2035-05-01') > 0);
   await settings.officeSetupProvider(
@@ -188,6 +195,31 @@ test('office generator sends the premise as data and rejects invalid output', as
     scenarioId: 'the-cabin',
   });
   assert.match(request.messages[0].content, /even if the user text conflicts/);
+  for (const scenarioId of ScenarioIdSchema.options) {
+    await settings.officeSetupProvider(
+      undefined,
+      'seed-daily',
+      undefined,
+      scenarioId,
+    );
+    assert.deepEqual(JSON.parse(request.messages[1].content), {
+      premise: null,
+      seed: 'seed-daily',
+      scenarioId,
+    });
+    assert.match(
+      request.messages[0].content,
+      /Prefer everyday, playful or emotionally engaging situations over emergencies/,
+    );
+    assert.match(
+      request.messages[0].content,
+      /not every episode needs danger, disasters, confinement, urgent deadlines or a looming loss/,
+    );
+    assert.match(
+      request.messages[0].content,
+      /Respect the scenario setting, but do not add extra calamities/,
+    );
+  }
   delete setup.roomTheme;
   await assert.rejects(
     settings.officeSetupProvider(undefined, 'missing-theme'),

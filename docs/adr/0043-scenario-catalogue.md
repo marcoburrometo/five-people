@@ -23,6 +23,11 @@ is distinct from a visual room theme and may require different world rules.
   provider input and output as untrusted. If generation is unavailable or
   invalid, persist the authored cast and story for the same scenario and expose
   the fallback to administrators. Never log private prompts or secrets.
+- Guide generated stories in all six scenarios toward varied, often everyday
+  or playful situations rather than adding emergencies or deadlines by default.
+  Preserve explicitly
+  requested themes and the selected scenario's setting, including the cabin's
+  storm. This is model guidance, not a guarantee or a filter on generated plots.
 - Generated daily (midnight) setups are published automatically after the
   same public-premise and cast safety validation used for manual review; a
   failed auto-publish falls back to manual admin review. Administrative
