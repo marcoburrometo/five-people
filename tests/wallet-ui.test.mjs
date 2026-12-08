@@ -262,6 +262,7 @@ test('pack selection opens Stripe directly without granting credits, then restor
   });
   buttons[2].click();
   assert.ok(buttons.every((button) => button.disabled));
+  assert.match(buttons[2].textContent, /Opening Stripe Checkout/);
   buttons[1].click();
   await setImmediate();
   assert.equal(ui.purchases.length, 1);
@@ -315,6 +316,10 @@ test('invalid or missing Checkout URLs and failed creation show an error without
       assert.ok(
         ui.node('wallet-packs').children.every((button) => !button.disabled),
       );
+      assert.match(
+        ui.node('wallet-packs').children[0].textContent,
+        /Add 1 credit/,
+      );
     });
   }
 });
@@ -355,6 +360,7 @@ test('paused top-ups cannot be started and admin accounts do not display a purch
   const ui = setup(t, { config: { topUpsEnabled: false } });
   await ui.setAccount(ui.user);
   assert.equal(ui.node('wallet-add').disabled, true);
+  assert.match(ui.node('wallet-topups-intro').textContent, /unavailable/);
   assert.ok(
     ui.node('wallet-packs').children.every((button) => button.disabled),
   );

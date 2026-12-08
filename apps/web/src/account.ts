@@ -11,6 +11,7 @@ import {
   ScenarioIdSchema,
   SimulationControlSchema,
 } from '@five-people/contracts';
+import { initializeAccountForm } from './account-form.js';
 import { readCastReview, renderCastReview } from './cast-review.js';
 import { renderInitialSetup } from './initial-setup.js';
 import {
@@ -34,6 +35,8 @@ export function initializeAccountUi() {
   const form = requiredElement<HTMLFormElement>('account-form');
   const signInButton = requiredElement<HTMLButtonElement>('account-sign-in');
   const registerButton = requiredElement<HTMLButtonElement>('account-register');
+  const submitButton = requiredElement<HTMLButtonElement>('account-submit');
+  const passwordHint = requiredElement<HTMLElement>('account-password-hint');
   const passwordInput = form.querySelector<HTMLInputElement>(
     'input[name="password"]',
   );
@@ -663,16 +666,19 @@ export function initializeAccountUi() {
     }
   };
 
-  const setAccountAction = (action: 'register' | 'sign-in') => {
-    signInButton.classList.toggle('primary', action === 'sign-in');
-    registerButton.classList.toggle('primary', action === 'register');
-    const primaryButton = action === 'register' ? registerButton : signInButton;
-    const secondaryButton =
-      action === 'register' ? signInButton : registerButton;
-    form.insertBefore(primaryButton, secondaryButton);
-    passwordInput.autocomplete =
-      action === 'register' ? 'new-password' : 'current-password';
-  };
+  const setAccountAction = initializeAccountForm(
+    form,
+    registerButton,
+    signInButton,
+    submitButton,
+    passwordInput,
+    passwordHint,
+    status,
+    (action, email, password) =>
+      action === 'register'
+        ? register(email, password)
+        : signIn(email, password),
+  );
   const chooseAccountAction = (action: 'register' | 'sign-in') => {
     returnToSuggestionAfterAuthentication = true;
     setAccountAction(action);
@@ -710,7 +716,7 @@ export function initializeAccountUi() {
       setAccountAction('register');
       guestPanel.hidden = false;
       signedInPanel.hidden = true;
-      status.textContent = 'Sign in to use a spectator credit wallet.';
+      status.textContent = 'Create an account or sign in to make a suggestion.';
       return;
     }
 
@@ -726,29 +732,6 @@ export function initializeAccountUi() {
         return;
       suggestionOpen.click();
     });
-  });
-
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const data = new FormData(form);
-    const email = String(data.get('email') ?? '').trim();
-    const password = String(data.get('password') ?? '');
-    const action = (event.submitter as HTMLButtonElement | null)?.value;
-    if (action === 'register' || action === 'sign-in') setAccountAction(action);
-    status.textContent =
-      action === 'register' ? 'Creating account...' : 'Signing in...';
-    try {
-      if (action === 'register') await register(email, password);
-      else if (action === 'sign-in') await signIn(email, password);
-      else throw new Error('Unsupported account action');
-      form.reset();
-    } catch (error) {
-      console.error('Account authentication failed:', error);
-      status.textContent =
-        action === 'register'
-          ? 'Could not create the account; check the email and password.'
-          : 'Could not sign in; check the email and password.';
-    }
   });
 
   signOutButton.addEventListener('click', () => {

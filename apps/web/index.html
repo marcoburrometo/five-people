@@ -32,10 +32,43 @@
         </nav>
       </header>
       <div class="room-layout">
+        <section id="live-room" class="room-stage" aria-labelledby="live-room-heading" tabindex="-1">
+          <div class="stage-heading">
+            <div>
+              <h2 id="live-room-heading">Five lives. One live story.</h2>
+              <p>Five AI characters, one shared room. Watch their story unfold.</p>
+            </div>
+            <div class="live-meta">
+              <p id="status" role="status" data-state="connecting">Connecting</p>
+              <p id="simulation-state">Simulation status unavailable.</p>
+              <button id="room-focus" type="button" aria-pressed="false" title="Expand the room and move history below" hidden>Expand room</button>
+              <button id="room-fullscreen" type="button" aria-controls="live-room" hidden>Full screen</button>
+            </div>
+          </div>
+          <p id="fullscreen-status" class="fullscreen-status" role="status"></p>
+          <div class="stage-frame">
+            <div id="room"></div>
+            <div id="room-placeholder" class="room-placeholder" role="status">
+              <strong>Opening the room</strong>
+              <span>Connecting to the live story...</span>
+            </div>
+          </div>
+          <p class="room-inspection-hint">Hover or tap an object to identify it.</p>
+          <div class="episode-bar">
+            <p id="episode">Connecting to the live room...</p>
+            <a href="/replay/">Watch from the beginning <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="episode-premise">
+            <h3>Initial plot</h3>
+            <p id="episode-premise">Loading the initial plot...</p>
+          </div>
+        </section>
         <div class="live-toolbar">
           <div class="show-actions">
+            <h2>Have an idea for the room?</h2>
+            <p class="participation-intro">Suggest an event. The characters decide how to respond.</p>
             <button id="suggestions-open" class="participate-button" type="button" aria-haspopup="dialog" aria-controls="suggestions-drawer">Make a suggestion <span aria-hidden="true">↗</span></button>
-            <p id="signup-offer" class="signup-offer" hidden>Have an idea for the room? Eligible new accounts start with <strong>2 free credits</strong>. <a id="signup-offer-link" href="#account-heading">Join the story</a></p>
+            <p id="signup-offer" class="signup-offer" hidden>Eligible new accounts start with <strong>2 free credits</strong>. <a id="signup-offer-link" href="#account-heading">Create an account</a></p>
             <div id="wallet-shortcut" class="wallet-shortcut" hidden>
               <p aria-live="polite" aria-atomic="true"><strong id="wallet-shortcut-count">—</strong> <span id="wallet-shortcut-label">credits available</span></p>
               <button id="wallet-add" class="primary" type="button" aria-haspopup="dialog" aria-controls="wallet-drawer" disabled>Add credits</button>
@@ -68,36 +101,6 @@
             </dl>
           </aside>
         </div>
-        <section id="live-room" class="room-stage" aria-labelledby="live-room-heading" tabindex="-1">
-          <div class="stage-heading">
-            <div>
-              <h2 id="live-room-heading">Inside the room</h2>
-            </div>
-            <div class="live-meta">
-              <p id="status" role="status" data-state="connecting">Connecting</p>
-              <p id="simulation-state">Simulation status unavailable.</p>
-              <button id="room-focus" type="button" aria-pressed="false" title="Expand the room and move history below" hidden>Expand room</button>
-              <button id="room-fullscreen" type="button" aria-controls="live-room" hidden>Full screen</button>
-            </div>
-          </div>
-          <p id="fullscreen-status" class="fullscreen-status" role="status"></p>
-          <div class="stage-frame">
-            <div id="room"></div>
-            <div id="room-placeholder" class="room-placeholder" role="status">
-              <strong>Opening the room</strong>
-              <span>Connecting to the live story...</span>
-            </div>
-          </div>
-          <p class="room-inspection-hint">Hover or tap an object to identify it.</p>
-          <div class="episode-bar">
-            <p id="episode">Connecting to the local room...</p>
-            <a href="/replay/">Watch from the beginning <span aria-hidden="true">↗</span></a>
-          </div>
-          <div class="episode-premise">
-            <h3>Initial plot</h3>
-            <p id="episode-premise">Loading the initial plot...</p>
-          </div>
-        </section>
         <section id="story" class="history" aria-labelledby="history-heading" tabindex="-1">
           <div class="history-feed">
             <div class="history-heading">
@@ -186,7 +189,7 @@
           <h2 id="suggestions-heading">Suggestions</h2>
           <button id="suggestions-close" type="button" autofocus>Close</button>
         </div>
-        <p class="suggestions-intro">Suggest a small event for the room. If approved, it joins the public queue; the characters decide how to respond.</p>
+        <p class="suggestions-intro">Suggest an event for the room. If approved, it joins the public queue; the characters decide how to respond.</p>
         <p id="suggestions-account-prompt" class="suggestions-account-prompt" hidden>Eligible new accounts start with 2 free credits.</p>
         <a id="suggestions-account-link" class="suggestion-account-action" href="#account-heading" hidden>Create a free account</a>
         <p id="suggestions-signin-prompt" class="suggestions-signin-prompt" hidden>Already have an account? <a id="suggestions-signin-link" href="#account-heading">Sign in</a></p>
@@ -285,9 +288,11 @@
             </section>
             <section class="wallet-topups" aria-labelledby="wallet-topups-heading">
               <h3 id="wallet-topups-heading" tabindex="-1">Add credits</h3>
-              <div id="wallet-packs" role="group" aria-label="Credit top-ups"></div>
+              <p id="wallet-topups-intro" class="wallet-topups-intro">Choose a pack to continue to Stripe Checkout.</p>
               <p id="wallet-topup-status" role="status"></p>
+              <div id="wallet-packs" role="group" aria-label="Credit top-ups"></div>
             </section>
+            <button id="wallet-back-to-suggestion" type="button">Back to suggestion</button>
             <details class="wallet-details">
               <summary>Transaction history</summary>
               <ol id="wallet-history" aria-label="Wallet transactions"></ol>
@@ -300,13 +305,17 @@
           <h2 id="account-heading" tabindex="-1">Spectator account</h2>
           <div id="account-guest" hidden>
             <div class="account-invitation">
-              <h3>Bring your ideas into the room.</h3>
-              <p>Create a free account to suggest what happens next. Eligible new accounts start with <strong>2 free credits</strong>; the characters decide how the story unfolds.</p>
+              <h3>Suggest an event</h3>
+              <p>Watching is free. Create an account to make a suggestion; eligible new accounts start with <strong>2 free credits</strong>.</p>
             </div>
             <form id="account-form">
+              <div class="account-actions" role="group" aria-label="Account action">
+                <button id="account-register" type="button" aria-pressed="true">Create account</button>
+                <button id="account-sign-in" type="button" aria-pressed="false">Sign in</button>
+              </div>
               <label>
                 Email
-                <input name="email" type="email" autocomplete="email" required />
+                <input name="email" type="email" autocomplete="email" spellcheck="false" required />
               </label>
               <label>
                 Password
@@ -315,15 +324,12 @@
                   type="password"
                   autocomplete="new-password"
                   minlength="6"
+                  aria-describedby="account-password-hint"
                   required
                 />
               </label>
-              <button id="account-register" type="submit" name="action" value="register" class="primary">
-                Create free account
-              </button>
-              <button id="account-sign-in" type="submit" name="action" value="sign-in">
-                Sign in
-              </button>
+              <p id="account-password-hint">Use at least 6 characters.</p>
+              <button id="account-submit" type="submit" class="primary">Create free account</button>
             </form>
           </div>
           <div id="account-signed-in" hidden>

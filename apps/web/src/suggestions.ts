@@ -32,6 +32,7 @@ export function initializeWalletSuggestions(
   const summary = element<HTMLElement>('wallet-summary');
   const balanceStatus = element<HTMLElement>('wallet-balance-status');
   const packs = element<HTMLElement>('wallet-packs');
+  const topUpIntro = element<HTMLElement>('wallet-topups-intro');
   const topUpStatus = element<HTMLElement>('wallet-topup-status');
   const history = element<HTMLOListElement>('wallet-history');
   const form = element<HTMLFormElement>('paid-suggestion-form');
@@ -322,6 +323,7 @@ export function initializeWalletSuggestions(
     form.reset();
     showSummary('Loading wallet...');
     packs.replaceChildren();
+    topUpIntro.textContent = 'Loading available packs...';
     updateTopUps();
     status.textContent = '';
     topUpStatus.textContent = '';
@@ -371,6 +373,9 @@ export function initializeWalletSuggestions(
       if (!topUpsEnabled)
         topUpStatus.textContent =
           'New top-ups are temporarily disabled. Existing payments continue to settle.';
+      topUpIntro.textContent = topUpsEnabled
+        ? 'Choose a pack to continue to Stripe Checkout.'
+        : 'Credit purchases are currently unavailable.';
       packs.replaceChildren(
         ...config.packs.map((pack) => {
           const button = document.createElement('button');
@@ -389,7 +394,8 @@ export function initializeWalletSuggestions(
           button.addEventListener('click', () => {
             if (topUpBusy || !topUpsEnabled) return;
             topUpBusy = true;
-            topUpStatus.textContent = 'Opening secure Stripe Checkout...';
+            label.textContent = 'Opening Stripe Checkout...';
+            topUpStatus.textContent = 'Opening Stripe Checkout...';
             updateTopUps();
             void (async () => {
               try {
@@ -420,6 +426,7 @@ export function initializeWalletSuggestions(
                 topUpStatus.textContent =
                   'Could not start Checkout. Check your top-up status before retrying; payment confirmation can arrive later.';
                 topUpBusy = false;
+                label.textContent = `Add ${pack.credits} credit${pack.credits === 1 ? '' : 's'}`;
                 updateTopUps();
               }
             })();
@@ -451,6 +458,8 @@ export function initializeWalletSuggestions(
     } catch {
       if (currentRevision !== revision) return;
       topUpsEnabled = false;
+      topUpIntro.textContent =
+        'Credit packs are unavailable. Reload the page to try again.';
       updateTopUps();
       showBalance(undefined);
       showSummary('Wallet unavailable or not configured.');

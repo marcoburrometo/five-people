@@ -58,9 +58,9 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   use the recorded object type when available, including in replay. Event
   times are shown in UTC.
 - The live room leads with a large scene and episode history alongside it on
-  wide screens, with the story recap below the history. The suggestion shortcut
-  and live statistics sit above the feed on wide screens and above the scene on
-  narrow screens; the introduction follows the scene. A full-screen control
+  wide screens, with the story recap below the history. A participation rail
+  brings suggestions, wallet access and live statistics together above the
+  feed on wide screens and after the scene on narrow screens. A full-screen control
   expands the live page where the browser supports it; on wide screens,
   Expand room gives the scene the full width and places history below. The public suggestion
   queue has pending counts, explicit positions and recent response details for
@@ -72,7 +72,8 @@ The web interface uses original top-down 2D pixel art inspired by classic retro 
   offers the current cast's names for insertion. **Add credits** opens an independent wallet
   drawer with balances, purchase options and transaction history. Selecting a
   pack goes directly to Stripe Checkout in the same tab, preserving any
-  unsubmitted suggestion draft for the return.
+  unsubmitted suggestion draft for the return. The wallet also offers a direct
+  route back to the suggestion composer.
   Account and simulation controls remain below the
   cast. On narrow screens the
   episode feed follows the scene, before the additional scene context.

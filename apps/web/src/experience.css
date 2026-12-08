@@ -217,8 +217,22 @@ html[data-theme="dark"] .live-view {
 .live-toolbar {
   grid-area: toolbar;
   min-width: 0;
-  padding: 1rem 1.25rem 0;
+  padding: 1.5rem 1.25rem 0;
   background: var(--story-panel);
+}
+
+.show-actions h2 {
+  margin: 0 0 0.45rem;
+  font-size: clamp(1.35rem, 1.4vw, 1.65rem);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.live-page .show-actions .participation-intro {
+  margin: 0 0 1rem;
+  color: var(--cream);
+  font-size: 0.9rem;
+  line-height: 1.45;
 }
 
 .live-page .participate-button {
@@ -227,8 +241,8 @@ html[data-theme="dark"] .live-view {
   justify-content: space-between;
   gap: 1rem;
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.6rem 0.9rem;
+  min-height: 3.25rem;
+  padding: 0.75rem 1rem;
   border: 1px solid #242135;
   border-radius: 0;
   background: #d7ed88;
@@ -247,7 +261,7 @@ html[data-theme="dark"] .live-view {
 }
 
 .live-page .show-actions .signup-offer:not([hidden]) {
-  margin-top: 0.75rem;
+  margin-top: 1rem;
   color: var(--cream);
   font-size: 0.875rem;
   line-height: 1.5;
@@ -290,8 +304,9 @@ html[data-theme="dark"] .live-view {
 .toolbar-links {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0 0.75rem;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 1rem;
 }
 
 .queue-shortcut {
@@ -399,7 +414,7 @@ html[data-theme="dark"] .live-view {
 }
 
 .live-page .room-layout {
-  grid-template-columns: minmax(0, 1fr) clamp(320px, 25vw, 360px);
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 27vw, 390px);
   grid-template-areas:
     "stage toolbar"
     "stage history"
@@ -421,7 +436,16 @@ html[data-theme="dark"] .live-view {
 }
 
 .live-page .stage-heading h2 {
-  font-size: 1.2rem;
+  font-size: clamp(1.35rem, 2vw, 1.75rem);
+  line-height: 1.1;
+}
+
+.live-page .stage-heading > div:first-child > p {
+  max-width: 45ch;
+  margin: 0.3rem 0 0;
+  color: var(--cream-dim);
+  font-size: 0.85rem;
+  line-height: 1.4;
 }
 
 .live-page .live-meta {
@@ -493,7 +517,7 @@ html[data-theme="dark"] .live-view {
 .live-page .stage-frame {
   border: 0;
   background: #17151d;
-  box-shadow: none;
+  box-shadow: 0 0.75rem 2rem rgb(20 18 35 / 15%);
 }
 
 .live-page #room {
@@ -716,6 +740,7 @@ html[data-theme="dark"] .live-view {
   --cream-dim: #454935;
   --ink-1: #fffdf7;
   --ink-2: #e9e5d9;
+  --story-panel: #f3f0e7;
   --well: #fffdf7;
   --line: #939c6c;
   --on-cream: #fffdf7;
@@ -741,6 +766,40 @@ html[data-theme="dark"] .live-view {
 
 .live-page #account-form {
   max-width: 44rem;
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  grid-column: 1 / -1;
+}
+
+.live-page #account-form .account-actions button[aria-pressed="true"] {
+  border-color: var(--cream);
+  background: var(--cream);
+  color: var(--on-cream);
+}
+
+.live-page #account-form .account-actions button[aria-pressed="true"]:hover {
+  border-color: #5142ac;
+  background: #5142ac;
+  color: #fffdf7;
+}
+
+#account-password-hint,
+#account-submit {
+  grid-column: 1 / -1;
+}
+
+.live-page #account-password-hint {
+  margin: 0;
+  color: #454935;
+  font-size: 0.8rem;
+}
+
+.live-page #account-submit {
+  width: 100%;
 }
 
 .live-page #account-status {
@@ -796,6 +855,42 @@ html[data-theme="dark"] .live-view {
   color: var(--cream);
 }
 
+.live-page .suggestions-header h2 {
+  margin-bottom: 0;
+  font-size: 1.5rem;
+}
+
+.live-page .suggestion-account-action:hover {
+  border-color: #d7ed88;
+  background: #d7ed88;
+  color: #242135;
+}
+
+.live-page .wallet-topups-intro {
+  margin: 0.3rem 0 0.9rem;
+  color: var(--cream-dim);
+  font-size: 0.9rem;
+}
+
+.live-page #wallet-topup-status:not(:empty) {
+  margin: 0 0 0.9rem;
+}
+
+.live-page #wallet-back-to-suggestion {
+  margin-top: 1rem;
+}
+
+.live-page .wallet-pack {
+  min-height: 5.5rem;
+  border-color: var(--line);
+  background: var(--well);
+}
+
+.live-page .wallet-pack:hover:not(:disabled) {
+  border-color: var(--cream);
+  background: var(--ink-2);
+}
+
 .live-page #suggestions-list li,
 .live-page #root-diagnostics-list li {
   border-color: var(--line);
@@ -809,8 +904,8 @@ html[data-theme="dark"] .live-view {
   .live-page .room-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "toolbar"
       "stage"
+      "toolbar"
       "history"
       "context";
     grid-template-rows: auto;
@@ -821,8 +916,8 @@ html[data-theme="dark"] .live-view {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem 1rem;
-    padding: 0.75rem 1rem;
+    gap: 1rem 1.5rem;
+    padding: 1.25rem;
   }
 
   .live-toolbar .show-actions {
@@ -847,13 +942,24 @@ html[data-theme="dark"] .live-view {
 
 @media (max-width: 600px) {
   .live-page .live-header {
-    align-items: start;
-    flex-direction: column;
-    gap: 1.25rem;
+    align-items: center;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding-bottom: 0.75rem;
   }
 
   .live-page .live-header nav {
     justify-content: flex-start;
+    flex-wrap: nowrap;
+    width: 100%;
+    padding-bottom: 0.25rem;
+    overflow-x: auto;
+    scrollbar-color: var(--story-scroll) transparent;
+  }
+
+  .live-page .live-header nav > * {
+    flex: 0 0 auto;
   }
 
   .show-intro {
@@ -864,8 +970,8 @@ html[data-theme="dark"] .live-view {
   }
 
   .live-page .stage-heading {
-    align-items: start;
-    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
   }
 
   .live-page .live-meta {

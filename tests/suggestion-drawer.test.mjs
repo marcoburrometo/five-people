@@ -53,6 +53,7 @@ function setup(url = 'http://localhost/') {
     wallet.emit('close');
   };
   const walletClose = new Element();
+  const walletBack = new Element();
   const walletAccountLink = new Element();
   const topUpsHeading = new Element();
   topUpsHeading.focus = () => {
@@ -87,6 +88,7 @@ function setup(url = 'http://localhost/') {
     '#suggestion-wallet-open': suggestionWallet,
     '#wallet-drawer': wallet,
     '#wallet-close': walletClose,
+    '#wallet-back-to-suggestion': walletBack,
     '#wallet-account-link': walletAccountLink,
     '#wallet-topups-heading': topUpsHeading,
     '#suggestions-account-link': accountLink,
@@ -120,6 +122,7 @@ function setup(url = 'http://localhost/') {
     suggestionWallet,
     wallet,
     walletClose,
+    walletBack,
     walletAccountLink,
     topUpsHeading,
     accountLink,
@@ -138,6 +141,25 @@ function setup(url = 'http://localhost/') {
     },
   };
 }
+
+test('returning from the wallet reopens the suggestion and focuses the draft', () => {
+  const ui = setup();
+  try {
+    ui.paidPanel.hidden = false;
+    ui.paidInput.value = 'A small surprise';
+    ui.open.emit('click');
+    ui.suggestionWallet.emit('click');
+    assert.equal(ui.wallet.open, true);
+    ui.walletBack.emit('click');
+    assert.equal(ui.wallet.open, false);
+    assert.equal(ui.drawer.open, true);
+    assert.equal(ui.paidInput.focused, true);
+    assert.equal(ui.paidInput.value, 'A small surprise');
+    assert.equal(ui.classes.has('suggestions-open'), true);
+  } finally {
+    ui.cleanup();
+  }
+});
 
 test('drawer opens, unlocks on close, and ignores clicks inside', () => {
   const ui = setup();

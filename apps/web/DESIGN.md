@@ -12,10 +12,14 @@ story feed and a lime participation accent. The scene itself stays dark, like a
 screen within the page. Space Grotesk carries headings and controls; IBM Plex
 Mono is used for labels and event data. Fonts remain self-hosted.
 
-The masthead offers direct navigation. Suggestions, wallet access, the queue
-shortcut and live statistics sit above the public feed in a compact side column
-next to the maximized scene. On narrow screens these controls precede the scene and the
-feed follows it. A Share the room control uses the native share sheet when available,
+The masthead offers direct navigation. The live room introduces the show as
+five AI characters in one shared room. Suggestions, wallet access, the queue
+shortcut and live statistics sit above the public feed in a participation rail
+beside the scene. On narrow screens the scene comes first, followed by the
+participation rail and public feed; the navigation can scroll horizontally.
+The invitation explains that characters decide how to respond, and the composer
+offers examples without promising an outcome. Wallet packs remain populated
+only from the server configuration. A Share the room control uses the native share sheet when available,
 otherwise copies the public room link and exposes it for manual copying on failure.
 The queue and share shortcuts share a row when space permits, leaving more
 room for the public history.
@@ -36,7 +40,8 @@ Suggestions and wallet management use independent native drawers. The
 suggestion CTA focuses the eligible text input; Add credits opens only the
 wallet's balance, offers and transaction history. A low-balance spectator can
 also switch to the wallet from an emphasized, contextual action without losing
-their text, provided top-ups are available. Selecting
+their text, provided top-ups are available. The wallet offers a return to the
+suggestion composer. Selecting
 an available character inserts their current name at the suggestion cursor.
 Names update with the current public cast and are unavailable when the room
 cannot be loaded. Selecting
@@ -64,8 +69,8 @@ Guests see the eligible-account credit offer beside the suggestion action, in
 the suggestion drawer and next to account registration. The toolbar offer links
 directly to registration and disappears after sign-in. The drawer separates
 create-account and sign-in actions, and hides both while authentication is
-unresolved or the viewer is signed in. Registration leads with the value of
-joining the story; its primary action matches the entry point, including Enter.
+unresolved or the viewer is signed in. The account form has explicit registration
+and sign-in modes, with matching password autofill and submit actions, including Enter.
 After successful authentication from either entry point, the viewer returns to
 the suggestion composer.
 

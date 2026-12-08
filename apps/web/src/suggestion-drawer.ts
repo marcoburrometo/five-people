@@ -11,6 +11,9 @@ export function initializeSuggestionDrawer() {
   const wallet = document.querySelector<HTMLDialogElement>('#wallet-drawer');
   const walletClose =
     document.querySelector<HTMLButtonElement>('#wallet-close');
+  const walletBack = document.querySelector<HTMLButtonElement>(
+    '#wallet-back-to-suggestion',
+  );
   const walletAccountLink = document.querySelector<HTMLAnchorElement>(
     '#wallet-account-link',
   );
@@ -43,6 +46,7 @@ export function initializeSuggestionDrawer() {
     !suggestionWallet ||
     !wallet ||
     !walletClose ||
+    !walletBack ||
     !walletAccountLink ||
     !topUpsHeading ||
     !accountLink ||
@@ -64,7 +68,7 @@ export function initializeSuggestionDrawer() {
     if (!target.open) target.showModal();
     document.documentElement.classList.add('suggestions-open');
   };
-  open.addEventListener('click', () => {
+  const showSuggestion = () => {
     show(drawer);
     let target: HTMLElement = accountLink.hidden ? close : accountLink;
     let content: HTMLElement = target;
@@ -77,7 +81,9 @@ export function initializeSuggestionDrawer() {
     }
     target.focus({ preventScroll: true });
     content.scrollIntoView({ block: 'start' });
-  });
+  };
+  open.addEventListener('click', showSuggestion);
+  walletBack.addEventListener('click', showSuggestion);
   const showWallet = () => {
     show(wallet);
     topUpsHeading.focus();
