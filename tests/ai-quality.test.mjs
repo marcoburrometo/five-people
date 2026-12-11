@@ -77,7 +77,9 @@ test('action prompt grounds physical claims and describes affordance use', async
     prompt,
     /light nonsexual affection without waiting for an audience prompt/,
   );
-  assert.match(prompt, /brief, harmless tangents/);
+  assert.match(prompt, /brief tangents only when they add tension/);
+  assert.match(prompt, /Make the story gripping/);
+  assert.match(prompt, /hook that invites a reply/);
   assert.match(prompt, /Build on what someone nearby just said/);
   assert.match(prompt, /connected to the established scene/);
   assert.match(

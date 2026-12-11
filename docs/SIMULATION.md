@@ -321,7 +321,9 @@ in live-model dialogue.
 
 The live prompt treats the episode premise and goals as context rather than a
 turn-by-turn script. It encourages personality-fitting humor, warmth,
-nonsexual affection and brief harmless tangents, while keeping dialogue
+nonsexual affection and brief tangents that add tension or humor, and pushes
+for gripping drama (wants, stakes, secrets, conflict, escalation and hooks that
+invite a reply) rather than filler, while keeping dialogue
 connected to the scene and allowing it to return naturally to the premise.
 World rules and validated actions are unchanged.
 
